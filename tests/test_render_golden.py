@@ -50,6 +50,18 @@ def test_examples_render_clean(tmp_path):
         canh = json.loads((tmp_path / f'{ten}.excalidraw').read_text(encoding='utf-8'))
         if not canh.get('elements'):
             van_de.append(f'{ten}: cảnh .excalidraw rỗng')
+        # cam kết 4: template kỹ thuật có logo thương hiệu phải nhúng files SVG hợp lệ + <image trong SVG
+        if ten in {'01-request-flow', '06-before-after', '11-sequence', '17a-progressive-1',
+                   '17b-progressive-2', '20-icon', '21-sequence-frames', '25-system-two-flows'}:
+            files = canh.get('files') or {}
+            if not files:
+                van_de.append(f'{ten}: thiếu files logo SVG trong .excalidraw')
+            elif not all(v.get('mimeType') == 'image/svg+xml'
+                         and str(v.get('dataURL', '')).startswith('data:image/svg+xml;base64,')
+                         for v in files.values()):
+                van_de.append(f'{ten}: mục files không phải dataURL SVG base64 hợp lệ')
+            if '<image' not in svg:
+                van_de.append(f'{ten}: SVG thiếu thẻ <image của logo công nghệ')
     assert not van_de, '\n'.join(van_de)
 
     # mỗi ví dụ một dòng ✓ trong stdout (✗ thì returncode đã khác 0)

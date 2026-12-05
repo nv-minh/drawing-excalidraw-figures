@@ -1,0 +1,4 @@
+schema_version: "1.1"
+name: kien-truc-order-pipeline
+expected_outcome: |
+  The figure depicts an e-commerce order processing architecture where every technical role has its own recognizable domain shape and tech logo badge (browser/client window, load balancer hexagon with Nginx, multi-replica API stack, layered RAM Redis cache with 85% hit / 60s TTL, 3-disc PostgreSQL database, partitioned Kafka stream or RabbitMQ queue for async events, S3 object bucket for invoices, and Prometheus observability), keeping the sync path distinct from async work and staying legible in the 666px column.
