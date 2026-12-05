@@ -1,4 +1,5 @@
 {"_": "Real evidence: a real payload or command sits in a code block, with notes pointing at the exact line. Do not draw a box named “Request”.",
+ "strategy": "mechanism",
  "elements": [
  {"t":"code","id":"req","x":0,"y":0,"title":"request","text":"POST /payments HTTP/1.1\nIdempotency-Key: 7f3a-91c2\n\n{\"amount\": 120000}"},
  {"t":"code","id":"res","x":0,"y":170,"title":"response lần 2, cùng key","text":"HTTP/1.1 200 OK\nIdempotent-Replayed: true"},

@@ -1,4 +1,5 @@
 {"_": "Data model: an entity is a box with a title and a column list, relationships carry cardinality on the edge. The table has real rows so the data is visible.",
+ "strategy": "data-model",
  "elements": [
  {"t":"entity","id":"u","x":0,"y":0,"w":170,"name":"users","fields":["id  PK","email  UNIQUE"]},
  {"t":"entity","id":"o","x":300,"y":0,"w":190,"name":"orders","fields":["id  PK","user_id  FK","total"],"color":"l4"},

@@ -16,12 +16,13 @@ fig-dark.png     preview, dark theme
 
 **Why it is worth using:**
 
-- **Keeps editing smoothly** - `.excalidraw` opens on excalidraw.com with composite components grouped (`groupIds`) and arrows natively bound (`startBinding`/`endBinding`), so dragging any component moves its parts and connected arrows together
-- **Two correct themes & 3 visual styles** - SVG colored by tokens (plus `--standalone-svg` for self-contained light/dark SVG on GitHub/Notion), `--style sketch | clean | blueprint`, `--target article | docs | slide | wide`, and `--transparent` / `--frameless` PNGs for slides/Figma
-- **Smart connectors & layout** - rounded elbow bends (`elbow: true`), U-turn detours (`u-top`/`u-bottom`), obstacle-avoiding `route: "auto"`, automatic port spreading, `fanout`/`fanin` bus connectors, parallel `pair` req/res, `double` replication lines, `step`/`protocol` edge pills, line-jump bridges, relative positioning (`rightOf`/`below`/`centerY`), auto-fit `frame` (`contains`, `zone`, `sub`), `boundary` (Trust Boundary), `callout` zoom cones, component `tag` pills, `sequence` activation bars & sync/async heads, and semantic `preset` nodes in `swimlane`
-- **20 semantic technical shape families & 194 offline brand logos** - databases draw as 3-disc cylinders (`db`), caches as layered RAM slabs (`cache`), object stores as buckets (`bucket`), queues as EIP open-ended channels (`queue`), streams as partitioned pipes (`pipe`), load balancers as fan-out hexagons (`gateway`), plus hardware/GPU racks (`rack`), Cisco L2/L3 network symbols (`net`), EIP routers/splitters/filters/webhooks (`eip`), DevOps Git/CI-CD/registry/flags (`repo`), data warehouse/lakehouse/BI (`lake`), blockchain/WAL/Merkle (`ledger`), CNCF pods/fleets (`cluster`), and event buses/WebSockets/ring buffers (`bus`) — with 258 one-line `node` presets and typed sequence actors
-- **Fully offline after setup** - engine, fonts, 194 brand SVG logos, and 188 vector icons live in the repo; build the Excalidraw bundle once with Node, then rendering needs no API and no network
-- **A gatekeeping tool** - blocks overflowing text, arrows through boxes and off-token colors at render time; the rest is your eye's call
+- **Keeps editing smoothly** - `.excalidraw` opens on excalidraw.com with composite components grouped (`groupIds`), reciprocal native arrow bindings (`startBinding`/`endBinding`), and deterministic seeds, so dragging any component moves its parts and connected arrows together
+- **Two correct themes, 3 visual styles & 5 WCAG palettes** - SVG colored by tokens (plus scoped `--standalone-svg` using `svg[data-ve-fig]` for self-contained light/dark SVG on GitHub/Notion without polluting `:root`), `--style sketch | clean | blueprint`, `--palette default | warm | slate | ocean | pastel | <custom.json>`, `--target article | docs | slide | wide`, `--scale 2` HiDPI Retina PNGs, and `--transparent` / `--frameless` PNGs for slides/Figma
+- **Auto-DAG layout, smart connectors & extended notation** - omit coordinates with Sugiyama layered auto-layout (`layout: "dag-lr" | "dag-tb"`), or refine with relative placement (`rightOf`/`below`/`centerY`), auto-fit `frame`/`cloudzone` (`contains`, `zone`, `sub`), `boundary` (Trust Boundary), `callout` zoom cones, rounded `elbow` bends, U-turn detours, obstacle-avoiding `route: "auto"`, automatic port spreading, `fanout`/`fanin`/`pair`/`double`, `step`/`protocol` pills, line-jump bridges, `sequence` activations, horizontal & vertical `swimlane`, plus **12+ P4 primitives**: `c4`, `k8s`, cloud provider zones, 3-compartment `uml`, composite `state`, framed `legend`, `brace`, `sticky`, `bubble`, `gantt`, `mindmap`, horizontal/stacked `bar`, and `donut`
+- **20 semantic technical shape families & 194 offline brand logos** - databases draw as 3-disc cylinders (`db`), caches as layered RAM slabs (`cache`), object stores as buckets (`bucket`), queues as EIP open-ended channels (`queue`), streams as partitioned pipes (`pipe`), load balancers as fan-out hexagons (`gateway`), plus hardware/GPU racks (`rack`), Cisco L2/L3 network symbols (`net`), EIP routers/splitters/filters/webhooks (`eip`), DevOps Git/CI-CD/registry/flags (`repo`), data warehouse/lakehouse/BI (`lake`), blockchain/WAL/Merkle (`ledger`), CNCF pods/fleets (`cluster`), and event buses/WebSockets/ring buffers (`bus`) — with **258 one-line `node` presets across 17 domains** and typed sequence actors
+- **Smart importers, Live Preview Studio & MCP server** - convert existing Mermaid flowcharts/sequences, `docker-compose.yml`, or SQL DDL directly into specs (`--from mermaid|compose|sql|auto`, `--emit-spec`), preview live with `--studio` (SSE reload, light/dark, style/palette switcher, inline JSON editor), validate in <0.2s without Chromium via `--dry-run` / `--strict` + `assets/spec.schema.json`, or call `scripts/mcp_server.py` over stdio JSON-RPC 2.0 (`validate_spec`, `search_presets`, `import_source`, `render_diagram`)
+- **Fully offline after setup** - engine, fonts, 194 brand SVG logos, and 188 vector icons live in the repo; build the slim Excalidraw bundle once with Node, then batch-render offline with a single persistent Chromium Excalidraw tab
+- **A gatekeeping tool** - blocks overflowing text, arrows through boxes, off-token colors, and schema typos (`did you mean?`) at render time; the rest is your eye's call
 
 See what the skill draws when four AI models race on the same brief: [32 figures, eight cases](https://drawing-excalidraw-figures.vercel.app/#so-sanh).
 
@@ -70,7 +71,7 @@ Then the reviewer changes role: it understands every word on the figure, so inst
 
 ## Install
 
-Requirements: Python 3.11+, Node.js (to build the Excalidraw bundle once), Playwright Chromium, and the fonts already in `assets/fonts/` (nothing is fetched from the network while rendering).
+Requirements: Python 3.11+, Node.js 20.11+ (to build the Excalidraw bundle once), Playwright Chromium, and the fonts already in `assets/fonts/` (nothing is fetched from the network while rendering).
 
 ```bash
 git clone https://github.com/nv-minh/drawing-excalidraw-figures.git
@@ -138,11 +139,18 @@ Full syntax of every element: `references/spec.md`.
 A few utilities come with it:
 
 ```bash
-python3 scripts/ve.py --presets                              # list 258 technical presets across 15 domains
+python3 scripts/ve.py --presets                              # list 258 technical presets across 17 domains
 python3 scripts/ve.py --icons                                # list 194 offline brand SVG logos + 188 vector icons
+python3 scripts/ve.py spec.json --dry-run --strict           # instant pure-Python schema + geometry validation (<0.2s, no Chromium)
+python3 scripts/ve.py spec.json --watch                      # keep Chromium warm & auto-rebuild on save
+python3 scripts/ve.py spec.json --studio --port 4321         # launch Live Preview Studio (SSE reload, light/dark, styles/palettes, JSON editor)
 python3 scripts/ve.py spec.json --open                       # render, then open both PNGs
-python3 scripts/ve.py spec.json --style clean --target slide --transparent   # crisp Nunito, 16:9 slide bounds, alpha PNG
-python3 scripts/ve.py spec.json --style blueprint --frameless --standalone-svg # sharp schematic + self-contained light/dark SVG
+python3 scripts/ve.py spec.json --style clean --target slide --palette ocean --scale 2 --transparent
+python3 scripts/ve.py spec.json --style blueprint --frameless --standalone-svg --svg-only --json
+python3 scripts/ve.py arch.mmd --from mermaid --out /tmp/fig             # import Mermaid flowchart/sequence -> render
+python3 scripts/ve.py docker-compose.yml --from compose --emit-spec out.json --dry-run
+python3 scripts/ve.py schema.sql --from sql --out /tmp/fig               # import SQL DDL -> ER crow's foot
+python3 scripts/mcp_server.py                                # stdio JSON-RPC 2.0 MCP server (validate_spec, search_presets, import_source, render_diagram)
 python3 scripts/ve.py a.json b.json --page post.html \
     --title "Base64 for newcomers" --caption "Two figures, read in order"   # several figures on one page; .pdf works too
 python3 scripts/ve.py spec.json --extract-labels en          # pull every label into spec.en.labels.json to translate
@@ -150,17 +158,19 @@ python3 scripts/ve.py spec.json --lang en                    # render the Englis
 python3 scripts/ve.py spec.json --source post.md             # list numbers in the figure that the source lacks
 ```
 
+Add `"$schema": "../assets/spec.schema.json"` to any spec for editor autocomplete and typo hints across all 258 presets, 194 brand logos, 188 icons, 20 shape families, zones, styles, and palettes. Programmatic Python callers can use `ve.RenderContext`, `ve.build_spec(spec, ctx=...)`, and `ve.render_spec(spec, out_dir, ctx=...)` without touching module globals.
+
 A spec's `"caption"` (the step 1 sentence) is printed under its figure on the `--page` page and is translated with the labels.
 
 ## 20 semantic technical shape families & 194 offline brand logos
 
 In technical and system-design figures, databases, caches, object buckets, queues, streams, load balancers, routers, CI/CD pipelines, lakehouses, and Kubernetes pods should never collapse into identical rectangles.
-Every component maps to one of **20 unmistakable hand-drawn shape families** (~65 visual silhouettes across 15 domains) paired with **194 offline brand SVG logos** (`assets/tech-logos.json`) rendered on dark-mode-safe pills — plus typed `sequence` actors (`preset`/`kind`/`icon`) and `"iconStyle": "brand" | "vector" | "none"`.
+Every component maps to one of **20 unmistakable hand-drawn shape families** (~65 visual silhouettes across **17 domains**) paired with **194 offline brand SVG logos** (`assets/tech-logos.json`) rendered on dark-mode-safe pills — plus typed `sequence` actors (`preset`/`kind`/`icon`) and `"iconStyle": "brand" | "vector" | "none"`.
 
 <table>
 <tr>
-<td width="50%" valign="top"><a href="references/component-catalog.md"><img src="docs/images/components/core-12-light.png" alt="12 core technical shape families: clients, edge/LB, services, 3-disc SQL DB, RAM cache, S3 bucket, EIP queue, partitioned stream, observability, AI" width="380"></a><br><b>12 core families (domains 1–10)</b><br><code>window</code> · <code>gateway</code> · <code>service</code> · <code>stack</code> · <code>db</code> (3-disc SQL, search, graph, vector, disk) · <code>cache</code> · <code>bucket</code> · <code>queue</code> · <code>pipe</code> · <code>cloud</code> · <code>monitor</code> · <code>ai</code></td>
-<td width="50%" valign="top"><a href="references/component-catalog.md"><img src="docs/images/components/extended-8-light.png" alt="8 extended technical shape families: hardware/GPU rack, Cisco router/switch/firewall/VPN, EIP patterns, DevOps Git/CI-CD/registry/flag, data warehouse/lakehouse/BI, blockchain/WAL/Merkle, K8s pod/fleet, event bus/WebSocket/ring buffer" width="380"></a><br><b>8 extended families (domains 11–15)</b><br><code>rack</code> (server, GPU, VM, bastion) · <code>net</code> (router, switch, firewall, VPN, NAT) · <code>eip</code> (splitter, filter, wiretap, webhook) · <code>repo</code> (Git, CI/CD, registry, flag) · <code>lake</code> (warehouse, lakehouse, BI) · <code>ledger</code> (blockchain, WAL, Merkle) · <code>cluster</code> (pod, control plane, ASG) · <code>bus</code> (event bus, WebSocket, ring buffer)</td>
+<td width="50%" valign="top"><a href="references/component-catalog.md"><img src="docs/images/components/core-12-light.png" alt="12 core technical shape families: clients, edge/LB, services, 3-disc SQL DB, RAM cache, S3 bucket, EIP queue, partitioned stream, observability, AI" width="380"></a><br><b>12 core families (domains 1–9)</b><br><code>window</code> · <code>gateway</code> · <code>service</code> · <code>stack</code> · <code>db</code> (3-disc SQL, search, graph, vector, disk) · <code>cache</code> · <code>bucket</code> · <code>queue</code> · <code>pipe</code> · <code>cloud</code> · <code>monitor</code> · <code>ai</code></td>
+<td width="50%" valign="top"><a href="references/component-catalog.md"><img src="docs/images/components/extended-8-light.png" alt="8 extended technical shape families: hardware/GPU rack, Cisco router/switch/firewall/VPN, EIP patterns, DevOps Git/CI-CD/registry/flag, data warehouse/lakehouse/BI, blockchain/WAL/Merkle, K8s pod/fleet, event bus/WebSocket/ring buffer" width="380"></a><br><b>8 extended families (domains 10–17)</b><br><code>rack</code> (server, GPU, VM, bastion) · <code>net</code> (router, switch, firewall, VPN, NAT) · <code>eip</code> (splitter, filter, wiretap, webhook) · <code>repo</code> (Git, CI/CD, registry, flag) · <code>lake</code> (warehouse, lakehouse, BI) · <code>ledger</code> (blockchain, WAL, Merkle) · <code>cluster</code> (pod, control plane, ASG) · <code>bus</code> (event bus, WebSocket, ring buffer)</td>
 </tr>
 </table>
 
@@ -173,11 +183,18 @@ Use `{"t": "node", "preset": "..."}` to emit the right shape, subtype mark, and 
 {"t":"node","preset":"postgres","id":"pg","x":360,"y":100,"text":"orders"}
 ```
 
-## Thirty figure types with ready templates
+## Thirty-five figure types with ready templates
 
-`examples/` holds 30 templates: request flow, anatomy, byte cells, timeline, threshold, before/after, two views, physical metaphor, failure branch, decision tree, sequence (including alt/opt/loop), state machine, ER table, hash ring, code evidence, layer lanes, progressive series, layer stack, curve, icon, swimlane, composite state, ER crow's foot, system two flows, causal loop, 2x2 matrix, funnel, concept map, explained step-by-step flow.
+`examples/` holds **35 templates**: request flow, anatomy, byte cells, timeline, threshold, before/after, two views, physical metaphor, failure branch, decision tree, sequence (including `alt`/`opt`/`loop` and `33-sequence-activations`), state machine, ER table, hash ring, code evidence, layer lanes, progressive series, layer stack, curve, icon, swimlane, composite state, ER crow's foot, system two flows, causal loop, 2x2 matrix, funnel, concept map, explained step-by-step flow, plus `31-cloud-vpc-zones` (VPC/subnet/DMZ auto-fit zones, boundaries, callout zoom), `32-event-mesh-pipeline` (`fanout`/`fanin`/`pair`/`double`/line jumps), and `34-clean-slide-blueprint` (`clean` slide layout, relative placement, preset swimlane).
 
-Each template is a runnable JSON spec with Vietnamese labels; `--extract-labels en` and `--lang en` render it in English without editing it.
+Each template is a runnable JSON spec with Vietnamese labels and a `"strategy"` field; `--extract-labels en` and `--lang en` render it in English without editing it.
+
+### Auto-DAG, extended primitives, importers, Studio & MCP
+
+- **Auto-DAG layout (`"layout": "dag-lr" | "dag-tb"`):** List nodes, edges (`arrow`/`pair`/`fanout`/`fanin`), and `contains` zones without coordinates; Sugiyama layered ranking handles cycles, crossing minimization, zone spacing, and back-edge routing while honoring pinned `x, y` or `dx`/`dy` nudges.
+- **Extended P4 primitives:** `c4` (C4 person/system/container/component/external/boundary), `k8s` (Ingress/Service/Deployment/Pod/StatefulSet/PVC/Secret/ConfigMap/CronJob/Namespace), `cloudzone` (AWS/GCP/Azure/K8s zones with built-in provider logos), `uml` (3-compartment Class/Interface/Abstract/Component), `state` (composite UML states with `entry`/`do`/`exit`), horizontal `swimlane` (`dir: "horizontal"`), framed `legend`, `brace` (`{ }`), `sticky`, `bubble`, `gantt`, `mindmap`, horizontal/stacked `bar`, and `donut`.
+- **Smart importers (`--from mermaid|compose|sql|auto`):** Zero-dependency Python converters turning Mermaid flowcharts/sequences, `docker-compose.yml`, and SQL DDL into idiomatic, schema-valid specs (inspect with `--emit-spec out.json` or render directly).
+- **Live Preview Studio (`--studio`) & MCP Server (`scripts/mcp_server.py`):** Local SSE preview studio with light/dark toggle, style/palette switcher, lint overlay, and live JSON editor; plus a stdio JSON-RPC 2.0 MCP server exposing `validate_spec`, `search_presets`, `import_source`, and `render_diagram`.
 
 ## Thirteen strategies, one sample each
 
@@ -224,24 +241,31 @@ See all 32 figures on the [comparison page](https://drawing-excalidraw-figures.v
 ## Repo layout
 
 ```
-SKILL.md            the full skill brief - the agent reads this file
-scripts/ve.py       renderer: spec JSON -> 4 files (plus ve_components.py shapes/presets, ve_connectors.py routing/bindings, ve_layout.py smart layout/zones)
-engine/             the real render engine (Excalidraw + Playwright Chromium)
-.cache/             local Excalidraw bundle built via `npm install && npm run bundle` (`scripts/excalidraw-bundle.mjs`)
-assets/             tech-logos.json (194 brand SVG logos) + icons.json (188 vector icons) + Nunito, Patrick Hand, IBM Plex Mono fonts
-references/         figure-type rules, component catalog (15 domains / 20 families), spec syntax, visual language, review checklist
-examples/           30 template spec JSONs
-evals/              evaluation briefs
-tests/              unit tests for theme/renderer + a golden render of all 30 examples
-docs/               landing page + the four-model comparison
+SKILL.md            lean agent skill brief (progressive disclosure)
+scripts/ve.py       CLI entrypoint & backward-compatible facade over modular packages:
+                    ve_core.py (RenderContext, build_spec, core macros), ve_components.py (20 families, 258 presets, 194 logos),
+                    ve_connectors.py (routing, elbows, jumps, Excalidraw bindings), ve_layout.py (relative layout & zones),
+                    ve_lint.py (static & reading-path checks), ve_render.py (render_spec, dual-page Playwright renderer),
+                    ve_schema.py (JSON Schema validator & 5 WCAG palettes), ve_autolayout.py (Auto-DAG engine),
+                    ve_extended.py (P4 primitives: c4/k8s/cloudzone/uml/state/gantt/mindmap/bar/donut/brace/sticky/bubble),
+                    ve_importers.py (Mermaid/Docker Compose/SQL DDL importers), ve_studio.py (Live Preview Studio),
+                    mcp_server.py (stdio JSON-RPC 2.0 MCP server)
+engine/             real render engine (Excalidraw + Playwright Chromium + theme tokens + Iconify helper)
+.cache/             local Excalidraw bundles (`ve.bundle.js` slim + `exca.bundle.js`) built via `npm install && npm run bundle`
+assets/             spec.schema.json + tech-logos.json (194 brand SVG logos) + icons.json (188 vector icons) + Nunito, Patrick Hand, IBM Plex Mono fonts
+references/         figure-type rules, component catalog (17 domains / 20 families), spec syntax, visual language, review checklist
+examples/           35 template spec JSONs (all validated & golden-tested)
+evals/              evaluation briefs (including visual PNG graders)
+tests/              unit tests (engine, theme, compiler, schema, refactor, P4) + Chromium golden/E2E suite
+docs/               landing page, four-model comparison, and `design-notes.md`
 ```
 
 ## Tests
 
 Setup: `npm install && npm run bundle` and `pip install -r requirements.txt pytest` (the golden render additionally needs `playwright install chromium`).
-`python3 -m pytest` runs 284 tests: units for the color system (`engine/theme.py`), the token gate and spec compiler (`scripts/ve.py`), semantic shapes/presets/logos/typed sequence actors/lints (`scripts/ve_components.py`, `scripts/build_logos.py`), connectors/routing/auto-spread/edge-pills/Excalidraw bindings (`scripts/ve_connectors.py`), smart layout/zones/tags/sequence activations/swimlane presets (`scripts/ve_layout.py`), styles/targets/exports, element-naming spec errors, fix suggestions, dark-mode contrast checks, untranslated-label detection, the flow macro, label translation, the multi-figure page, icon building (`scripts/build_icons.py`), and a golden render that runs the real `ve.py` over all 30 examples, then checks for off-token colors, raw lit hexes, valid `.excalidraw` scenes, and embedded SVG logo files.
-Skip the render (~80 seconds): `python3 -m pytest -m "not slow"`.
-GitHub Actions runs the whole suite in `.github/workflows/tests.yml` (building the bundle with Node before running pytest).
+`python3 -m pytest` runs **420 tests** (416 fast unit tests in ~2s + 4 slow Chromium E2E suites in ~24s): units for the color system (`engine/theme.py`), engine bundles/masks/icons (`engine/excalidraw.py`, `engine/icons.py`), spec compiler & token gate (`scripts/ve_core.py`), semantic shapes/presets/logos/typed sequence actors/lints (`scripts/ve_components.py`, `scripts/build_logos.py`), connectors/routing/auto-spread/edge-pills/Excalidraw bindings (`scripts/ve_connectors.py`), smart layout/zones/tags/sequence activations/swimlane presets (`scripts/ve_layout.py`), P1 hardening regressions, P2 JSON Schema/palettes/CLI DX (`scripts/ve_schema.py`), P3 `RenderContext`/`build_spec`/`render_spec` isolation & docs/gallery parity, P4 Auto-DAG layout & 12+ extended primitives (`scripts/ve_autolayout.py`, `scripts/ve_extended.py`), P4 importers/Studio/MCP server (`scripts/ve_importers.py`, `scripts/ve_studio.py`, `scripts/mcp_server.py`), plus a Chromium golden & E2E suite rendering all **35 examples** (verifying `T.audit(svg) == []`, `.excalidraw` v2 schema, reciprocal `groupIds`/`boundElements`/`containerId` bindings, deterministic seeds, embedded SVG logos, and PNG dimensions) alongside `--scale 2`, `--standalone-svg`, `--transparent` RGBA alpha, `--palette ocean`, `--svg-only`, `--json`, `--from mermaid|compose|sql`, and a full P4a primitives showcase.
+Skip the Chromium render (~2 seconds): `python3 -m pytest -m "not slow"`.
+GitHub Actions runs both fast `unit-tests` and cached `golden-render` jobs in `.github/workflows/tests.yml`.
 
 ## Sources and license
 

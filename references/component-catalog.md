@@ -1,182 +1,183 @@
-# Technical Component Catalog: 15 Domains, 20 Shape Families, 258 Presets
+# Technical Component Catalog: 17 Domains, 20 Shape Families, 258 Presets
 
-A technical or system-design figure fails the "drop the text" test when PostgreSQL, Redis, Kafka, Nginx, S3, a Cisco Router, a CI/CD pipeline, a Data Lakehouse, and a Kubernetes Pod are all drawn as identical rounded rectangles.
-Every infrastructure component in this skill maps to **one of 20 unmistakable hand-drawn silhouette families** (~65 distinct visual silhouettes, keeping the classic *"one silhouette per family, told apart by a mark inside"* discipline) paired with an **offline brand SVG logo badge** (or `"iconStyle": "vector"` for monochrome hand-drawn strokes).
+Never draw PostgreSQL, Redis, Kafka, Nginx, S3, a router, a CI/CD pipeline, a lakehouse, and a K8s Pod as identical rectangles. Every component maps to **1 of 20 hand-drawn silhouette families** paired with **194 offline brand SVG logos** (`assets/tech-logos.json`, 77 aliases) or **188 hand-drawn vector icons** (`assets/icons.json`).
 
-Run `python3 scripts/ve.py --presets` for the full live list of 258 presets, and `python3 scripts/ve.py --icons` for all 194 bundled brand SVG logos + 188 hand-drawn vector icons.
+Live CLI catalogs: `python3 scripts/ve.py --presets` (258 presets + 85 aliases) · `python3 scripts/ve.py --icons`.
 
-## Quick rule
+## Usage Rules
 
-- **Use `t: "node"` + `preset` first** for named technologies (`postgres`, `redis`, `kafka`, `rabbitmq`, `nginx`, `alb`, `s3`, `nvidia`, `cisco`, `wireguard`, `argocd`, `databricks`, `ethereum`, `pod`, `websocket`, `openai`...). Every property (`w`, `h`, `text`, `color`, `fill`, `kind`, `icon`, `iconStyle`, `replicas`, `segments`, `items`, `sub`) overrides the preset default.
-- **Or use the dedicated family macro directly** (`db`, `cache`, `bucket`, `queue`, `pipe`, `gateway`, `service`, `stack`, `window`, `cloud`, `monitor`, `ai`, `rack`, `net`, `eip`, `repo`, `lake`, `ledger`, `cluster`, `bus`, plus `person`, `doc`, `frame`) and attach `"icon": "<name>"`.
-- **Keep to ~6 shape families per figure.** Having 20 families across 15 domains guarantees the right silhouette for *any* technical topic; any single diagram still stays clean and focused.
-- **In `sequence` diagrams**, type the actors too (`"preset"`, `"kind"`, or `"icon"` on each actor) so a client, load balancer, service, cache, database, router, or queue do not look like identical boxes.
+- **Prefer `{"t": "node", "preset": "<name>"}`** for named technologies; any property (`w`, `h`, `text`, `sub`, `color`, `fill`, `kind`, `icon`, `iconStyle`, `iconPos`, `replicas`, `segments`, `items`, `tag`, `tags`) overrides the preset default.
+- **Or call a family macro directly:** `db`, `cache`, `bucket`, `queue`, `pipe`, `gateway`, `service`, `stack`, `window`, `cloud`, `monitor`, `ai`, `rack`, `net`, `eip`, `repo`, `lake`, `ledger`, `cluster`, `bus` (plus standalone macros `person`, `doc`, `frame`).
+- **Keep ≤ ~6 shape families per figure** so the diagram scans cleanly.
+- **Type `sequence` actors and `swimlane` nodes** using `preset`, `kind`, or `icon`.
 
----
+## The 17 Domains (258 Presets)
 
-## The 15 Technical & System Design Domains
-
-### 1. Clients & Entry Points
+### 1. Clients & Entry Points (14)
 | Component | Macro / `kind` | Silhouette | Presets |
 |---|---|---|---|
 | Human / Actor | `person` | Stick figure | `user` |
-| Web Browser / SPA | `window` (`kind: "browser"`) | Window with 3 dots + title bar | `browser`, `webapp`, `react`, `nextjs`, `vue`, `angular` |
-| Mobile App | `window` (`kind: "mobile"`) | Tall phone bezel + speaker notch + home bar | `mobile`, `ios`, `android`, `flutter` |
-| CLI / Terminal | `window` (`kind: "terminal"`) | Frame + `>_` prompt header | `cli`, `terminal` |
-| IoT / Edge Sensor | `window` (`kind: "iot"`) | Square microchip with 12 pins on 4 sides | `iot` |
+| Web Browser / SPA | `window` (`browser`) | 3-dot window + title bar | `browser`, `webapp`, `react`, `nextjs`, `vue`, `angular` |
+| Mobile App | `window` (`mobile`) | Phone bezel + notch + home bar | `mobile`, `ios`, `android`, `flutter` |
+| CLI / Terminal | `window` (`terminal`) | Dark frame + `>_` prompt | `cli`, `terminal` |
+| IoT / Sensor | `window` (`iot`) | Square microchip + 12 pins | `iot` |
 
-### 2. Edge, Networking & Traffic Routing
+### 2. Edge & Networking (20)
 | Component | Macro / `kind` | Silhouette | Presets |
 |---|---|---|---|
-| DNS | `gateway` (`kind: "dns"`) | Globe with meridian & equator | `dns`, `route53` |
-| CDN / Edge PoP | `cloud` (`kind: "cdn"`) | Cloud + 3 edge PoP dots | `cdn`, `cloudflare`, `cloudfront`, `fastly` |
-| Load Balancer (L4/L7) | `gateway` (`kind: "lb"`) | Hexagon + 1→3 fan-out arrows | `lb`, `alb`, `nlb`, `nginx`, `haproxy`, `envoy`, `traefik` |
-| API Gateway / Reverse Proxy | `gateway` (`kind: "gateway"`) | Tall vertical gate with portal bars | `gateway`, `apigateway`, `kong` |
-| WAF / Firewall | `gateway` (`kind: "waf"`) | Security shield crest | `waf`, `firewall` |
-| Service Mesh / Sidecar | `gateway` (`kind: "mesh"`) | Compact sidecar hexagon | `istio`, `linkerd` |
-| VPC / Subnet / Cluster | `frame` (`icon: "vpc"`) | Solid/dashed boundary + corner icon | `frame` with `icon: "vpc"` / `"kubernetes"` |
+| DNS | `gateway` (`dns`) | Globe with meridian & equator | `dns`, `route53` |
+| CDN / Edge PoP | `cloud` (`cdn`) | Cloud + 3 edge PoP dots | `cdn`, `cloudflare`, `cloudfront`, `fastly` |
+| Load Balancer | `gateway` (`lb`) | Hexagon + 1→3 fan-out | `lb`, `alb`, `nlb`, `nginx`, `haproxy`, `envoy`, `traefik` |
+| API Gateway | `gateway` (`gateway`) | Tall vertical portal gate | `gateway`, `apigateway`, `kong` |
+| WAF / Firewall | `gateway` (`waf`) | Security shield crest | `waf`, `firewall` |
+| Service Mesh | `gateway` (`mesh`) | Sidecar hexagon | `istio`, `linkerd` |
 
-### 3. Compute, Containers, Serverless & Data Processing
+### 3. Compute & Services (30)
 | Component | Macro / `kind` | Silhouette | Presets |
 |---|---|---|---|
-| Microservice / API | `service` (`kind: "api"`) | Rounded service box + logo badge + optional `sub` | `service`, `api`, `nodejs`, `nestjs`, `python`, `fastapi`, `go`, `java`, `spring`, `rust`, `dotnet`, `graphql`, `grpc`, `ec2` |
-| Scaled Cluster (`×N`) | `stack` (or `service` `replicas: N`) | Offset stack of boxes + bottom-right badge | Any service preset + `"replicas": 3` |
-| Container / Pod | `service` (`kind: "container"`) | Box with container rib lines | `docker`, `kubernetes`, `ecs`, `eks` |
-| Serverless Function (FaaS) | `service` (`kind: "fn"`) | Chamfered octagon + lightning bolt | `fn`, `lambda`, `cloudrun`, `cloudfunctions` |
-| Background Worker | `service` (`kind: "worker"`) | Box + gear/cog glyph | `worker`, `temporal` |
-| Cron / Job Scheduler | `service` (`kind: "cron"`) | Box + clock face glyph | `cron`, `airflow` |
-| ETL / Stream Processor | `service` (`kind: "etl"`) | Chevron pipeline transform block | `etl`, `spark`, `flink`, `dbt` |
+| Microservice / API | `service` (`api`) | Rounded compute box (+ `replicas` → `stack`) | `service`, `api`, `nodejs`, `nestjs`, `python`, `fastapi`, `go`, `java`, `spring`, `rust`, `dotnet`, `graphql`, `grpc`, `ec2` |
+| Container / K8s | `service` (`container`) | Container rib lines | `docker`, `kubernetes`, `ecs`, `eks` |
+| Serverless (FaaS) | `service` (`fn`) | Chamfered octagon + bolt | `fn`, `lambda`, `cloudrun`, `cloudfunctions` |
+| Background Worker | `service` (`worker`) | Box + gear glyph | `worker`, `temporal` |
+| Cron / Scheduler | `service` (`cron`) | Box + clock glyph | `cron`, `airflow` |
+| ETL / Stream Proc | `service` (`etl`) | Chevron transform block | `etl`, `spark`, `flink`, `dbt` |
 
-### 4. Databases & Persistent Storage
+### 4. Databases & Storage (35)
 | Component | Macro / `kind` | Silhouette | Presets |
 |---|---|---|---|
-| Relational / SQL (OLTP) | `db` (`kind: "sql"`) | **3 stacked circular discs** + DB logo | `sql`, `postgres`, `mysql`, `mariadb`, `sqlite`, `cockroachdb`, `rds`, `aurora`, `supabase` |
-| Document DB (NoSQL) | `db` (`kind: "doc"`) | Cylinder + `{ }` braces | `mongodb`, `firestore` |
-| Persistent Key-Value | `db` (`kind: "kv"`) | Cylinder + `k → v` | `dynamodb`, `etcd` |
-| Columnar / Warehouse (OLAP) | `db` (`kind: "col"`) | Cylinder + vertical column bars | `cassandra`, `scylladb`, `clickhouse`, `duckdb`, `snowflake`, `bigquery`, `redshift` |
-| Search / Full-Text Engine | `db` (`kind: "search"`) | Cylinder + hand-drawn magnifying glass | `elasticsearch`, `opensearch`, `meilisearch` |
-| Graph Database | `db` (`kind: "graph"`) | Cylinder + 3 connected nodes | `neo4j` |
-| Time-Series DB (TSDB) | `db` (`kind: "ts"`) | Cylinder + waveform sparkline | `influxdb`, `timescaledb` |
-| Vector Database (AI/RAG) | `db` (`kind: "vector"`) | Cylinder + vector axes & dots | `qdrant`, `pinecone`, `milvus`, `vectordb` |
-| Object Storage / Data Lake | `bucket` | **Trapezoid bucket** (wider rim, tapered sides) | `bucket`, `s3`, `gcs`, `minio` |
-| Block / File Disk | `db` (`kind: "disk"`) | Shallow drive platter + LED dot | `disk` |
-| File / Config / Document | `doc` | Folded-corner sheet | `doc` |
+| Relational / SQL | `db` (`sql`) | 3 stacked circular discs | `sql`, `postgres`, `mysql`, `mariadb`, `sqlite`, `cockroachdb`, `rds`, `aurora`, `supabase` |
+| Document DB | `db` (`doc`) | Cylinder + `{ }` braces | `mongodb`, `firestore` |
+| Key-Value Store | `db` (`kv`) | Cylinder + `k → v` | `dynamodb`, `etcd` |
+| Columnar / OLAP | `db` (`col`) | Cylinder + vertical bars | `cassandra`, `scylladb`, `clickhouse`, `duckdb`, `snowflake`, `bigquery`, `redshift` |
+| Search Engine | `db` (`search`) | Cylinder + magnifying glass | `elasticsearch`, `opensearch`, `meilisearch` |
+| Graph DB | `db` (`graph`) | Cylinder + 3 linked nodes | `neo4j` |
+| Time-Series DB | `db` (`ts`) | Cylinder + waveform sparkline | `influxdb`, `timescaledb` |
+| Vector DB | `db` (`vector`) | Cylinder + vector axes & dots | `qdrant`, `pinecone`, `milvus`, `vectordb` |
+| Block / File Disk | `db` (`disk`) | Drive platter + LED | `disk` |
+| Object Storage | `bucket` | Tapered trapezoid bucket | `bucket`, `s3`, `gcs`, `minio` |
 
-### 5. Caching & In-Memory Stores
+*(For files/configs/documents, use the standalone macro `{"t": "doc", ...}` directly — `doc` is a macro type, not a `node` preset.)*
+
+### 5. Caching & In-Memory (5)
 | Component | Macro / `kind` | Silhouette | Presets |
 |---|---|---|---|
-| In-Memory Cache / Fast KV | `cache` | **Layered RAM slab + lightning bolt** (distinct from disk `db`) | `cache`, `redis`, `memcached`, `valkey`, `elasticache` |
+| In-Memory Cache | `cache` | Layered RAM slab + bolt | `cache`, `redis`, `memcached`, `valkey`, `elasticache` |
 
-### 6. Messaging, Streaming & Enterprise Integration Patterns (EIP)
+### 6. Messaging & Streaming (15)
 | Component | Macro / `kind` | Silhouette | Presets |
 |---|---|---|---|
-| Message Queue (Point-to-Point) | `queue` (`kind: "fifo"`) | **Open-ended horizontal rail channel** + hachure messages | `queue`, `rabbitmq`, `sqs`, `bullmq`, `celery` |
-| Pub/Sub Topic / Event Bus | `queue` (`kind: "pubsub"`) | Open channel + 1→3 broadcast fan-out | `pubsub`, `sns`, `eventbridge`, `nats` |
-| Dead Letter Queue (DLQ) | `queue` (`kind: "dlq"`) | Dashed `err` open channel + `×` mark | `dlq` |
-| Event Stream / Partitioned Log | `pipe` (`segments: N`) | **Horizontal lying cylinder** split into partitions | `stream`, `kafka`, `kinesis`, `pulsar` |
-| CDC / Outbox Connector | `service` (`kind: "cdc"`) | Box + log-to-stream arrow glyph | `cdc` |
+| Message Queue | `queue` (`fifo`) | Open-ended rail channel + slots | `queue`, `rabbitmq`, `sqs`, `celery`, `bullmq` |
+| Dead Letter Queue | `queue` (`dlq`) | Dashed `err` channel + `×` | `dlq` |
+| Pub/Sub / Topic | `queue` (`pubsub`) | Open channel + 1→3 fan-out | `pubsub`, `sns`, `eventbridge`, `nats` |
+| Partitioned Stream | `pipe` (`segments`) | Lying partitioned cylinder | `stream`, `kafka`, `kinesis`, `pulsar` |
+| CDC / Outbox | `service` (`cdc`) | Box + log-to-stream glyph | `cdc` |
 
-### 7. Resilience & Distributed Coordination
+### 7. Resilience & Security (14)
 | Component | Macro / `kind` | Silhouette | Presets |
 |---|---|---|---|
-| Rate Limiter / Throttler | `gateway` (`kind: "ratelimit"`) | Gate + 3 throttle bars + red cap line | `ratelimit` |
-| Circuit Breaker | `gateway` (`kind: "breaker"`) | Electrical switch (2 contacts + hinged arm) | `breaker` |
-| Distributed Lock / Registry | `service` (`kind: "lock"`) | Box + padlock glyph | `lock`, `consul` |
+| Rate Limiter | `gateway` (`ratelimit`) | Gate + throttle bars + red cap | `ratelimit` |
+| Circuit Breaker | `gateway` (`breaker`) | 2 contacts + hinged switch arm | `breaker` |
+| Distributed Lock | `service` (`lock`) | Box + padlock glyph | `lock`, `consul` |
+| Secrets / KMS | `service` (`vault`) | Box + padlock glyph | `vault`, `kms`, `secretsmanager` |
+| Identity / Auth | `gateway` (`auth`) | Shield crest + padlock | `auth`, `auth0`, `keycloak`, `okta`, `cognito`, `oauth`, `iam` |
 
-### 8. Security & Identity
+### 8. Observability (15)
 | Component | Macro / `kind` | Silhouette | Presets |
 |---|---|---|---|
-| Identity Provider / Auth / IAM | `gateway` (`kind: "auth"`) | Shield crest + padlock glyph | `auth`, `auth0`, `keycloak`, `okta`, `cognito`, `oauth`, `iam` |
-| Secrets Manager / KMS / Vault | `service` (`kind: "vault"`) | Box + padlock glyph | `vault`, `kms`, `secretsmanager` |
+| Metrics / Dashboard | `monitor` (`metrics`) | Screen + ascending bars | `metrics`, `prometheus`, `grafana`, `datadog`, `cloudwatch` |
+| Logs / Errors | `monitor` (`logs`) | Screen + stacked log lines | `logs`, `sentry`, `kibana`, `splunk`, `fluentd` |
+| Distributed Trace | `monitor` (`trace`) | Screen + waterfall spans | `trace`, `opentelemetry`, `jaeger` |
+| Alerting / On-Call | `monitor` (`alert`) | Screen + warning triangle | `alert`, `pagerduty` |
 
-### 9. Observability & Telemetry
+### 9. AI, ML & External (20)
 | Component | Macro / `kind` | Silhouette | Presets |
 |---|---|---|---|
-| Metrics / Dashboard | `monitor` (`kind: "metrics"`) | Screen + 3 ascending chart bars | `metrics`, `prometheus`, `grafana`, `datadog`, `cloudwatch` |
-| Log Aggregator / Errors | `monitor` (`kind: "logs"`) | Screen + stacked log lines | `logs`, `sentry`, `kibana`, `splunk`, `fluentd` |
-| Distributed Tracing | `monitor` (`kind: "trace"`) | Screen + 3 staggered waterfall spans | `trace`, `opentelemetry`, `jaeger` |
-| Alerting / On-Call | `monitor` (`kind: "alert"`) | Screen + warning triangle | `alert`, `pagerduty` |
+| LLM / Model | `ai` (`llm`) | Card + 4-point sparkle `✦` | `llm`, `openai`, `anthropic`, `claude`, `gemini`, `ollama`, `vllm`, `huggingface`, `pytorch` |
+| AI Agent | `ai` (`agent`) | Card + sparkle + loop ring | `agent`, `langchain` |
+| Embeddings | `ai` (`embed`) | Card + vector cells strip | `embed` |
+| Guardrail | `ai` (`guardrail`) | Card + shield crest | `guardrail` |
+| MCP / Tool | `service` (`tool`) | Box + plug connector | `mcp` |
+| External SaaS | `cloud` (`dashed`) | Dashed cloud + logo | `stripe`, `google`, `twilio`, `slack`, `github`, `external` |
 
-### 10. AI, ML, RAG, Agents & External SaaS
+### 10. Hardware & Infra (13)
 | Component | Macro / `kind` | Silhouette | Presets |
 |---|---|---|---|
-| LLM / Model Serving | `ai` (`kind: "llm"`) | Card + 4-point sparkle `✦` | `llm`, `openai`, `anthropic`, `claude`, `gemini`, `ollama`, `vllm`, `huggingface`, `pytorch` |
-| AI Agent / Orchestrator | `ai` (`kind: "agent"`) | Card + sparkle `✦` + feedback loop ring | `agent`, `langchain` |
-| Embeddings / Reranker | `ai` (`kind: "embed"`) | Card + vector cells strip | `embed` |
-| Guardrail / Safety Filter | `ai` (`kind: "guardrail"`) | Card + shield crest | `guardrail` |
-| MCP Server / Tool | `service` (`kind: "tool"`) | Box + plug connector | `mcp` |
-| External 3rd-Party SaaS | `cloud` (`dashed: true`) | Dashed cloud + brand logo | `stripe`, `google`, `twilio`, `slack`, `github`, `external` |
+| Server / Rack | `rack` (`server`) | 3-bay 1U rack tower + LEDs | `server`, `baremetal`, `linux`, `ubuntu`, `debian` |
+| GPU / Accelerator | `rack` (`gpu`) | 3×2 tensor chip + heatsink pins | `gpu`, `nvidia`, `tpu`, `amd`, `intel` |
+| VM / Hypervisor | `rack` (`vm`) | Host + hypervisor bar + 2 VMs | `vm`, `hypervisor` |
+| Bastion Host | `rack` (`bastion`) | Hardened rack + shield & lock | `bastion` |
 
-### 11. Hardware, Infrastructure & HPC (`rack`)
+### 11. Network Topology (10)
 | Component | Macro / `kind` | Silhouette | Presets |
 |---|---|---|---|
-| Bare-Metal / Server Rack | `rack` (`kind: "server"`) | Vertical 3-bay 1U rack tower + drive vents & LEDs | `server`, `baremetal`, `linux`, `ubuntu`, `debian` |
-| GPU / AI Accelerator | `rack` (`kind: "gpu"`) | Chip with 3×2 tensor-core matrix + top/bottom pins | `gpu`, `nvidia`, `tpu`, `amd`, `intel` |
-| VM / Hypervisor Host | `rack` (`kind: "vm"`) | Host frame split by hypervisor bar + 2 isolated VM slices | `vm`, `hypervisor` |
-| Bastion / Jump Host | `rack` (`kind: "bastion"`) | Hardened server rack + security shield & padlock | `bastion` |
+| L3 Router | `net` (`router`) | Round disc + 4 diagonal arrows | `router`, `cisco` |
+| L2 Switch | `net` (`switch`) | Opposing `⇄` arrows + 5 ports | `switch` |
+| Perimeter Firewall | `net` (`firewall`) | Staggered brick wall | `netfirewall`, `pfsense` |
+| VPN Tunnel | `net` (`vpn`) | Cylindrical tunnel + padlock | `vpn`, `wireguard`, `tailscale`, `openvpn` |
+| NAT Gateway | `net` (`nat`) | Split IP translation box | `nat` |
 
-### 12. Network Topology L2/L3 & Perimeter (`net`)
+### 12. EIP Messaging (6)
 | Component | Macro / `kind` | Silhouette | Presets |
 |---|---|---|---|
-| L3 Network Router | `net` (`kind: "router"`) | Round Cisco-style disc with 4 diagonal arrows | `router`, `cisco` |
-| L2 Ethernet Switch | `net` (`kind: "switch"`) | Wide chassis with opposing `⇄` arrows + 5 port squares | `switch` |
-| Perimeter Firewall | `net` (`kind: "firewall"`) | Staggered brick-wall perimeter block | `netfirewall`, `pfsense` |
-| VPN / Encrypted Tunnel | `net` (`kind: "vpn"`) | Horizontal cylindrical tunnel + centered padlock | `vpn`, `wireguard`, `tailscale`, `openvpn` |
-| NAT Gateway | `net` (`kind: "nat"`) | Split box with dashed center divider + opposing `⇄` arrows | `nat` |
+| Content Router | `eip` (`router`) | 1 → diamond → 3 branches | `eip-router` |
+| Splitter | `eip` (`splitter`) | 1 tall card → 3 small cards | `splitter` |
+| Aggregator | `eip` (`aggregator`) | 3 small cards → 1 tall card | `aggregator` |
+| Filter | `eip` (`filter`) | Horizontal trapezoid funnel | `filter` |
+| Wire Tap | `eip` (`wiretap`) | Main channel + downward tap | `wiretap` |
+| Webhook | `eip` (`webhook`) | 3-node callback hook | `webhook` |
 
-### 13. Enterprise Integration Patterns (`eip`) & Realtime Channels (`bus`)
+### 13. DevOps & CI/CD (20)
 | Component | Macro / `kind` | Silhouette | Presets |
 |---|---|---|---|
-| Content-Based Router | `eip` (`kind: "router"`) | 1 input → decision diamond → 3 selective branches | `eip-router` |
-| Message Splitter | `eip` (`kind: "splitter"`) | 1 tall composite block splitting into 3 small cards | `splitter` |
-| Message Aggregator | `eip` (`kind: "aggregator"`) | 3 small incoming cards merging into 1 tall block | `aggregator` |
-| Message Filter | `eip` (`kind: "filter"`) | Horizontal trapezoid funnel narrowing left-to-right | `filter` |
-| Wire Tap | `eip` (`kind: "wiretap"`) | Main horizontal channel + perpendicular downward tap | `wiretap` |
-| Webhook / Trigger | `eip` (`kind: "webhook"`) | 3-node connected callback hook loop | `webhook` |
-| Event Bus / System Backbone | `bus` (`kind: "eventbus"`) | Thick double-railed horizontal bar with top/bottom tap stubs | `eventbus` |
-| WebSocket / Bi-Di Channel | `bus` (`kind: "socket"`) | Stadium pill conduit with full-duplex `→ / ←` arrows | `websocket`, `socketio`, `webrtc`, `mqtt` |
-| Ring Buffer / Shared Memory | `bus` (`kind: "ipc"`) | Concentric 6-slot circular ring buffer with active entries | `ringbuffer`, `shm` |
+| Git Repository | `repo` (`git`) | Tabbed folder + branch graph | `git`, `gitlab`, `bitbucket` |
+| CI/CD & IaC | `repo` (`pipeline`) | 3 interlocked chevrons `▶▶▶` | `pipeline`, `githubactions`, `jenkins`, `argocd`, `circleci`, `ansible`, `terraform`, `pulumi`, `flyway` |
+| Artifact Registry | `repo` (`registry`) | 3D isometric cube | `registry`, `harbor`, `npm`, `pypi`, `helm` |
+| Feature Flag | `repo` (`flag`) | Stadium `ON/OFF` pill switch | `flag`, `launchdarkly`, `posthog` |
 
-### 14. DevOps, CI/CD, Registries & Cloud-Native Orchestration (`repo` & `cluster`)
+### 14. Data Platform & BI (19)
 | Component | Macro / `kind` | Silhouette | Presets |
 |---|---|---|---|
-| Git Repository | `repo` (`kind: "git"`) | Tabbed folder with Git commit/branch graph inside | `git`, `gitlab`, `bitbucket` |
-| CI/CD & IaC Pipeline | `repo` (`kind: "pipeline"`) | 3 interlocked horizontal chevron stages (`▶ ▶ ▶`) | `pipeline`, `githubactions`, `jenkins`, `argocd`, `circleci`, `ansible`, `terraform`, `pulumi`, `flyway` |
-| Artifact / Container Registry | `repo` (`kind: "registry"`) | 3D isometric package cube | `registry`, `harbor`, `npm`, `pypi`, `helm` |
-| Feature Flag / Toggle | `repo` (`kind: "flag"`) | Stadium pill `ON/OFF` toggle switch | `flag`, `launchdarkly`, `posthog` |
-| Kubernetes Pod | `cluster` (`kind: "pod"`) | CNCF hexagon capsule enclosing 2 container squares | `pod` |
-| Control Plane / Orchestrator | `cluster` (`kind: "controlplane"`) | Hexagon hub with central core + 6 radiating spokes | `controlplane`, `rancher`, `openshift`, `nomad` |
-| Auto-Scaling Fleet / Node Pool | `cluster` (`kind: "nodegroup"`) | Dashed elastic frame + nodes + horizontal `↔` scale bar | `nodegroup`, `fly`, `railway`, `render` |
+| Data Warehouse | `lake` (`warehouse`) | Pitched roof + 3 column bays | `warehouse`, `trino`, `presto` |
+| Data Lakehouse | `lake` (`lakehouse`) | Pitched roof + water waves | `lakehouse`, `databricks` |
+| BI Dashboard | `lake` (`bi`) | Screen + pie, bars, sparkline | `bi`, `superset`, `metabase`, `tableau`, `looker`, `powerbi` |
+| Feature Store | `lake` (`featurestore`) | Bolt + 3×3 feature grid | `featurestore`, `mlflow`, `wandb` |
+| Data Ingestion (ELT) | `service` (`etl`) | Chevron transform block | `airbyte` |
+| Workflow Scheduler | `service` (`cron`) | Box + clock glyph | `prefect` |
+| Distributed Compute | `service` (`worker`) | Box + gear glyph | `ray` |
+| GraphQL / ORM API | `service` (`api`) | Rounded compute box + logo | `hasura`, `prisma` |
 
-### 15. Data Platform, Lakehouse, BI & Immutable Ledger (`lake` & `ledger`)
+### 15. Ledger & Consensus (6)
 | Component | Macro / `kind` | Silhouette | Presets |
 |---|---|---|---|
-| Data Warehouse (OLAP) | `lake` (`kind: "warehouse"`) | Pitched-roof warehouse building + 3 storage column bays | `warehouse`, `trino`, `presto` |
-| Data Lakehouse | `lake` (`kind: "lakehouse"`) | Pitched roof + smooth horizontal water waves across basin | `lakehouse`, `databricks` |
-| BI / Analytics Dashboard | `lake` (`kind: "bi"`) | Dashboard screen with pie chart, 3 bars & KPI sparkline | `bi`, `superset`, `metabase`, `tableau`, `looker`, `powerbi` |
-| ML Feature Store / Tracking | `lake` (`kind: "featurestore"`) | Lightning bolt + structured 3×3 feature matrix grid | `featurestore`, `mlflow`, `wandb` |
-| Immutable Ledger / Blockchain | `ledger` (`kind: "blockchain"`) | 3 linked blocks joined by chain links (`[■]═[■]═[■]`) | `blockchain`, `ledger`, `ethereum`, `chainlink` |
-| Write-Ahead / Raft Log | `ledger` (`kind: "wal"`) | Open-right horizontal tape with hatched tail + append arrow | `wal` |
-| Merkle / Verifiable Tree | `ledger` (`kind: "merkle"`) | Framed binary hash tree (1 → 2 → 4 nodes) | `merkle` |
+| Blockchain / Ledger | `ledger` (`blockchain`) | 3 chained blocks `[■]═[■]═[■]` | `blockchain`, `ledger`, `ethereum`, `chainlink` |
+| Write-Ahead / Raft Log | `ledger` (`wal`) | Open-right append tape + arrow | `wal` |
+| Merkle Tree | `ledger` (`merkle`) | Framed 1→2→4 binary hash tree | `merkle` |
 
----
+### 16. Orchestration & Fleet (9)
+| Component | Macro / `kind` | Silhouette | Presets |
+|---|---|---|---|
+| Kubernetes Pod | `cluster` (`pod`) | CNCF hexagon + 2 containers | `pod` |
+| Control Plane | `cluster` (`controlplane`) | Hexagon hub + 6 spokes | `controlplane`, `rancher`, `openshift`, `nomad` |
+| Node Group / Fleet | `cluster` (`nodegroup`) | Dashed elastic frame + `↔` bar | `nodegroup`, `fly`, `railway`, `render` |
 
-## Short Spec Examples
+### 17. Channels & IPC (7)
+| Component | Macro / `kind` | Silhouette | Presets |
+|---|---|---|---|
+| Event Bus | `bus` (`eventbus`) | Double-railed bar + tap stubs | `eventbus` |
+| WebSocket / Bi-Di | `bus` (`socket`) | Stadium conduit + `⇄` arrows | `websocket`, `socketio`, `webrtc`, `mqtt` |
+| Ring Buffer / SHM | `bus` (`ipc`) | 6-slot concentric ring buffer | `ringbuffer`, `shm` |
 
-### Backend Order Pipeline (6 families)
+## Quick Example & Icon Styles
+
 ```json
 [
-  {"t": "node", "id": "mob", "preset": "mobile",     "x": 0,   "y": 90,  "text": "Mobile"},
-  {"t": "node", "id": "lb",  "preset": "nginx",      "x": 140, "y": 100, "text": "Nginx LB"},
-  {"t": "node", "id": "api", "preset": "nestjs",     "x": 290, "y": 104, "text": "Order API", "replicas": 3, "color": "l4"},
-  {"t": "node", "id": "pg",  "preset": "postgres",   "x": 520, "y": 0,   "text": "Orders DB"},
-  {"t": "node", "id": "rd",  "preset": "redis",      "x": 520, "y": 140, "text": "Cart Cache"},
-  {"t": "node", "id": "kf",  "preset": "kafka",      "x": 520, "y": 260, "text": "order.events", "segments": 3}
+  {"t": "node", "id": "mob", "preset": "mobile",   "x": 0,   "y": 90,  "text": "Mobile"},
+  {"t": "node", "id": "lb",  "preset": "nginx",    "rightOf": "mob",   "gap": 70, "text": "Nginx LB"},
+  {"t": "node", "id": "api", "preset": "nestjs",   "rightOf": "lb",    "gap": 70, "text": "Order API", "replicas": 3, "color": "l4", "tag": "×3"},
+  {"t": "node", "id": "pg",  "preset": "postgres", "rightOf": "api",   "gap": 90, "y": 10,  "text": "Orders DB"},
+  {"t": "node", "id": "rd",  "preset": "redis",    "below": "pg",      "gap": 42, "text": "Cart Cache", "sub": "TTL 60s"},
+  {"t": "node", "id": "kf",  "preset": "kafka",    "below": "rd",      "gap": 42, "text": "order.events", "segments": 3}
 ]
 ```
 
-### Switching Icon Style
-Set `"iconStyle"` at the top level of the spec (or on any individual element):
-- `"brand"` (default): offline brand SVG logos on dark-mode-safe `lit-light` circular pills (`assets/tech-logos.json`), with automatic fallback to `assets/icons.json`.
-- `"vector"`: pure monochrome hand-drawn Excalidraw strokes recolored by theme tokens (`assets/icons.json`).
-- `"none"`: hide icon badges while keeping all 20 distinct hand-drawn component silhouettes.
+Set `"iconStyle"` at spec or element level: `"brand"` (default, offline colored SVG on `lit-light` pill), `"vector"` (monochrome Excalidraw strokes recolored by token), or `"none"` (silhouette only).

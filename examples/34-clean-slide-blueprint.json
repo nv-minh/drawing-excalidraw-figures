@@ -1,0 +1,53 @@
+{
+  "$schema": "../assets/spec.schema.json",
+  "_": "Slide-ready clean/blueprint diagram showcasing style: clean, target: slide (16:9), ocean palette, relative layout, numbered stage badges, DevOps/CNCF/EIP shapes, metric tags, crisp elbow routing, and legend.",
+  "caption": "Quy trình phát hành Canary tự động theo 3 chặng: đóng gói image bất biến, đẩy 10% traffic trên K8s và tự động rollback qua Feature Flag khi lỗi 5xx vượt 1%.",
+  "strategy": "architecture",
+  "style": "clean",
+  "target": "slide",
+  "palette": "ocean",
+  "elbow": true,
+  "elements": [
+    { "t": "badge", "x": 16, "y": 6, "n": 1, "color": "l4" },
+    { "t": "text", "x": 54, "y": 9, "text": "Build & Đóng gói bất biến", "size": 18, "color": "l4" },
+
+    { "t": "badge", "x": 456, "y": 6, "n": 2, "color": "l4" },
+    { "t": "text", "x": 494, "y": 9, "text": "Canary Rollout (K8s)", "size": 18, "color": "l4" },
+
+    { "t": "badge", "x": 962, "y": 6, "n": 3, "color": "node" },
+    { "t": "text", "x": 1000, "y": 9, "text": "Giám sát & Rollback", "size": 18, "color": "node" },
+
+    { "t": "node", "id": "git", "preset": "git", "x": 20, "y": 116, "text": "Git main", "labelPos": "above", "tags": [{"text": "v2.4.0", "color": "l4", "pos": "bl"}] },
+    { "t": "node", "id": "ci", "preset": "githubactions", "rightOf": "git", "gap": 86, "text": "CI Pipeline", "labelPos": "above", "color": "l4" },
+    { "t": "node", "id": "reg", "preset": "harbor", "below": "ci", "gap": 86, "text": "OCI Registry", "tags": [{"text": "sha256", "color": "l4", "pos": "tl"}] },
+
+    { "t": "node", "id": "cp", "preset": "controlplane", "rightOf": "ci", "gap": 124, "text": "ArgoCD", "labelPos": "above", "color": "l4", "tags": [{"text": "Canary 10%", "color": "l4", "pos": "bl"}] },
+    { "t": "node", "id": "ng", "preset": "nodegroup", "rightOf": "cp", "gap": 134, "text": "Prod Fleet", "labelPos": "above", "color": "node", "tags": [{"text": "SLA 99.95%", "color": "node", "pos": "br"}] },
+    { "t": "node", "id": "flg", "preset": "flag", "below": "cp", "gap": 96, "text": "Feature Flag", "tags": [{"text": "kill-switch", "color": "l4", "pos": "tr"}] },
+
+    { "t": "node", "id": "mon", "preset": "prometheus", "rightOf": "ng", "gap": 116, "text": "Prometheus", "sub": "5xx < 1%" },
+    { "t": "node", "id": "wh", "preset": "webhook", "below": "mon", "alignY": "flg", "text": "Auto Rollback", "color": "err", "dashed": true },
+
+    { "t": "frame", "id": "f1", "title": "CI / Artifact", "contains": ["git", "ci", "reg"], "padX": 22, "padTop": 48, "padBottom": 24, "color": "l2", "dashed": true },
+    { "t": "frame", "id": "f2", "title": "Production Cluster", "contains": ["cp", "ng", "flg"], "padX": 22, "padTop": 48, "padBottom": 24, "color": "l4" },
+    { "t": "frame", "id": "f3", "title": "SLO Gate", "contains": ["mon", "wh"], "padX": 22, "padTop": 48, "padBottom": 24, "color": "l2", "dashed": true },
+
+    { "t": "arrow", "from": "git", "to": "ci", "fromSide": "right", "toSide": "left", "text": "tag", "color": "l4" },
+    { "t": "arrow", "from": "ci", "to": "reg", "fromSide": "bottom", "toSide": "top", "text": "push", "color": "l4" },
+    { "t": "arrow", "from": "reg", "to": "cp", "fromSide": "right", "toSide": "left", "route": "hvh", "text": "digest", "color": "l4" },
+    { "t": "arrow", "from": "cp", "to": "ng", "fromSide": "right", "toSide": "left", "text": "10→100%", "color": "node" },
+    { "t": "arrow", "from": "flg", "to": "ng", "fromSide": "right", "fromAt": 0.25, "toSide": "bottom", "toAt": 0.28, "route": "hv", "text": "gate", "labelAt": 0.35, "color": "l4", "dashed": true },
+    { "t": "arrow", "from": "ng", "to": "mon", "fromSide": "right", "toSide": "left", "text": "metrics", "color": "muted", "dashed": true },
+    { "t": "arrow", "from": "mon", "to": "wh", "fromSide": "bottom", "toSide": "top", "text": "5xx ≥ 1%", "color": "err", "dashed": true },
+    { "t": "arrow", "from": "wh", "to": "flg", "fromSide": "left", "fromAt": 0.65, "toSide": "right", "toAt": 0.65, "text": "tắt cờ · 45s", "labelAt": 0.62, "labelDy": 18, "color": "err", "dashed": true },
+
+    { "t": "card", "id": "kpi", "x": 670, "y": 476, "title": "Chỉ số mục tiêu (Slide KPI)", "text": "p99: 14 ms · MTTR: 45 s · Deploy: 12/ngày", "color": "l4" },
+    { "t": "arrow", "from": "kpi", "to": "f3", "fromSide": "right", "toSide": "bottom", "route": "hv", "color": "muted", "dashed": true },
+
+    { "t": "legend", "x": 16, "y": 496, "dir": "x", "gap": 28, "items": [
+      { "color": "l4", "line": true, "text": "luồng triển khai" },
+      { "color": "node", "line": true, "text": "đạt SLO → 100%" },
+      { "color": "err", "line": true, "dashed": true, "text": "rollback tự động" }
+    ]}
+  ]
+}

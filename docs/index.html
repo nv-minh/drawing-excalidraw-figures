@@ -15,21 +15,36 @@
 <link rel="stylesheet" href="fonts/fonts.css">
 <style>
 :root{
+  /* Đồng bộ 1:1 với engine/theme.py (TOKENS, FILL_TOKENS, UI_TOKENS, CODE_TOKENS) */
   --paper:#EDF0F4; --card:#FFFFFF; --ink:#111A2B; --muted:#5C6B82; --line:#C9D4E3;
   --fill-soft:#F2F6FB; --l2:#64748B; --l3:#008F79; --l4:#1E5AE8; --l6:#8F74BE;
-  --err:#D6294B; --warn:#E8930C; --node:#14621C; --hot:#BE1D72;
-  --grid:#D5DEEA; --shadow:rgba(17,26,43,.08); --overlay:rgba(17,26,43,.55);
-  --fill-l4:#C0D1F9; --fill-err:#F4C3CD; --fill-warn:#F9E1BB; --fill-node:#C5EDBF;
+  --l7:#4D3399; --err:#D6294B; --warn:#E8930C; --node:#14621C; --heap:#96470C;
+  --hot:#BE1D72;
+  --fill-l2:#D4D8DF; --fill-l3:#A0F2E3; --fill-l4:#C0D1F9; --fill-l6:#E7D5FF; --fill-l7:#EDDAFF;
+  --fill-err:#F4C3CD; --fill-warn:#F9E1BB; --fill-node:#C5EDBF; --fill-heap:#F5E3C6; --fill-hot:#F9D8EA;
+  --code-bg:#F2F6FB; --code-fg:#0C3A9E; --code-line:#E1E9F3; --line-strong:#AEBBCC; --pre-bg:#111A2B;
+  --pre-fg:#DCE6F5; --chip-fg:#FFFFFF; --mark-bg:#FFF0B8; --hot-bg:#FDF0F2; --hot-line:#F3C6CE;
+  --ok-bg:#EFFAF6; --ok-line:#B9E5D6; --overlay:rgba(17,26,43,.55); --shadow:rgba(17,26,43,.07); --hover:#FFFFFF;
+  --lit-dark:#24272D; --lit-light:#F4EFE4; --bg:#E8EDF4; --grid:#D5DEEA;
+  --code-kw:#5B8DFF; --code-str:#64D3C2; --code-com:#93A3BA; --code-num:#B49ADD; --code-fn:#7C5FFF;
+  --code-typ:#8B9AB0; --code-bad:#FF6B85; --code-ok:#479A46;
   --sans:'Nunito',system-ui,sans-serif;
   --hand:'Patrick Hand','Nunito',system-ui,sans-serif;
   --mono:'IBM Plex Mono',ui-monospace,monospace;
 }
 :root[data-theme=dark]{
   --paper:#0D1219; --card:#141C26; --ink:#E8EEF7; --muted:#93A3BA; --line:#2A3746;
-  --fill-soft:#1B2532; --l2:#8B9AB0; --l3:#37BBA5; --l4:#7AA7FF; --l6:#C4A7F0;
-  --err:#FF6B85; --warn:#F5B453; --node:#7BD88F; --hot:#F185BB;
-  --grid:#1D2836; --shadow:rgba(0,0,0,.45); --overlay:rgba(0,0,0,.72);
-  --fill-l4:#324E8A; --fill-err:#843C4C; --fill-warn:#7D5C27; --fill-node:#1E411D;
+  --fill-soft:#1B2532; --l2:#8B9AB0; --l3:#64D3C2; --l4:#5B8DFF; --l6:#B49ADD;
+  --l7:#7C5FFF; --err:#FF6B85; --warn:#F0A93A; --node:#479A46; --heap:#D99456;
+  --hot:#F27BC4;
+  --fill-l2:#4A5462; --fill-l3:#00433A; --fill-l4:#324E8A; --fill-l6:#45375B; --fill-l7:#3F325C;
+  --fill-err:#843C4C; --fill-warn:#7D5C27; --fill-node:#1E411D; --fill-heap:#4A3418; --fill-hot:#4A1D38;
+  --code-bg:#1B2532; --code-fg:#9DC0FF; --code-line:#2A3746; --line-strong:#3A4655; --pre-bg:#080D14;
+  --pre-fg:#C9D8EE; --chip-fg:#0D1219; --mark-bg:#5A4A12; --hot-bg:#3A1520; --hot-line:#5E2634;
+  --ok-bg:#0F2A22; --ok-line:#1F5145; --overlay:rgba(0,0,0,.66); --shadow:rgba(0,0,0,.45); --hover:#1F2A38;
+  --lit-dark:#24272D; --lit-light:#F4EFE4; --bg:#0A1526; --grid:#13223A;
+  --code-kw:#5B8DFF; --code-str:#64D3C2; --code-com:#93A3BA; --code-num:#B49ADD; --code-fn:#7C5FFF;
+  --code-typ:#8B9AB0; --code-bad:#FF6B85; --code-ok:#479A46;
 }
 *{box-sizing:border-box}
 html{scroll-behavior:smooth}
@@ -325,6 +340,10 @@ footer .wrap{display:flex;gap:18px;flex-wrap:wrap;justify-content:space-between}
       <button data-svg="images/hero/mechanism-struct-padding.svg" data-ten="struct padding">dải ô byte</button>
       <button data-svg="images/hero/mechanism-pool-exhaustion.svg" data-ten="cạn connection pool">trục thời gian</button>
       <button data-svg="images/hero/mvcc-snapshot.svg" data-ten="MVCC Postgres">mvcc postgres</button>
+      <button data-svg="images/hero/31-cloud-vpc-zones.svg" data-ten="Cloud VPC &amp; zones">cloud vpc</button>
+      <button data-svg="images/hero/32-event-mesh-pipeline.svg" data-ten="Event mesh pipeline">event mesh</button>
+      <button data-svg="images/hero/33-sequence-activations.svg" data-ten="Sequence activations">activations</button>
+      <button data-svg="images/hero/34-clean-slide-blueprint.svg" data-ten="Clean slide blueprint">clean slide</button>
     </div>
   </div>
 </header>
@@ -355,38 +374,57 @@ footer .wrap{display:flex;gap:18px;flex-wrap:wrap;justify-content:space-between}
 
 <section id="cach-hoat-dong">
   <div class="wrap">
-    <h2>Bốn bước, không hơn</h2>
+    <h2>Sáu bước, rõ ràng từ đầu</h2>
     <div class="cacbuoc" style="margin-top:30px">
       <div class="buoc" style="--i:0">
         <div class="chu">
-          <h3>Viết một câu</h3>
-          <p>Trước khi vẽ, agent phải viết được câu này. Không viết được thì không vẽ - một hình thừa tệ hơn không có hình.</p>
+          <h3>Gọi tên người đọc &amp; viết một câu</h3>
+          <p>Chốt đối tượng (người mới, lập trình viên, chuyên gia), chọn 1 trong 13 chiến lược rồi viết một câu duy nhất. Không viết được thì không vẽ.</p>
         </div>
         <blockquote class="trich">"Nhìn hình này, người đọc THẤY điều mà đoạn văn không cho thấy."</blockquote>
       </div>
       <div class="buoc" style="--i:1">
         <div class="chu">
-          <h3>Ghi spec JSON</h3>
-          <p>Toạ độ, chữ, màu theo tên token. Không mã hex, không vẽ tay từng nét.</p>
+          <h3>Liệt kê sự thật &amp; tiền đề</h3>
+          <p>Gắn từng thành phần kỹ thuật vào đúng họ hình/preset, chép nguyên số liệu thật từ nguồn và ghi ra các tiền đề nền người đọc cần biết trước.</p>
         </div>
-        <pre><span class="c">// trục thời gian + 10 thanh giữ connection</span>
-{"t":"axis","ticks":["0s","1s","2s","3s"]}
-{"t":"cells","labels":[<span class="s">""</span>,<span class="s">""</span>,<span class="s">"…"</span>],
- "fill":<span class="s">"warn"</span>}</pre>
+        <pre><span class="c">// sự thật + ánh xạ vai trò hình học</span>
+Orders DB  → <span class="k">preset: postgres</span> (3 đĩa SQL)
+Cart Cache → <span class="k">preset: redis</span> (RAM · TTL 60s)
+Events     → <span class="k">preset: kafka</span> (3 partition)</pre>
       </div>
       <div class="buoc" style="--i:2">
         <div class="chu">
-          <h3>Chạy một lệnh</h3>
-          <p>Renderer dùng chính thư viện Excalidraw, qua Chromium thật, rồi xuất bốn file.</p>
+          <h3>Chọn đúng loại hình (35 mẫu)</h3>
+          <p>Không bao giờ bắt đầu từ trang trắng: chọn 1 trong 35 template chạy sẵn từ sequence, swimlane, Cloud VPC tới vòng nhân quả và sửa chữ.</p>
         </div>
-        <pre><span class="k">$</span> python3 scripts/ve.py fig.json
-<span class="k">✓</span> fig.excalidraw  fig.svg
-<span class="k">✓</span> fig-light.png   fig-dark.png</pre>
+        <pre><span class="c">// 35 template trong examples/</span>
+<span class="s">31-cloud-vpc-zones.json</span>   <span class="c">VPC &amp; subnet</span>
+<span class="s">32-event-mesh-pipeline.json</span> <span class="c">fanout/fanin</span>
+<span class="s">33-sequence-activations.json</span> <span class="c">activation bar</span></pre>
       </div>
       <div class="buoc" style="--i:3">
         <div class="chu">
-          <h3>Soi hai theme, sửa</h3>
-          <p>Tool bắt được chữ tràn, mũi tên xuyên hộp, màu lệch token. Còn hình có đọc được hay không thì mắt phải kiểm.</p>
+          <h3>Ghi spec JSON ngắn</h3>
+          <p>Bố cục tương đối (<code>rightOf</code>/<code>below</code>), đầu nối thông minh (<code>fanout</code>/<code>pair</code>/<code>elbow</code>), màu theo token và autocomplete từ <code>spec.schema.json</code>.</p>
+        </div>
+        <pre><span class="c">// preset + định vị tương đối + auto-fit zone</span>
+{"t":"node","id":"pg","preset":<span class="s">"postgres"</span>}
+{"t":"frame","zone":<span class="s">"vpc"</span>,"contains":[<span class="s">"pg"</span>]}</pre>
+      </div>
+      <div class="buoc" style="--i:4">
+        <div class="chu">
+          <h3>Kiểm nhanh &amp; render một lệnh</h3>
+          <p><code>--dry-run --strict</code> soát schema &amp; hình học dưới 0.2s trước khi Chromium render 4 file (hỗ trợ <code>--style</code>, <code>--palette</code>, <code>--scale 2</code>, <code>--watch</code>).</p>
+        </div>
+        <pre><span class="k">$</span> python3 scripts/ve.py fig.json --dry-run --strict
+<span class="k">$</span> python3 scripts/ve.py fig.json --style clean
+<span class="k">✓</span> fig.excalidraw  fig.svg  fig-light/dark.png</pre>
+      </div>
+      <div class="buoc" style="--i:5">
+        <div class="chu">
+          <h3>Soi hai theme &amp; nhờ mắt lạ kiểm</h3>
+          <p>Mở cả hai ảnh sáng/tối, rồi đưa duy nhất PNG cho reviewer mới (Fresh-eyes phần A &amp; B) để bắt lỗi tiền đề ẩn mà máy không đo được.</p>
         </div>
         <div class="haicap">
           <figure><img src="images/examples/05-threshold-light.png" alt="Hình ví dụ chế độ sáng" loading="lazy"><figcaption>chế độ sáng</figcaption></figure>
@@ -447,12 +485,16 @@ footer .wrap{display:flex;gap:18px;flex-wrap:wrap;justify-content:space-between}
 
 <section id="loai-hinh" style="padding-top:20px">
   <div class="wrap">
-    <h2>Ba mươi loại hình, template sẵn</h2>
-    <p class="lead" style="font-size:16.5px;color:var(--muted);max-width:70ch;margin:4px 0 0">Mỗi loại một template JSON chạy được - chép ra, sửa chữ, là có hình.</p>
+    <h2>Ba mươi lăm loại hình, template sẵn</h2>
+    <p class="lead" style="font-size:16.5px;color:var(--muted);max-width:70ch;margin:4px 0 0">Mỗi loại một template JSON chạy được — gồm cả 4 mẫu kiến trúc hiện đại (Cloud VPC, Event Mesh, Sequence Activations, Clean Slide) — chép ra, sửa chữ, là có hình.</p>
     <div class="nhom">
       <div>
         <h3>Luồng và nghiệp vụ</h3>
-        <ul><li>request flow</li><li>sequence alt/loop</li><li>swimlane theo vai</li><li>state lồng nhau</li><li>system hai luồng</li><li>failure branch</li><li>decision tree</li><li>flow giải thích từng bước</li></ul>
+        <ul><li>request flow</li><li>sequence alt/loop</li><li>sequence activations</li><li>swimlane theo vai</li><li>state lồng nhau</li><li>failure branch</li><li>decision tree</li><li>flow giải thích từng bước</li></ul>
+      </div>
+      <div>
+        <h3>Kiến trúc &amp; hạ tầng</h3>
+        <ul><li>cloud VPC &amp; zones</li><li>event mesh fanout/fanin</li><li>system hai luồng</li><li>clean slide / blueprint</li><li>layer stack &amp; lanes</li><li>20 họ hình · 258 preset</li></ul>
       </div>
       <div>
         <h3>Dữ liệu</h3>
@@ -463,17 +505,17 @@ footer .wrap{display:flex;gap:18px;flex-wrap:wrap;justify-content:space-between}
         <ul><li>timeline</li><li>threshold</li><li>curve</li><li>before / after</li><li>progressive series</li><li>code evidence</li></ul>
       </div>
       <div>
-        <h3>Trực giác</h3>
-        <ul><li>ẩn dụ vật lý</li><li>two views</li><li>layer stack</li><li>layer lanes</li><li>188 icon thư viện</li></ul>
-      </div>
-      <div>
-        <h3>Ý tưởng</h3>
-        <ul><li>vòng nhân quả</li><li>ma trận 2x2</li><li>phễu</li><li>concept map</li></ul>
+        <h3>Trực giác &amp; Ý tưởng</h3>
+        <ul><li>ẩn dụ vật lý</li><li>two views</li><li>vòng nhân quả</li><li>ma trận 2x2</li><li>phễu</li><li>concept map</li></ul>
       </div>
     </div>
     <div class="mau">
+      <figure><img data-base="images/examples/31-cloud-vpc-zones" src="images/examples/31-cloud-vpc-zones-light.png" alt="Cloud VPC đa tầng với auto-fit zone và Trust Boundary" loading="lazy"><figcaption>cloud VPC đa tầng: nested zone, trust boundary &amp; callout</figcaption></figure>
+      <figure><img data-base="images/examples/32-event-mesh-pipeline" src="images/examples/32-event-mesh-pipeline-light.png" alt="Event mesh pipeline với fanout, fanin, pair và jumps" loading="lazy"><figcaption>event mesh: fanout/fanin, pair, double WAL &amp; cầu nhảy</figcaption></figure>
+      <figure><img data-base="images/examples/33-sequence-activations" src="images/examples/33-sequence-activations-light.png" alt="Sequence với thanh kích hoạt lồng nhau và lost timeout" loading="lazy"><figcaption>sequence: thanh kích hoạt lồng nhau, lost &amp; alt/opt</figcaption></figure>
+      <figure><img data-base="images/examples/34-clean-slide-blueprint" src="images/examples/34-clean-slide-blueprint-light.png" alt="Sơ đồ phong cách clean 16:9 với bảng màu ocean" loading="lazy"><figcaption>clean slide 16:9: phong cách clean, bảng màu ocean &amp; KPI</figcaption></figure>
       <figure><img data-base="images/examples/mvcc-snapshot" src="images/examples/mvcc-snapshot-light.png" alt="MVCC Postgres: ảnh chụp lấy lúc nào" loading="lazy"><figcaption>MVCC Postgres: ảnh chụp lấy lúc nào</figcaption></figure>
-      <figure><img data-base="images/examples/11-sequence" src="images/examples/11-sequence-light.png" alt="Sequence có khung alt" loading="lazy"><figcaption>sequence với khung alt/else</figcaption></figure>
+      <figure><img data-base="images/examples/11-sequence" src="images/examples/11-sequence-light.png" alt="Sequence HTTP keep-alive 502" loading="lazy"><figcaption>sequence HTTP keep-alive: lỗi 502 Bad Gateway</figcaption></figure>
       <figure><img data-base="images/examples/22-swimlane" src="images/examples/22-swimlane-light.png" alt="Swimlane nghiệp vụ" loading="lazy"><figcaption>swimlane nghiệp vụ ba vai</figcaption></figure>
       <figure><img data-base="images/examples/24-er-crowfoot" src="images/examples/24-er-crowfoot-light.png" alt="ER crow's foot" loading="lazy"><figcaption>ER với chân quạ và PK/FK</figcaption></figure>
       <figure><img data-base="images/examples/08-metaphor-token-bucket" src="images/examples/08-metaphor-token-bucket-light.png" alt="Ẩn dụ xô token" loading="lazy"><figcaption>ẩn dụ cái xô token</figcaption></figure>
@@ -520,12 +562,22 @@ footer .wrap{display:flex;gap:18px;flex-wrap:wrap;justify-content:space-between}
 
 <section id="icon" style="padding-top:20px">
   <div class="wrap">
-    <h2>188 icon dựng sẵn cho sơ đồ hạ tầng</h2>
-    <p class="lead" style="font-size:16.5px;color:var(--muted);max-width:70ch;margin:4px 0 0">AWS, Azure, GCP, cơ sở dữ liệu và công cụ phổ biến. Gọi theo tên, skill tự tô màu theo chủ đề sáng hoặc tối.</p>
+    <h2>20 họ hình · 258 preset · 194 logo &amp; 188 icon</h2>
+    <p class="lead" style="font-size:16.5px;color:var(--muted);max-width:74ch;margin:4px 0 0">Phủ 17 lĩnh vực kỹ thuật bằng 20 họ hình vẽ tay không lẫn vai trò (DB 3 đĩa, RAM cache, bucket S3, queue hở hai đầu, Kafka pipe, K8s pod, GPU rack, lakehouse...), ghép sẵn 194 logo hãng offline và 188 icon vector tự đổi màu sáng/tối.</p>
     <div class="iconlib">
-      <div class="figswitch" id="icontabs"><button data-tab="aws" class="on">AWS</button><button data-tab="azure">Azure</button><button data-tab="gcp">GCP</button><button data-tab="db">Database và công cụ</button></div>
-      <div class="tab on" id="tab-aws"><img data-base="images/icons/icons-aws" src="images/icons/icons-aws-light.png" alt="Bộ icon AWS" loading="lazy"><p>39 dịch vụ AWS: tính toán, lưu trữ, CSDL, mạng, bảo mật. Luôn ghi tên sản phẩm làm nhãn dưới icon.</p></div><div class="tab" id="tab-azure"><img data-base="images/icons/icons-azure" src="images/icons/icons-azure-light.png" alt="Bộ icon Azure" loading="lazy"><p>19 dịch vụ Azure: VM, App Service, SQL, Cosmos DB, Key Vault, Event Hubs. Luôn ghi tên sản phẩm làm nhãn dưới icon.</p></div><div class="tab" id="tab-gcp"><img data-base="images/icons/icons-gcp" src="images/icons/icons-gcp-light.png" alt="Bộ icon GCP" loading="lazy"><p>29 dịch vụ Google Cloud: Compute, GKE, BigQuery, Pub/Sub, Spanner. Luôn ghi tên sản phẩm làm nhãn dưới icon.</p></div><div class="tab" id="tab-db"><img data-base="images/icons/icons-db" src="images/icons/icons-db-light.png" alt="Bộ icon Database và công cụ" loading="lazy"><p>Logo PostgreSQL, MySQL, Cassandra, Elasticsearch, Redis, Neo4j, Kafka, Kubernetes, Terraform. Luôn ghi tên sản phẩm làm nhãn dưới icon.</p></div>
-      <p style="font:15px var(--mono,monospace);color:var(--muted);margin-top:14px;overflow-wrap:anywhere"><code>{"t":"icon","name":"gcp-bigquery","x":0,"y":0,"h":60,"text":"BigQuery"}</code> - xem đủ danh sách bằng <code>python3 scripts/ve.py --icons</code></p>
+      <div class="figswitch" id="icontabs"><button data-tab="core12" class="on">12 họ hình lõi</button><button data-tab="ext8">8 họ hình mở rộng</button><button data-tab="aws">AWS</button><button data-tab="azure">Azure</button><button data-tab="gcp">GCP</button><button data-tab="db">Database và công cụ</button></div>
+      <div class="tab on" id="tab-core12"><img data-base="images/components/core-12" src="images/components/core-12-light.png" alt="12 họ hình kỹ thuật lõi" loading="lazy"><p>12 họ hình lõi (lĩnh vực 1–9): window, gateway/LB/WAF, service/stack, db (3 đĩa SQL/search/graph/vector), cache, bucket, queue, pipe, cloud, monitor và ai.</p></div>
+      <div class="tab" id="tab-ext8"><img data-base="images/components/extended-8" src="images/components/extended-8-light.png" alt="8 họ hình hạ tầng mở rộng" loading="lazy"><p>8 họ hình mở rộng (lĩnh vực 10–17): rack/GPU, net (router/switch/VPN/NAT), EIP patterns, repo (Git/CI-CD/flag), lakehouse/BI, ledger/WAL, CNCF cluster và realtime bus.</p></div>
+      <div class="tab" id="tab-aws"><img data-base="images/icons/icons-aws" src="images/icons/icons-aws-light.png" alt="Bộ icon AWS" loading="lazy"><p>39 dịch vụ AWS: tính toán, lưu trữ, CSDL, mạng, bảo mật. Luôn ghi tên sản phẩm làm nhãn dưới icon.</p></div>
+      <div class="tab" id="tab-azure"><img data-base="images/icons/icons-azure" src="images/icons/icons-azure-light.png" alt="Bộ icon Azure" loading="lazy"><p>19 dịch vụ Azure: VM, App Service, SQL, Cosmos DB, Key Vault, Event Hubs. Luôn ghi tên sản phẩm làm nhãn dưới icon.</p></div>
+      <div class="tab" id="tab-gcp"><img data-base="images/icons/icons-gcp" src="images/icons/icons-gcp-light.png" alt="Bộ icon GCP" loading="lazy"><p>29 dịch vụ Google Cloud: Compute, GKE, BigQuery, Pub/Sub, Spanner. Luôn ghi tên sản phẩm làm nhãn dưới icon.</p></div>
+      <div class="tab" id="tab-db"><img data-base="images/icons/icons-db" src="images/icons/icons-db-light.png" alt="Bộ icon Database và công cụ" loading="lazy"><p>Logo PostgreSQL, MySQL, Cassandra, Elasticsearch, Redis, Neo4j, Kafka, Kubernetes, Terraform. Luôn ghi tên sản phẩm làm nhãn dưới icon.</p></div>
+      <p style="font:15px var(--mono,monospace);color:var(--muted);margin-top:14px;overflow-wrap:anywhere"><code>{"t":"node","preset":"postgres","id":"pg","text":"Orders DB"}</code> - xem đủ 258 preset bằng <code>python3 scripts/ve.py --presets</code></p>
+    </div>
+    <div class="cot3">
+      <div><b>3 phong cách (sketch · clean · blueprint)</b><span>Mặc định vẽ tay Patrick Hand; chuyển sang <code>--style clean</code> (Nunito sắc nét, góc bo 10px) cho slide/RFC hoặc <code>--style blueprint</code> cho sơ đồ kỹ thuật góc vuông.</span></div>
+      <div><b>5 bảng màu WCAG (default · warm · slate · ocean · pastel)</b><span>Đổi sắc thái thương hiệu bằng <code>--palette</code> (hoặc file JSON riêng), tự đảm bảo độ tương phản cả nền sáng lẫn nền tối mà không cần sửa spec.</span></div>
+      <div><b>Bố cục tương đối, đầu nối &amp; CLI DX</b><span><code>rightOf</code>/<code>below</code>, auto-fit <code>frame</code> zone, <code>fanout</code>/<code>fanin</code>/<code>pair</code>/<code>jumps</code>, <code>--dry-run --strict</code> dưới 0.2s, <code>--watch</code>, <code>--scale 2</code> và <code>assets/spec.schema.json</code>.</span></div>
     </div>
   </div>
 </section>
@@ -551,19 +603,22 @@ footer .wrap{display:flex;gap:18px;flex-wrap:wrap;justify-content:space-between}
 <section class="caidat" id="cai-dat">
   <div class="wrap">
     <h2>Cài đặt</h2>
-    <pre><span class="c"># dựng bundle Excalidraw một lần bằng Node (font và engine đã có sẵn trong repo - render offline)</span>
-<span class="k">$</span> npm install &amp;&amp; npm run bundle
+    <pre><span class="c"># 1. Tải skill vào thư mục Claude Code và vào thư mục repo</span>
+<span class="k">$</span> git clone https://github.com/nv-minh/drawing-excalidraw-figures.git ~/.claude/skills/drawing-excalidraw-figures
+<span class="k">$</span> cd ~/.claude/skills/drawing-excalidraw-figures
+
+<span class="c"># 2. Dựng bundle Excalidraw một lần bằng Node 20+ và cài Playwright Chromium (render offline)</span>
+<span class="k">$</span> npm ci &amp;&amp; npm run bundle
 <span class="k">$</span> pip install -r requirements.txt
 <span class="k">$</span> python3 -m playwright install chromium
 
-<span class="c"># chạy thử ngay một template có sẵn</span>
-<span class="k">$</span> python3 scripts/ve.py examples/03-byte-cells.json --out /tmp/fig
-<span class="g">✓ 03-byte-cells: 46 phần tử · 688×282 · chữ nhỏ nhất 14.5px</span>
+<span class="c"># 3. Kiểm tra môi trường và chạy thử ngay một template mới (validate nhanh + render)</span>
+<span class="k">$</span> python3 scripts/ve.py --check
+<span class="k">$</span> python3 scripts/ve.py examples/31-cloud-vpc-zones.json --dry-run --strict
+<span class="k">$</span> python3 scripts/ve.py examples/31-cloud-vpc-zones.json --out /tmp/fig
+<span class="g">✓ 31-cloud-vpc-zones: 113 phần tử · 950×700 · chữ nhỏ nhất 13px</span>
 
-<span class="c"># đặt vào chỗ Claude Code tìm skill</span>
-<span class="k">$</span> git clone https://github.com/nv-minh/drawing-excalidraw-figures.git ~/.claude/skills/drawing-excalidraw-figures
-
-<span class="c"># Codex CLI đọc cùng chuẩn SKILL.md - một bản dùng cho cả hai</span>
+<span class="c"># 4. Codex CLI đọc cùng chuẩn SKILL.md - một bản dùng cho cả hai</span>
 <span class="k">$</span> ln -s ~/.claude/skills/drawing-excalidraw-figures ~/.codex/skills/drawing-excalidraw-figures</pre>
     <p class="note">Sau đó chỉ cần nói <em>"vẽ hình cho đoạn này"</em> trong bất kỳ dự án nào - skill tự nhận việc. Codex CLI đọc cùng chuẩn SKILL.md, chỉ khác thư mục cài như trên. Tool khác (Antigravity, Cursor, Gemini CLI, Copilot): thêm vài dòng trỏ về SKILL.md trong file rules của tool đó. Quy trình đầy đủ sáu bước và bộ luật hình nằm trong <a href="https://github.com/nv-minh/drawing-excalidraw-figures/blob/main/SKILL.md">SKILL.md</a>.</p>
   </div>
@@ -782,21 +837,31 @@ const DICH = {
   'ngưỡng nét đứt: vượt hay chưa, nhìn là biết': 'a dashed threshold: over or not, you see it at once',
   'sự cố thành một nét đỏ': 'an incident becomes a red stroke',
   'chỗ gãy có dấu X đỏ, không cần chú thích cũng hiểu': 'a red X marks the break, no caption needed',
-  /* bốn bước */
-  'Bốn bước, không hơn': 'Four steps, no more',
-  'Viết một câu': 'Write one sentence',
-  'Trước khi vẽ, agent phải viết được câu này. Không viết được thì không vẽ - một hình thừa tệ hơn không có hình.':
-    'Before drawing, the agent must be able to write this sentence. If it cannot, it does not draw - a bad figure is worse than none.',
+  /* sáu bước */
+  'Sáu bước, rõ ràng từ đầu': 'Six clear steps, start to finish',
+  'Gọi tên người đọc & viết một câu': 'Name the reader & write one sentence',
+  'Chốt đối tượng (người mới, lập trình viên, chuyên gia), chọn 1 trong 13 chiến lược rồi viết một câu duy nhất. Không viết được thì không vẽ.':
+    'Lock in the reader (newcomer, developer, specialist), pick 1 of 13 strategies, and write one sentence. If you cannot write it, do not draw.',
   '"Nhìn hình này, người đọc THẤY điều mà đoạn văn không cho thấy."': '"Looking at this figure, the reader SEES what the passage did not show."',
-  'Ghi spec JSON': 'Write the JSON spec',
-  'Toạ độ, chữ, màu theo tên token. Không mã hex, không vẽ tay từng nét.': 'Coordinates, text, colors by token name. No hex codes, no hand-drawn strokes.',
-  '// trục thời gian + 10 thanh giữ connection': '// a time axis + 10 bars holding connections',
-  'Chạy một lệnh': 'Run one command',
-  'Renderer dùng chính thư viện Excalidraw, qua Chromium thật, rồi xuất bốn file.':
-    'The renderer uses the real Excalidraw library in a real Chromium, then exports four files.',
-  'Soi hai theme, sửa': 'Check both themes, fix',
-  'Tool bắt được chữ tràn, mũi tên xuyên hộp, màu lệch token. Còn hình có đọc được hay không thì mắt phải kiểm.':
-    'The tool catches overflowing text, arrows through boxes, off-token colors. Whether the figure reads well, only your eye can check.',
+  'Liệt kê sự thật & tiền đề': 'List facts & premises',
+  'Gắn từng thành phần kỹ thuật vào đúng họ hình/preset, chép nguyên số liệu thật từ nguồn và ghi ra các tiền đề nền người đọc cần biết trước.':
+    'Map each technical component to its shape family/preset, copy real numbers from the source, and note normal-case premises the reader needs first.',
+  '// sự thật + ánh xạ vai trò hình học': '// facts + semantic shape mapping',
+  'Chọn đúng loại hình (35 mẫu)': 'Pick the figure type (35 templates)',
+  'Không bao giờ bắt đầu từ trang trắng: chọn 1 trong 35 template chạy sẵn từ sequence, swimlane, Cloud VPC tới vòng nhân quả và sửa chữ.':
+    'Never start from a blank canvas: copy 1 of 35 runnable templates — from sequence, swimlane, and Cloud VPC to causal loops — and edit.',
+  '// 35 template trong examples/': '// 35 templates in examples/',
+  'Ghi spec JSON ngắn': 'Write a short JSON spec',
+  'Bố cục tương đối (': 'Relative layout (',
+  '), đầu nối thông minh (': '), smart connectors (',
+  '), màu theo token và autocomplete từ': '), token colors, and autocomplete from ',
+  '// preset + định vị tương đối + auto-fit zone': '// preset + relative layout + auto-fit zone',
+  'Kiểm nhanh & render một lệnh': 'Dry-run & render in one command',
+  'soát schema & hình học dưới 0.2s trước khi Chromium render 4 file (hỗ trợ':
+    ' validates schema & geometry in <0.2s before Chromium renders 4 files (supports ',
+  'Soi hai theme & nhờ mắt lạ kiểm': 'Check both themes & fresh eyes',
+  'Mở cả hai ảnh sáng/tối, rồi đưa duy nhất PNG cho reviewer mới (Fresh-eyes phần A & B) để bắt lỗi tiền đề ẩn mà máy không đo được.':
+    'Open both light and dark PNGs, then hand only the PNG to a fresh reviewer (Fresh-eyes Parts A & B) to catch hidden premise gaps.',
   'chế độ sáng': 'light theme', 'chế độ tối': 'dark theme',
   /* cơ chế */
   'Cơ chế bên trong': 'Inside the engine',
@@ -817,17 +882,22 @@ const DICH = {
   '✗ lỗi cứng dừng ngay; • nhắc nhẹ để bạn tự quyết. Cái đo được bằng máy thì máy gác - hình có đọc được hay không là việc của mắt.':
     '✗ hard errors stop the run; • soft reminders are your call. What a machine can measure, the machine gates - whether the figure reads is your eye’s job.',
   /* loại hình */
-  'Ba mươi loại hình, template sẵn': 'Thirty figure types, ready templates',
-  'Mỗi loại một template JSON chạy được - chép ra, sửa chữ, là có hình.': 'Each type ships a runnable JSON template - copy it, change the words, done.',
-  'Luồng và nghiệp vụ': 'Flows and business', 'Dữ liệu': 'Data', 'Thời gian và ngưỡng': 'Time and thresholds',
-  'Trực giác': 'Intuition', 'Ý tưởng': 'Ideas',
+  'Ba mươi lăm loại hình, template sẵn': 'Thirty-five figure types, ready templates',
+  'Mỗi loại một template JSON chạy được — gồm cả 4 mẫu kiến trúc hiện đại (Cloud VPC, Event Mesh, Sequence Activations, Clean Slide) — chép ra, sửa chữ, là có hình.':
+    'Each type ships a runnable JSON template — including 4 modern architecture templates (Cloud VPC, Event Mesh, Sequence Activations, Clean Slide) — copy, edit, done.',
+  'Luồng và nghiệp vụ': 'Flows and business', 'Kiến trúc & hạ tầng': 'Architecture & infra', 'Dữ liệu': 'Data', 'Thời gian và ngưỡng': 'Time and thresholds',
+  'Trực giác & Ý tưởng': 'Intuition & Ideas',
   'swimlane theo vai': 'swimlane by role', 'state lồng nhau': 'nested states', 'system hai luồng': 'two-flow system',
   'bảng có hàng thật': 'tables with real rows', 'entity + cột': 'entity + columns', 'dải ô byte': 'byte-cell strip',
-  'anatomy lồng khung': 'anatomy in frames', 'ẩn dụ vật lý': 'physical metaphor', '188 icon thư viện': 'a 188-icon library',
+  'anatomy lồng khung': 'anatomy in frames', 'ẩn dụ vật lý': 'physical metaphor', '20 họ hình · 258 preset': '20 shape families · 258 presets',
   'vòng nhân quả': 'causal loop', 'ma trận 2x2': '2x2 matrix', 'phễu': 'funnel',
   'flow giải thích từng bước': 'explained step-by-step flow',
+  'cloud VPC đa tầng: nested zone, trust boundary & callout': 'multi-zone cloud VPC: nested zones, trust boundary & callout',
+  'event mesh: fanout/fanin, pair, double WAL & cầu nhảy': 'event mesh: fanout/fanin, pair, double WAL & line jumps',
+  'sequence: thanh kích hoạt lồng nhau, lost & alt/opt': 'sequence: nested activation bars, lost timeout & alt/opt',
+  'clean slide 16:9: phong cách clean, bảng màu ocean & KPI': '16:9 clean slide: clean style, ocean palette & KPI',
   'MVCC Postgres: ảnh chụp lấy lúc nào': 'Postgres MVCC: when the snapshot is taken',
-  'sequence với khung alt/else': 'sequence with an alt/else frame',
+  'sequence HTTP keep-alive: lỗi 502 Bad Gateway': 'HTTP keep-alive sequence: 502 Bad Gateway',
   'swimlane nghiệp vụ ba vai': 'business swimlane, three roles',
   'ER với chân quạ và PK/FK': 'ER with crow’s feet and PK/FK',
   'ẩn dụ cái xô token': 'the token-bucket metaphor',
@@ -842,7 +912,7 @@ const DICH = {
     '"the team wants to keep discounting. I see it differently … keep regulars happy and they pull their friends in … that loop is slow but it runs by itself."',
   'Giảng dạy:': 'Teaching:',
   '"điểm tôi muốn học sinh thấy: không con bướm nào đổi màu cả, chỉ là con nào hợp môi trường thì sống sót … nên tỷ lệ trong quần thể thay đổi."':
-    '"what I want students to see: no butterfly changes color, it is just that the ones matching the environment survive … so the ratio in the population shifts."',
+    '"what I want students to see: no peppered moth changes color, it is just that the ones matching the environment survive … so the ratio in the population shifts."',
   'Ghi chú lúc 2 giờ sáng:': 'A 2 a.m. note:',
   '"tiền tiết kiệm đủ sống khoảng 8 tháng nếu startup sập … cái mình sợ là 5 năm nữa vẫn ngồi đây và hối hận vì không thử."':
     '"savings cover about 8 months of living if the startup dies … what I fear is still sitting here in 5 years, regretting not trying."',
@@ -851,8 +921,8 @@ const DICH = {
     '"under 2 million the team lead approves and forwards straight to payroll. from 2 million up … missing the red invoice, send it back to the employee to fix"',
   'một bên ngõ cụt, một bên vòng tự chạy': 'one side a dead end, the other a self-running loop',
   'chuỗi ngõ cụt trên, vòng khách quen dưới': 'dead-end chain on top, regulars loop below',
-  'đếm được từng con qua các thế hệ': 'every butterfly countable across generations',
-  'hai thân cây, cùng những con bướm, chỉ tỷ lệ đổi': 'two trees, the same butterflies, only the ratio moves',
+  'đếm được từng con qua các thế hệ': 'every peppered moth countable across generations',
+  'hai thân cây, cùng những con bướm, chỉ tỷ lệ đổi': 'two trees, the same peppered moths, only the ratio moves',
   '8 tháng có lối ra, 5 năm thì không': '8 months has an exit, 5 years does not',
   'thanh 8 tháng ngắn, thanh 5 năm dài': 'the 8-month bar short, the 5-year bar long',
   'ba vai, một ngưỡng, một đường trả lại': 'three roles, one threshold, one return path',
@@ -887,10 +957,18 @@ const DICH = {
   'vấn đề đời sống - vòng thiếu tiền, bị lãi, càng thiếu, và chỗ chặn nó': 'life problem - short of money, charged interest, shorter still, and the break',
   'ý tưởng': 'idea', '- tủ đồ chung chỉ đáng làm cho đồ đắt mà ít dùng': '- a shared cabinet only pays for costly, rarely used tools',
   'ý tưởng - tủ đồ chung chỉ đáng làm cho đồ đắt mà ít dùng': 'idea - a shared cabinet only pays for costly, rarely used tools',
-  /* icon */
-  '188 icon dựng sẵn cho sơ đồ hạ tầng': '188 ready icons for infrastructure diagrams',
-  'AWS, Azure, GCP, cơ sở dữ liệu và công cụ phổ biến. Gọi theo tên, skill tự tô màu theo chủ đề sáng hoặc tối.':
-    'AWS, Azure, GCP, common databases and tools. Call them by name; the skill recolors them for light or dark theme.',
+  /* icon & component catalog */
+  '20 họ hình · 258 preset · 194 logo & 188 icon': '20 shape families · 258 presets · 194 logos & 188 icons',
+  'Phủ 17 lĩnh vực kỹ thuật bằng 20 họ hình vẽ tay không lẫn vai trò (DB 3 đĩa, RAM cache, bucket S3, queue hở hai đầu, Kafka pipe, K8s pod, GPU rack, lakehouse...), ghép sẵn 194 logo hãng offline và 188 icon vector tự đổi màu sáng/tối.':
+    'Covers 17 technical domains with 20 unmistakable hand-drawn shape families (3-disc SQL DB, RAM cache, S3 bucket, open-ended queue, Kafka pipe, K8s pod, GPU rack, lakehouse...), paired with 194 offline brand SVG logos and 188 theme-aware vector icons.',
+  '12 họ hình lõi': '12 core families', '8 họ hình mở rộng': '8 extended families',
+  '12 họ hình lõi (lĩnh vực 1–9): window, gateway/LB/WAF, service/stack, db (3 đĩa SQL/search/graph/vector), cache, bucket, queue, pipe, cloud, monitor và ai.':
+    '12 core families (domains 1–9): window, gateway/LB/WAF, service/stack, db (3-disc SQL/search/graph/vector), cache, bucket, queue, pipe, cloud, monitor, and ai.',
+  '8 họ hình mở rộng (lĩnh vực 10–17): rack/GPU, net (router/switch/VPN/NAT), EIP patterns, repo (Git/CI-CD/flag), lakehouse/BI, ledger/WAL, CNCF cluster và realtime bus.':
+    '8 extended families (domains 10–17): rack/GPU, net (router/switch/VPN/NAT), EIP patterns, repo (Git/CI-CD/flag), lakehouse/BI, ledger/WAL, CNCF cluster, and realtime bus.',
+  '3 phong cách (sketch · clean · blueprint)': '3 styles (sketch · clean · blueprint)',
+  '5 bảng màu WCAG (default · warm · slate · ocean · pastel)': '5 WCAG palettes (default · warm · slate · ocean · pastel)',
+  'Bố cục tương đối, đầu nối & CLI DX': 'Relative layout, connectors & CLI DX',
   'Database và công cụ': 'Databases and tools',
   '39 dịch vụ AWS: tính toán, lưu trữ, CSDL, mạng, bảo mật. Luôn ghi tên sản phẩm làm nhãn dưới icon.':
     '39 AWS services: compute, storage, databases, networking, security. The product name is always the icon’s label.',
@@ -900,7 +978,7 @@ const DICH = {
     '29 Google Cloud services: Compute, GKE, BigQuery, Pub/Sub, Spanner. The product name is always the label.',
   'Logo PostgreSQL, MySQL, Cassandra, Elasticsearch, Redis, Neo4j, Kafka, Kubernetes, Terraform. Luôn ghi tên sản phẩm làm nhãn dưới icon.':
     'Logos of PostgreSQL, MySQL, Cassandra, Elasticsearch, Redis, Neo4j, Kafka, Kubernetes, Terraform. The product name is always the label.',
-  '- xem đủ danh sách bằng': '- see the full list with ',
+  '- xem đủ 258 preset bằng': '- list all 258 presets with ',
   /* so sánh */
   'Cùng một skill, bốn model, tám đề': 'One skill, four models, eight cases',
   'Cách khách quan nhất để đánh giá một skill vẽ hình: bốn model AI vẽ cùng tám đề, mỗi ô đúng một lần, không chỉnh tay. Bấm vào hình để xem cỡ gốc, bật chế độ tối để kiểm tra mọi hình đều sống được trong tối.':
@@ -911,12 +989,13 @@ const DICH = {
   'Ba model đầu chạy trong một phiên tự động. GLM 5.3 vẽ sau qua một phiên có gián đoạn nên thời gian và token không so sánh được, chỉ giữ số vòng render (tính cả lần lỗi cú pháp).':
     'The first three models ran in one automated session. GLM 5.3 drew later through an interrupted session, so time and tokens are not comparable; only its render rounds are kept (syntax-error rounds included).',
   /* cài đặt */
-  '# dựng bundle Excalidraw một lần bằng Node (font và engine đã có sẵn trong repo - render offline)':
-    '# build the Excalidraw bundle once with Node (fonts and engine ship in the repo - offline rendering)',
-  '# chạy thử ngay một template có sẵn': '# try a bundled template right away',
-  '✓ 03-byte-cells: 46 phần tử · 688×282 · chữ nhỏ nhất 14.5px': '✓ 03-byte-cells: 46 elements · 688×282 · smallest text 14.5px',
-  '# đặt vào chỗ Claude Code tìm skill': '# put it where Claude Code looks for skills',
-  '# Codex CLI đọc cùng chuẩn SKILL.md - một bản dùng cho cả hai': '# Codex CLI reads the same SKILL.md standard - one clone serves both',
+  '# 1. Tải skill vào thư mục Claude Code và vào thư mục repo': '# 1. Clone the skill into Claude Code’s skills folder and enter the repo',
+  '# 2. Dựng bundle Excalidraw một lần bằng Node 20+ và cài Playwright Chromium (render offline)':
+    '# 2. Build the Excalidraw bundle once with Node 20+ and install Playwright Chromium (offline rendering)',
+  '# 3. Kiểm tra môi trường và chạy thử ngay một template mới (validate nhanh + render)':
+    '# 3. Check environment and run a new template right away (fast validate + render)',
+  '✓ 31-cloud-vpc-zones: 113 phần tử · 950×700 · chữ nhỏ nhất 13px': '✓ 31-cloud-vpc-zones: 113 elements · 950×700 · smallest text 13px',
+  '# 4. Codex CLI đọc cùng chuẩn SKILL.md - một bản dùng cho cả hai': '# 4. Codex CLI reads the same SKILL.md standard - one clone serves both',
   'Sau đó chỉ cần nói': 'After that just say ',
   '"vẽ hình cho đoạn này"': '"draw a figure for this passage"',
   'trong bất kỳ dự án nào - skill tự nhận việc. Codex CLI đọc cùng chuẩn SKILL.md, chỉ khác thư mục cài như trên. Tool khác (Antigravity, Cursor, Gemini CLI, Copilot): thêm vài dòng trỏ về SKILL.md trong file rules của tool đó. Quy trình đầy đủ sáu bước và bộ luật hình nằm trong':
@@ -928,7 +1007,13 @@ const DICH = {
   'Đổi chế độ sáng tối': 'Toggle light/dark theme', 'Mã nguồn trên GitHub': 'Source on GitHub',
   'Chọn model': 'Pick a model', 'Xem hình lớn': 'View figure large',
   'Hình ví dụ chế độ sáng': 'Example figure, light theme', 'Hình ví dụ chế độ tối': 'Example figure, dark theme',
-  'Sequence có khung alt': 'Sequence with an alt frame', 'Swimlane nghiệp vụ': 'Business swimlane',
+  'Sequence HTTP keep-alive 502': 'HTTP keep-alive 502 sequence', 'Swimlane nghiệp vụ': 'Business swimlane',
+  'Cloud VPC đa tầng với auto-fit zone và Trust Boundary': 'Multi-zone Cloud VPC with auto-fit zones and Trust Boundary',
+  'Event mesh pipeline với fanout, fanin, pair và jumps': 'Event mesh pipeline with fanout, fanin, pair, and line jumps',
+  'Sequence với thanh kích hoạt lồng nhau và lost timeout': 'Sequence with nested activation bars and lost timeout',
+  'Sơ đồ phong cách clean 16:9 với bảng màu ocean': '16:9 clean-style diagram with ocean palette',
+  '12 họ hình kỹ thuật lõi': '12 core technical shape families',
+  '8 họ hình hạ tầng mở rộng': '8 extended infrastructure shape families',
   'Ẩn dụ xô token': 'Token bucket metaphor', 'Thanh so ngưỡng': 'Threshold bars',
   'Pitch kinh doanh vẽ thành hình': 'Business pitch drawn as a figure',
   'Giảng dạy vẽ thành hình': 'Teaching example drawn as a figure',

@@ -1,4 +1,5 @@
 {"_": "Who does what at which layer: horizontal lanes, one operation passing through the lanes.",
+ "strategy": "mechanism",
  "elements": [
  {"t":"lanes","x":0,"y":0,"w":700,"labelW":120,"lanes":[{"id":"app","label":"ứng dụng","h":80},{"id":"ker","label":"kernel","h":100,"fill":"soft"},{"id":"disk","label":"đĩa","h":80}]},
  {"t":"box","id":"w","x":150,"y":20,"w":110,"h":40,"text":"write()","size":16},

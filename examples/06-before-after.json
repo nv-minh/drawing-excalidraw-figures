@@ -1,4 +1,5 @@
 {"_": "Before and after: the SAME frame drawn twice (group + dx), only one thing changes. The after side drops the old part to muted and fills the new part l4.",
+ "strategy": "architecture",
  "elements": [
  {"t":"text","x":0,"y":0,"text":"Trước: 2GB đi qua mọi chặng","size":18,"color":"err"},
  {"t":"window","id":"c","x":0,"y":52,"w":86,"h":66,"text":"Client","size":16},

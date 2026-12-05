@@ -1,4 +1,5 @@
 {"_": "Anatomy: what is inside a thing. Frames nested in frames, title at the top, data as a strip of cells holding real values.",
+ "strategy": "mechanism",
  "elements": [
  {"t":"frame","id":"db","x":0,"y":0,"w":700,"h":300,"title":"database 0 của Redis","color":"l2"},
  {"t":"cells","id":"bk","x":60,"y":70,"cw":64,"ch":40,"dir":"col","labels":["","","","","…"],"index":["0","1","2","3","1023"],"title":"mảng bucket","marks":{"1":{"color":"hot"}}},

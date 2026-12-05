@@ -1,0 +1,42 @@
+{
+  "$schema": "../assets/spec.schema.json",
+  "_": "Sequence diagram showcasing native activate/deactivate execution bars (including nested staggered self-call bar), sync/async arrowheads, lost timeout call, alt/else + opt + loop fragments, notes, and typed semantic actors.",
+  "caption": "Thanh kích hoạt lồng nhau cho thấy Checkout API giữ phiên xử lý trong lúc tự kiểm kho, thử lại Stripe khi timeout và cập nhật đơn hàng bất đồng bộ.",
+  "strategy": "interaction",
+  "elements": [
+    {
+      "t": "sequence",
+      "x": 0,
+      "y": 0,
+      "gap": 225,
+      "step": 52,
+      "actors": [
+        { "id": "web", "label": "Web App", "preset": "browser" },
+        { "id": "api", "label": "Checkout API", "preset": "nestjs", "color": "l4" },
+        { "id": "pay", "label": "Stripe", "preset": "stripe" },
+        { "id": "db", "label": "Orders DB", "preset": "postgres" }
+      ],
+      "messages": [
+        { "from": "web", "to": "api", "text": "POST /checkout", "n": 1, "sync": true, "activate": true, "activateColor": "l4" },
+        { "from": "api", "self": true, "text": "kiểm kho & lock", "activate": true, "activateColor": "l4" },
+        { "deactivate": "api" },
+        { "from": "api", "to": "db", "text": "INSERT PENDING", "n": 2, "sync": true, "activate": true },
+        { "from": "db", "to": "api", "text": "order #9042", "dashed": true, "deactivate": true },
+        { "loop": "tối đa 2 lần" },
+        { "from": "api", "to": "pay", "text": "charge 250k", "n": 3, "lost": true, "color": "err" },
+        { "end": true },
+        { "alt": "lần thử sau duyệt" },
+        { "from": "api", "to": "pay", "text": "charge 250k (retry)", "sync": true, "activate": true, "color": "l4" },
+        { "from": "pay", "to": "api", "text": "200 approved", "dashed": true, "color": "node", "deactivate": true },
+        { "opt": "cập nhật bất đồng bộ" },
+        { "from": "api", "to": "db", "text": "UPDATE PAID", "async": true, "color": "node" },
+        { "end": true },
+        { "from": "api", "to": "web", "text": "201 Created", "dashed": true, "color": "node" },
+        { "else": "hết lượt thử" },
+        { "note": "giữ Idempotency-Key tránh trừ tiền đúp", "over": ["api", "pay"], "color": "muted", "fill": "soft" },
+        { "from": "api", "to": "web", "text": "504 Gateway Timeout", "dashed": true, "color": "err", "fail": true, "deactivate": true },
+        { "end": true }
+      ]
+    }
+  ]
+}

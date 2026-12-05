@@ -1,4 +1,5 @@
 {"_": "One structure, two views: space on the left, tree on the right. The same entity gets the same colour and the same name.",
+ "strategy": "mechanism",
  "elements": [
  {"t":"frame","id":"N","x":0,"y":0,"w":330,"h":230,"title":"N","color":"err","dashed":true,"titleColor":"err"},
  {"t":"frame","id":"I","x":14,"y":40,"w":140,"h":176,"title":"I","color":"l4","dashed":true,"titleColor":"l4"},

@@ -1,4 +1,5 @@
 {"_": "Distribution or trend: one curve on two axes, dashed lines split the regions. Axes must have units.",
+ "strategy": "mechanism",
  "elements": [
  {"t":"plot","id":"p","x":60,"y":230,"w":480,"h":180,"ylabel":"độ trễ (ms)","xlabel":"phân vị","max":100,"xmax":100,
   "lines":[{"points":[[0,6],[50,8],[90,14],[95,22],[99,60],[100,96]],"color":"l4"}],

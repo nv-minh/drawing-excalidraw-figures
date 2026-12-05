@@ -1,4 +1,5 @@
 {"_": "Geometry: consistent hash ring. The bold-filled arc is exactly the share of keys that must move when node C dies.",
+ "strategy": "mechanism",
  "elements": [
  {"t":"ring","id":"r","cx":190,"cy":170,"r":120,
   "ticks":[{"angle":0,"label":"0"},{"angle":90,"label":"25"},{"angle":270,"label":"75"}],

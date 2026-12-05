@@ -1,4 +1,5 @@
 {"_": "State machine: states are rounded boxes, transition conditions sit on the arrows, a self-loop is a loop at the corner. Both directions between two states: two arrows with the same bend.",
+ "strategy": "mechanism",
  "elements": [
  {"t":"box","id":"c","x":0,"y":60,"w":130,"h":60,"text":"CLOSED","size":18,"color":"node","fill":"node"},
  {"t":"box","id":"o","x":470,"y":60,"w":130,"h":60,"text":"OPEN","size":18,"color":"err","fill":"err"},

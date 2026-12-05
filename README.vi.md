@@ -16,12 +16,13 @@ fig-dark.png     bản xem trước, chế độ tối
 
 **Vì sao đáng dùng:**
 
-- **Kéo chỉnh tay cực mượt** - `.excalidraw` mở trên excalidraw.com với toàn bộ khối phức hợp đã gom nhóm (`groupIds`) và mũi tên neo dính gốc (`startBinding`/`endBinding`), kéo bất kỳ khối nào thì icon, chữ và dây nối chạy theo liền mạch
-- **Hai chế độ màu chuẩn & 3 phong cách vẽ** - SVG tô theo token (có `--standalone-svg` nhúng sẵn `@media` light/dark cho GitHub/Notion), 3 phong cách `--style sketch | clean | blueprint`, 4 khổ đích `--target article | docs | slide | wide`, và `--transparent` / `--frameless` xuất PNG sạch không viền cho slide/Figma
-- **Đường vẽ & Bố cục thông minh** - bo góc đường gấp khúc (`elbow: true`), đường vòng chữ U (`u-top`/`u-bottom`), tự tránh vật cản (`route: "auto"`), tự giãn cổng nối, nhánh bus `fanout`/`fanin`, cặp song song `pair`, đường đôi `double` (replication/mTLS), badge bước `step` & chip giao thức `protocol`, cầu nhảy `jump`, định vị tương đối (`rightOf`/`below`/`centerY`), khung `frame` tự ôm con (`contains`, `zone`, `sub`), ranh giới bảo mật `boundary`, phễu phóng to `callout`, nhãn trạng thái `tag`, thanh activation & sync/async cho `sequence`, và preset công nghệ ngay trong `swimlane`
-- **20 nhóm hình khối kỹ thuật theo vai trò & 194 logo công nghệ offline** - database vẽ hình trụ 3 đĩa (`db`), cache là thanh RAM kèm tia sét (`cache`), object storage là xô hình thang (`bucket`), queue là kênh mở hai đầu (`queue`), stream là ống chia partition (`pipe`), load balancer là lục giác chia tải (`gateway`), cùng tủ rack/GPU (`rack`), router/switch/tường gạch firewall/VPN (`net`), bộ tách/gom/lọc/webhook EIP (`eip`), Git/CI-CD/registry/feature flag (`repo`), data warehouse/lakehouse/BI (`lake`), blockchain/WAL/Merkle (`ledger`), K8s pod/fleet (`cluster`), event bus/WebSocket/ring buffer (`bus`) — với 258 preset `node` và sequence actor có hình dạng riêng
-- **Offline hoàn toàn sau khi cài** - engine, font, 194 logo SVG thương hiệu và 188 icon nét vẽ tay nằm sẵn trong repo; dựng bundle Excalidraw một lần bằng Node rồi render không cần mạng, không API
-- **Tool gác cổng** - chặn chữ tràn, mũi tên xuyên hộp, màu sai token ngay lúc render; phần còn lại mắt bạn quyết định
+- **Kéo chỉnh tay cực mượt** - `.excalidraw` mở trên excalidraw.com với toàn bộ khối phức hợp đã gom nhóm (`groupIds`), mũi tên neo dính hai chiều (`startBinding`/`endBinding`) và seed tất định, kéo bất kỳ khối nào thì icon, chữ và dây nối chạy theo liền mạch
+- **Hai chế độ màu chuẩn, 3 phong cách vẽ & 5 bảng màu WCAG** - SVG tô theo token (có `--standalone-svg` khoanh vùng `svg[data-ve-fig]` tự đổi sáng/tối cho GitHub/Notion không làm bẩn `:root`), 3 phong cách `--style sketch | clean | blueprint`, 5 bảng màu `--palette default | warm | slate | ocean | pastel | <file.json>`, 4 khổ đích `--target article | docs | slide | wide`, `--scale 2` xuất PNG Retina sắc nét, và `--transparent` / `--frameless` cho slide/Figma
+- **Tự bố trí Auto-DAG, đường nối thông minh & ký hiệu mở rộng** - không cần ghi tọa độ với bố cục phân tầng Sugiyama (`layout: "dag-lr" | "dag-tb"`), hoặc tinh chỉnh bằng định vị tương đối (`rightOf`/`below`/`centerY`), khung `frame`/`cloudzone` tự ôm con (`contains`, `zone`, `sub`), ranh giới `boundary`, phễu `callout`, bo góc `elbow`, đường vòng `u-top`/`u-bottom`, tự tránh vật cản `route: "auto"`, tự giãn cổng, `fanout`/`fanin`/`pair`/`double`, badge `step`/`protocol`, cầu nhảy `jump`, thanh activation `sequence`, `swimlane` ngang & dọc, cùng **12+ khối P4 mới**: `c4`, `k8s`, cloud zone hãng (AWS/GCP/Azure/K8s), `uml` 3 ngăn, `state` lồng nhau, `legend` có khung/icon, `brace` `{ }`, `sticky`, `bubble`, `gantt`, `mindmap`, biểu đồ `bar` ngang/chồng và `donut`
+- **20 nhóm hình khối kỹ thuật theo vai trò & 194 logo công nghệ offline** - database vẽ hình trụ 3 đĩa (`db`), cache là thanh RAM kèm tia sét (`cache`), object storage là xô hình thang (`bucket`), queue là kênh mở hai đầu (`queue`), stream là ống chia partition (`pipe`), load balancer là lục giác chia tải (`gateway`), cùng tủ rack/GPU (`rack`), router/switch/tường gạch firewall/VPN (`net`), bộ tách/gom/lọc/webhook EIP (`eip`), Git/CI-CD/registry/feature flag (`repo`), data warehouse/lakehouse/BI (`lake`), blockchain/WAL/Merkle (`ledger`), K8s pod/fleet (`cluster`), event bus/WebSocket/ring buffer (`bus`) — với **258 preset `node` qua 17 miền** và sequence actor có hình dạng riêng
+- **Smart Importers, Live Preview Studio & MCP Server** - chuyển trực tiếp Mermaid flowchart/sequence, `docker-compose.yml` hoặc SQL DDL sang spec chuẩn (`--from mermaid|compose|sql|auto`, `--emit-spec`), xem trực tiếp & chỉnh sửa ngay trên trình duyệt bằng `--studio` (tự reload SSE, đổi Sáng/Tối, chọn style/palette, sửa JSON trực tiếp), kiểm lỗi tức thì <0.2s không cần Chromium với `--dry-run` / `--strict` + `assets/spec.schema.json`, hoặc gọi `scripts/mcp_server.py` qua stdio JSON-RPC 2.0 (`validate_spec`, `search_presets`, `import_source`, `render_diagram`)
+- **Offline hoàn toàn sau khi cài** - engine, font, 194 logo SVG thương hiệu và 188 icon nét vẽ tay nằm sẵn trong repo; dựng slim bundle Excalidraw một lần bằng Node rồi render hàng loạt siêu nhanh trên 1 tab Excalidraw cố định
+- **Tool gác cổng** - chặn chữ tràn, mũi tên xuyên hộp, màu sai token và lỗi typo schema (`did you mean?`) ngay lúc render; phần còn lại mắt bạn quyết định
 
 Xem skill vẽ ra gì khi bốn model AI thi nhau vẽ: [32 hình, tám đề](https://drawing-excalidraw-figures.vercel.app/#so-sanh).
 
@@ -70,7 +71,7 @@ Rồi đổi vai: người review hiểu mọi chữ trên hình, nên thay vì 
 
 ## Cài đặt
 
-Yêu cầu: Python 3.11+, Node.js (để dựng bundle Excalidraw một lần), Playwright Chromium, và font nằm sẵn trong `assets/fonts/` (không tải gì từ mạng lúc render).
+Yêu cầu: Python 3.11+, Node.js 20.11+ (để dựng bundle Excalidraw một lần), Playwright Chromium, và font nằm sẵn trong `assets/fonts/` (không tải gì từ mạng lúc render).
 
 ```bash
 git clone https://github.com/nv-minh/drawing-excalidraw-figures.git
@@ -138,11 +139,18 @@ Cú pháp đầy đủ của mọi phần tử: `references/spec.md`.
 Vài tiện ích đi kèm:
 
 ```bash
-python3 scripts/ve.py --presets                              # xem 258 preset kỹ thuật qua 15 miền
+python3 scripts/ve.py --presets                              # xem 258 preset kỹ thuật qua 17 miền
 python3 scripts/ve.py --icons                                # xem 194 logo công nghệ SVG + 188 icon nét vẽ tay
+python3 scripts/ve.py spec.json --dry-run --strict           # kiểm tra schema + hình học tức thì (<0.2s, không mở Chromium)
+python3 scripts/ve.py spec.json --watch                      # giữ Chromium ấm & tự render lại mỗi khi lưu file
+python3 scripts/ve.py spec.json --studio --port 4321         # mở Live Preview Studio (SSE reload, Sáng/Tối, style/palette, sửa JSON)
 python3 scripts/ve.py spec.json --open                       # render xong mở luôn hai PNG
-python3 scripts/ve.py spec.json --style clean --target slide --transparent    # nét gọn Nunito, khổ slide 16:9, PNG nền trong suốt
-python3 scripts/ve.py spec.json --style blueprint --frameless --standalone-svg # sơ đồ kỹ thuật sắc nét + SVG tự đổi sáng/tối độc lập
+python3 scripts/ve.py spec.json --style clean --target slide --palette ocean --scale 2 --transparent
+python3 scripts/ve.py spec.json --style blueprint --frameless --standalone-svg --svg-only --json
+python3 scripts/ve.py arch.mmd --from mermaid --out /tmp/fig             # nhập Mermaid flowchart/sequence -> render
+python3 scripts/ve.py docker-compose.yml --from compose --emit-spec out.json --dry-run
+python3 scripts/ve.py schema.sql --from sql --out /tmp/fig               # nhập SQL DDL -> ER crow's foot
+python3 scripts/mcp_server.py                                # stdio JSON-RPC 2.0 MCP server (validate_spec, search_presets, import_source, render_diagram)
 python3 scripts/ve.py a.json b.json --page bai.html \
     --title "Base64 cho người mới" --caption "Hai hình đọc liền nhau"   # nhiều hình một trang, .pdf cũng được
 python3 scripts/ve.py spec.json --extract-labels en          # tách nhãn ra spec.en.labels.json để dịch
@@ -150,17 +158,19 @@ python3 scripts/ve.py spec.json --lang en                    # render bản ti�
 python3 scripts/ve.py spec.json --source bai.md              # liệt kê số trong hình mà bài gốc không có
 ```
 
+Thêm `"$schema": "../assets/spec.schema.json"` vào spec để editor tự gợi ý và báo typo trên toàn bộ 258 preset, 194 logo, 188 icon, 20 nhóm hình, zone, style và palette. Mã Python có thể gọi trực tiếp `ve.RenderContext`, `ve.build_spec(spec, ctx=...)`, và `ve.render_spec(spec, out_dir, ctx=...)` hoàn toàn độc lập không đụng biến toàn cục.
+
 `"caption"` trong spec (câu của bước 1) được in dưới mỗi hình trên trang `--page` và được dịch cùng nhãn.
 
 ## 20 nhóm hình khối kỹ thuật & 194 logo công nghệ offline
 
 Trong sơ đồ kiến trúc và system design, database, cache, object storage, message queue, stream, load balancer, router, CI/CD pipeline, data lakehouse hay Kubernetes pod không thể vẽ chung thành một hàng hộp chữ nhật giống hệt nhau.
-Mọi thành phần giờ ánh xạ trực tiếp sang **20 nhóm hình khối vẽ tay phân biệt rõ ràng** (~65 biến thể hình dạng qua 15 miền) kèm **194 logo thương hiệu SVG offline** (`assets/tech-logos.json`) hiển thị sắc nét ở cả chế độ sáng và tối — hỗ trợ luôn typed `sequence` actors (`preset`/`kind`/`icon`) và 3 chế độ `"iconStyle": "brand" | "vector" | "none"`.
+Mọi thành phần giờ ánh xạ trực tiếp sang **20 nhóm hình khối vẽ tay phân biệt rõ ràng** (~65 biến thể hình dạng qua **17 miền**) kèm **194 logo thương hiệu SVG offline** (`assets/tech-logos.json`) hiển thị sắc nét ở cả chế độ sáng và tối — hỗ trợ luôn typed `sequence` actors (`preset`/`kind`/`icon`) và 3 chế độ `"iconStyle": "brand" | "vector" | "none"`.
 
 <table>
 <tr>
-<td width="50%" valign="top"><a href="references/component-catalog.md"><img src="docs/images/components/core-12-light.png" alt="12 nhóm hình khối kỹ thuật cốt lõi: client, edge/LB, service, DB 3 tầng, RAM cache, S3 bucket, EIP queue, stream pipe, observability, AI" width="380"></a><br><b>12 nhóm cốt lõi (miền 1–10)</b><br><code>window</code> · <code>gateway</code> · <code>service</code> · <code>stack</code> · <code>db</code> (trụ 3 đĩa SQL, search, graph, vector, disk) · <code>cache</code> · <code>bucket</code> · <code>queue</code> · <code>pipe</code> · <code>cloud</code> · <code>monitor</code> · <code>ai</code></td>
-<td width="50%" valign="top"><a href="references/component-catalog.md"><img src="docs/images/components/extended-8-light.png" alt="8 nhóm hình khối kỹ thuật mở rộng: rack/GPU, Cisco router/switch/firewall/VPN, EIP patterns, DevOps Git/CI-CD/registry/flag, data warehouse/lakehouse/BI, blockchain/WAL/Merkle, K8s pod/fleet, event bus/WebSocket/ring buffer" width="380"></a><br><b>8 nhóm mở rộng (miền 11–15)</b><br><code>rack</code> (server, GPU, VM, bastion) · <code>net</code> (router, switch, firewall, VPN, NAT) · <code>eip</code> (splitter, filter, wiretap, webhook) · <code>repo</code> (Git, CI/CD, registry, flag) · <code>lake</code> (warehouse, lakehouse, BI) · <code>ledger</code> (blockchain, WAL, Merkle) · <code>cluster</code> (pod, control plane, ASG) · <code>bus</code> (event bus, WebSocket, ring buffer)</td>
+<td width="50%" valign="top"><a href="references/component-catalog.md"><img src="docs/images/components/core-12-light.png" alt="12 nhóm hình khối kỹ thuật cốt lõi: client, edge/LB, service, DB 3 tầng, RAM cache, S3 bucket, EIP queue, stream pipe, observability, AI" width="380"></a><br><b>12 nhóm cốt lõi (miền 1–9)</b><br><code>window</code> · <code>gateway</code> · <code>service</code> · <code>stack</code> · <code>db</code> (trụ 3 đĩa SQL, search, graph, vector, disk) · <code>cache</code> · <code>bucket</code> · <code>queue</code> · <code>pipe</code> · <code>cloud</code> · <code>monitor</code> · <code>ai</code></td>
+<td width="50%" valign="top"><a href="references/component-catalog.md"><img src="docs/images/components/extended-8-light.png" alt="8 nhóm hình khối kỹ thuật mở rộng: rack/GPU, Cisco router/switch/firewall/VPN, EIP patterns, DevOps Git/CI-CD/registry/flag, data warehouse/lakehouse/BI, blockchain/WAL/Merkle, K8s pod/fleet, event bus/WebSocket/ring buffer" width="380"></a><br><b>8 nhóm mở rộng (miền 10–17)</b><br><code>rack</code> (server, GPU, VM, bastion) · <code>net</code> (router, switch, firewall, VPN, NAT) · <code>eip</code> (splitter, filter, wiretap, webhook) · <code>repo</code> (Git, CI/CD, registry, flag) · <code>lake</code> (warehouse, lakehouse, BI) · <code>ledger</code> (blockchain, WAL, Merkle) · <code>cluster</code> (pod, control plane, ASG) · <code>bus</code> (event bus, WebSocket, ring buffer)</td>
 </tr>
 </table>
 
@@ -173,11 +183,18 @@ Chỉ cần một dòng `{"t": "node", "preset": "..."}` để vẽ đúng hình
 {"t":"node","preset":"postgres","id":"pg","x":360,"y":100,"text":"orders"}
 ```
 
-## Ba mươi loại hình có template sẵn
+## Ba mươi lăm loại hình có template sẵn
 
-`examples/` chứa 30 template: request flow, anatomy, byte cells, timeline, threshold, before/after, two views, ẩn dụ vật lý, failure branch, decision tree, sequence (kể cả alt/opt/loop), state machine, ER table, hash ring, code evidence, layer lanes, progressive series, layer stack, curve, icon, swimlane, composite state, ER crow's foot, system two flows, vòng nhân quả, ma trận 2x2, phễu, concept map, flow giải thích từng bước.
+`examples/` chứa **35 template**: request flow, anatomy, byte cells, timeline, threshold, before/after, two views, ẩn dụ vật lý, failure branch, decision tree, sequence (kể cả `alt`/`opt`/`loop` và `33-sequence-activations`), state machine, ER table, hash ring, code evidence, layer lanes, progressive series, layer stack, curve, icon, swimlane, composite state, ER crow's foot, system two flows, vòng nhân quả, ma trận 2x2, phễu, concept map, flow giải thích từng bước, cộng thêm `31-cloud-vpc-zones` (khung VPC/subnet/DMZ tự ôm, boundary, phễu callout), `32-event-mesh-pipeline` (`fanout`/`fanin`/`pair`/`double`/cầu nhảy), và `34-clean-slide-blueprint` (bố cục slide `clean`, định vị tương đối, swimlane có preset).
 
-Mỗi template là một spec JSON chạy được, nhãn tiếng Việt.
+Mỗi template là một spec JSON chạy được có sẵn `"strategy"` và nhãn tiếng Việt; `--extract-labels en` và `--lang en` render bản tiếng Anh mà không sửa spec.
+
+### Auto-DAG, khối P4 mở rộng, Smart Importers, Studio & MCP
+
+- **Bố cục Auto-DAG (`"layout": "dag-lr" | "dag-tb"`):** Chỉ cần liệt kê node, cạnh (`arrow`/`pair`/`fanout`/`fanin`) và vùng `contains` mà không cần ghi `x, y`; thuật toán Sugiyama tự cắt chu trình để xếp tầng, giảm cắt chéo, giãn khoảng cách zone và vòng cạnh ngược gọn gàng, vẫn cho ghim tay `x, y` hoặc dịch `dx`/`dy`.
+- **Bộ khối P4 mở rộng:** `c4` (C4 person/system/container/component/external/boundary), `k8s` (Ingress/Service/Deployment/Pod/StatefulSet/PVC/Secret/ConfigMap/CronJob/Namespace), `cloudzone` (zone AWS/GCP/Azure/K8s gắn sẵn logo hãng), `uml` (hộp 3 ngăn Class/Interface/Abstract/Component), `state` (composite UML state có `entry`/`do`/`exit`), `swimlane` ngang (`dir: "horizontal"`), `legend` có khung & icon thật, `brace` `{ }`, `sticky`, `bubble`, `gantt`, `mindmap`, biểu đồ `bar` ngang/dọc/chồng và `donut`.
+- **Smart Importers (`--from mermaid|compose|sql|auto`):** Chuyển trực tiếp Mermaid flowchart/sequence, `docker-compose.yml` và SQL DDL sang spec JSON sạch chuẩn schema (không cần thư viện ngoài; hỗ trợ `--emit-spec out.json` hoặc render thẳng).
+- **Live Preview Studio (`--studio`) & MCP Server (`scripts/mcp_server.py`):** Trang preview cục bộ tự reload SSE khi lưu file, chuyển nhanh Sáng/Tối, đổi style/palette, xem lỗi lint và sửa JSON trực tiếp; cùng máy chủ MCP stdio JSON-RPC 2.0 cung cấp 4 công cụ `validate_spec`, `search_presets`, `import_source`, `render_diagram`.
 
 ## Mười ba chiến lược, mỗi loại một hình mẫu
 
@@ -224,24 +241,31 @@ Xem đủ 32 hình ở [trang so sánh](https://drawing-excalidraw-figures.verce
 ## Cấu trúc repo
 
 ```
-SKILL.md            bản dẫn đầy đủ của skill - agent đọc file này
-scripts/ve.py       renderer: spec JSON -> 4 file (cùng ve_components.py hình khối/preset, ve_connectors.py đường nối/binding, ve_layout.py bố cục/zone)
-engine/             engine render thật (Excalidraw + Playwright Chromium)
-.cache/             bundle Excalidraw dựng cục bộ bằng `npm install && npm run bundle` (`scripts/excalidraw-bundle.mjs`)
-assets/             tech-logos.json (194 logo SVG công nghệ) + icons.json (188 icon vẽ tay) + font Nunito, Patrick Hand, IBM Plex Mono
-references/         luật loại hình, catalog 15 miền / 20 nhóm hình, cú pháp spec, ngôn ngữ hình, checklist soi hình
-examples/           30 template spec JSON
-evals/              bộ đề đánh giá
-tests/              unit cho theme/renderer + golden render cả 30 ví dụ
-docs/               landing page + bộ so sánh bốn model
+SKILL.md            bản dẫn gọn của skill (tối ưu progressive disclosure cho AI agent)
+scripts/ve.py       CLI entrypoint & facade tương thích ngược trên kiến trúc module sạch:
+                    ve_core.py (RenderContext, build_spec, macro cốt lõi), ve_components.py (20 nhóm hình, 258 preset, 194 logo),
+                    ve_connectors.py (đường nối, bo góc, cầu nhảy, Excalidraw bindings), ve_layout.py (định vị tương đối & zone),
+                    ve_lint.py (kiểm hình học & đường đọc), ve_render.py (render_spec, Playwright dual-page renderer),
+                    ve_schema.py (JSON Schema validator & 5 bảng màu WCAG), ve_autolayout.py (động cơ Auto-DAG),
+                    ve_extended.py (khối P4: c4/k8s/cloudzone/uml/state/gantt/mindmap/bar/donut/brace/sticky/bubble),
+                    ve_importers.py (nhập Mermaid/Docker Compose/SQL DDL), ve_studio.py (Live Preview Studio),
+                    mcp_server.py (stdio JSON-RPC 2.0 MCP server)
+engine/             engine render thật (Excalidraw + Playwright Chromium + hệ màu token + helper Iconify)
+.cache/             bundle Excalidraw cục bộ (`ve.bundle.js` gọn + `exca.bundle.js`) dựng qua `npm install && npm run bundle`
+assets/             spec.schema.json + tech-logos.json (194 logo SVG công nghệ) + icons.json (188 icon vẽ tay) + font Nunito, Patrick Hand, IBM Plex Mono
+references/         luật loại hình, catalog 17 miền / 20 nhóm hình, cú pháp spec, ngôn ngữ hình, checklist soi hình
+examples/           35 template spec JSON (toàn bộ có schema & golden test)
+evals/              bộ đề đánh giá (gồm chấm ảnh PNG trực quan)
+tests/              unit test (engine, theme, compiler, schema, refactor, P4) + bộ golden/E2E Chromium
+docs/               landing page, bộ so sánh bốn model và `design-notes.md`
 ```
 
 ## Tests
 
 Chuẩn bị: `npm install && npm run bundle` và `pip install -r requirements.txt pytest` (riêng golden render cần `playwright install chromium`).
-`python3 -m pytest` chạy 284 phép thử: unit cho hệ màu (`engine/theme.py`), cổng token và biên dịch spec (`scripts/ve.py`), hình khối ngữ nghĩa/preset/logo/sequence actor/semantic lint (`scripts/ve_components.py`, `scripts/build_logos.py`), đường nối/bo góc/tự giãn cổng/edge badge/Excalidraw bindings (`scripts/ve_connectors.py`), bố cục tương đối/auto-fit frame/zone/boundary/activation bar/swimlane preset (`scripts/ve_layout.py`), phong cách/khổ đích/xuất file, lỗi spec chỉ đích danh element, gợi ý chỗ sửa, độ tương phản dark mode, phát hiện nhãn chưa dịch, flow, tách nhãn để dịch, trang nhiều hình, dựng icon (`scripts/build_icons.py`), và một golden render chạy `ve.py` thật trên cả 30 ví dụ rồi soát màu ngoài token, hex lit thô, cảnh `.excalidraw` hợp lệ và file logo SVG nhúng.
-Muốn bỏ bước render (~80 giây): `python3 -m pytest -m "not slow"`.
-GitHub Actions chạy đủ cả bộ ở `.github/workflows/tests.yml` (tự dựng bundle bằng Node trước khi chạy pytest).
+`python3 -m pytest` chạy **420 phép thử** (416 unit test nhanh ~2 giây + 4 bộ E2E Chromium ~24 giây): unit cho hệ màu (`engine/theme.py`), bundle/mask/icon engine (`engine/excalidraw.py`, `engine/icons.py`), trình biên dịch spec & cổng token (`scripts/ve_core.py`), hình khối ngữ nghĩa/preset/logo/sequence actor/semantic lint (`scripts/ve_components.py`, `scripts/build_logos.py`), đường nối/bo góc/tự giãn cổng/edge badge/Excalidraw bindings (`scripts/ve_connectors.py`), bố cục tương đối/auto-fit frame/zone/boundary/activation bar/swimlane preset (`scripts/ve_layout.py`), vá lỗi cốt lõi P1, JSON Schema/bảng màu/CLI DX P2 (`scripts/ve_schema.py`), cô lập `RenderContext`/`build_spec`/`render_spec` & đồng bộ tài liệu/gallery P3, Auto-DAG & 12+ khối P4a (`scripts/ve_autolayout.py`, `scripts/ve_extended.py`), Importers/Studio/MCP Server P4b (`scripts/ve_importers.py`, `scripts/ve_studio.py`, `scripts/mcp_server.py`), cùng bộ golden & E2E Chromium render thực tế cả **35 ví dụ** (soát `T.audit(svg) == []`, schema `.excalidraw` v2, toàn vẹn hai chiều `groupIds`/`boundElements`/`containerId`, seed tất định, file logo SVG và kích thước PNG) kết hợp kiểm tra `--scale 2`, `--standalone-svg`, `--transparent` RGBA alpha, `--palette ocean`, `--svg-only`, `--json`, `--from mermaid|compose|sql` và tổ hợp đầy đủ khối P4a.
+Muốn bỏ bước render Chromium (~2 giây): `python3 -m pytest -m "not slow"`.
+GitHub Actions chạy tách riêng 2 job `unit-tests` nhanh và `golden-render` có cache ở `.github/workflows/tests.yml`.
 
 ## Nguồn và giấy phép
 

@@ -1,4 +1,5 @@
 {"_": "State lifecycle with a composite state: start dot, a frame holds the sub-states, event names on every transition, and each terminal state gets its own end node so arrows never pile into one point.",
+ "strategy": "mechanism",
  "elements": [
  {"t":"start","id":"s","x":54,"y":40},
  {"t":"box","id":"init","x":0,"y":110,"w":130,"h":52,"text":"Initiated","size":17},

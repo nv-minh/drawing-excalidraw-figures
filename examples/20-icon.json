@@ -1,4 +1,5 @@
 {"_": "Hybrid icons: standalone vector icons (user, firewall, key) for concepts paired with semantic system shapes + brand SVG logos (API stack, Postgres 3-disc DB).",
+ "strategy": "architecture",
  "elements": [
  {"t":"icon","id":"u","name":"user","x":10,"y":20,"h":70,"text":"người dùng"},
  {"t":"icon","id":"fw","name":"firewall","x":170,"y":30,"h":60,"text":"WAF","color":"err"},

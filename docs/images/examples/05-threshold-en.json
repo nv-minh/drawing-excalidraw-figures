@@ -1,7 +1,0 @@
-{"_": "English variant of 05-threshold: load bars against a dashed threshold line. Only the bar over the threshold is filled red.",
- "elements": [
- {"t":"plot","id":"p","x":60,"y":230,"w":420,"h":180,"ylabel":"requests/s","max":120,
-  "bars":[{"label":"shard 1","value":38,"color":"l2","fill":"l2"},{"label":"shard 2","value":45,"color":"l2","fill":"l2"},{"label":"shard 3","value":112,"color":"err","text":"user:celeb"},{"label":"shard 4","value":30,"color":"l2","fill":"l2"}],
-  "thresholds":[{"value":80,"label":"capacity of one node"}]},
- {"t":"note","x":500,"y":40,"text":"one hot key\ntakes down a shard","color":"err"}
-]}

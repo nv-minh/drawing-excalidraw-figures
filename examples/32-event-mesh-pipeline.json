@@ -1,0 +1,45 @@
+{
+  "$schema": "../assets/spec.schema.json",
+  "_": "Event-driven mesh pipeline showcasing fanout/fanin bus connectors, pair (sync req/res), double rail (WAL replication), step + protocol pills, crossing jumps, and extended families (pipe, queue, ai, lake, ledger, bus, monitor).",
+  "caption": "Sự kiện đơn hàng từ Kafka quạt ra 3 luồng xử lý độc lập (chấm điểm AI, hàng đợi thông báo, kho phân tích), đồng thời sao lưu WAL và hội tụ metric về Grafana.",
+  "strategy": "architecture",
+  "target": "docs",
+  "elbow": true,
+  "jumps": true,
+  "elements": [
+    { "t": "node", "id": "gw", "preset": "apigateway", "x": 42, "y": 146, "text": "Order API", "color": "l4" },
+    { "t": "node", "id": "rd", "preset": "redis", "x": 14, "y": 318, "w": 152, "text": "Dedup Cache", "sub": "TTL 60s" },
+    { "t": "pair", "from": "gw", "to": "rd", "req": "GET", "res": "MISS", "color": "l4", "resColor": "node" },
+
+    { "t": "node", "id": "kf", "preset": "kafka", "x": 276, "y": 160, "w": 170, "h": 54, "text": "orders.created", "segments": 3, "color": "l4" },
+    { "t": "node", "id": "wal", "preset": "wal", "x": 286, "y": 324, "text": "Audit WAL" },
+
+    { "t": "arrow", "from": "gw", "to": "kf", "fromSide": "right", "toSide": "left", "color": "hot", "step": 1, "stepAt": 0.22, "protocol": "Avro", "pillAt": 0.64 },
+    { "t": "arrow", "from": "kf", "to": "wal", "fromSide": "bottom", "toSide": "top", "text": "mirror", "color": "l4", "double": true },
+
+    { "t": "node", "id": "ai", "preset": "openai", "x": 560, "y": 24, "w": 160, "h": 68, "text": "Fraud LLM", "sub": "score < 0.8" },
+    { "t": "node", "id": "q", "preset": "rabbitmq", "x": 560, "y": 162, "w": 160, "h": 48, "text": "notify.jobs" },
+    { "t": "node", "id": "lk", "preset": "databricks", "x": 560, "y": 292, "w": 160, "h": 72, "text": "Lakehouse" },
+
+    { "t": "fanout", "from": "kf", "color": "l4", "step": 2, "corner": 10, "to": [
+      { "id": "ai", "text": "fraud", "color": "hot" },
+      { "id": "q", "text": "email" },
+      { "id": "lk", "text": "CDC" }
+    ]},
+
+    { "t": "node", "id": "pg", "preset": "postgres", "x": 890, "y": 18, "text": "Risk DB" },
+    { "t": "node", "id": "mon", "preset": "grafana", "x": 890, "y": 196, "text": "Grafana", "sub": "lag · p99" },
+    { "t": "node", "id": "ws", "preset": "websocket", "x": 890, "y": 344, "text": "Live Push" },
+
+    { "t": "arrow", "from": "ai", "to": "pg", "fromSide": "right", "toSide": "left", "text": "UPSERT", "color": "hot", "step": 3, "stepAt": 0.2 },
+    { "t": "fanin", "from": ["q", "lk"], "to": "mon", "text": "OTel", "labelDy": -18, "color": "muted", "dashed": true, "corner": 10 },
+    { "t": "arrow", "from": "q", "to": "ws", "fromSide": "right", "toSide": "left", "route": "hvh", "shift": -26, "text": "push", "labelAt": 0.82, "color": "node", "dashed": true, "jump": true },
+
+    { "t": "legend", "x": 14, "y": 438, "dir": "x", "gap": 32, "items": [
+      { "color": "hot", "line": true, "text": "luồng chính (hot)" },
+      { "color": "l4", "line": true, "text": "fan-out / mirror WAL" },
+      { "color": "node", "line": true, "dashed": true, "text": "push realtime (jump)" },
+      { "color": "muted", "line": true, "dashed": true, "text": "OTel telemetry" }
+    ]}
+  ]
+}

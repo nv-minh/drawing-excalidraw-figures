@@ -1,4 +1,5 @@
 {"_": "Over time: bar length = duration. Two lanes (client, server) on the same axis.",
+ "strategy": "mechanism",
  "elements": [
  {"t":"text","x":0,"y":18,"text":"client","size":18,"color":"muted"},
  {"t":"text","x":0,"y":98,"text":"server","size":18,"color":"muted"},
