@@ -262,7 +262,7 @@ def _gly_bolt(pid, x, y, w, h, c):
     pts = [[x + w * 0.62, y], [x + w * 0.15, y + h * 0.54], [x + w * 0.54, y + h * 0.54],
            [x + w * 0.36, y + h], [x + w * 0.88, y + h * 0.42], [x + w * 0.48, y + h * 0.42]]
     return [{'t': 'line', 'id': f'{pid}~gly~bolt', 'points': pts, 'closed': True, 'smooth': False,
-             'color': c, 'fill': _safe_fill(c, 'warn'), 'weight': 1}]
+             'color': c, 'fill': _safe_fill(c, 'warn'), 'weight': 1, '_no_accent': True}]
 
 
 def _gly_lock(pid, x, y, s, c):
@@ -308,7 +308,7 @@ def _gly_sparkle(pid, x, y, s, c):
     pts = [[cx, cy - r], [cx + m, cy - m], [cx + r, cy], [cx + m, cy + m],
            [cx, cy + r], [cx - m, cy + m], [cx - r, cy], [cx - m, cy - m]]
     return [{'t': 'line', 'id': f'{pid}~gly~ai', 'points': pts, 'closed': True, 'smooth': False,
-             'color': c, 'fill': _safe_fill(c, 'l4'), 'weight': 1}]
+             'color': c, 'fill': _safe_fill(c, 'l4'), 'weight': 1, '_no_accent': True}]
 
 
 def _gly_db_inner(pid, kind, x, y0, w, bh, c):
@@ -347,7 +347,7 @@ def _gly_db_inner(pid, kind, x, y0, w, bh, c):
             out.append({'t': 'line', 'id': f'{pid}~gly~va{k}', 'color': c, 'weight': 1.5,
                         'points': [[ox, oy], [x + w * px, y0 + bh * py]]})
             out.append({'t': 'ellipse', 'id': f'{pid}~gly~vd{k}', 'x': x + w * px - 3, 'y': y0 + bh * py - 3,
-                        'w': 6, 'h': 6, 'color': c, 'fill': _safe_fill(c, 'l4'), 'weight': 1})
+                        'w': 6, 'h': 6, 'color': c, 'fill': _safe_fill(c, 'l4'), 'weight': 1, '_no_accent': True})
     return out
 
 
@@ -364,7 +364,8 @@ def _place_badge(e, pid, def_cx, def_cy, d, c, ctx):
     ic = _pick_icon(e)
     if not ic:
         return []
-    pos = e.get('iconPos', 'badge')
+    raw_pos = str(e.get('iconPos', 'badge')).strip().lower()
+    pos = {'tr': 'top-right', 'tl': 'top-left', 'br': 'bottom-right', 'bl': 'bottom-left'}.get(raw_pos, raw_pos)
     x, y, w, h = e['x'], e['y'], e['w'], e['h']
     if pos == 'top-right':
         cx, cy = x + w - 4, y + 4
@@ -374,6 +375,8 @@ def _place_badge(e, pid, def_cx, def_cy, d, c, ctx):
         cx, cy = x + 4, y + 4
     elif pos == 'bottom-left':
         cx, cy = x + 4, y + h - 4
+    elif pos == 'top':
+        cx, cy = x + w / 2, y + 4
     elif pos == 'left':
         cx, cy = x + d * 0.7 + 4, y + h / 2
     else:
@@ -418,7 +421,7 @@ def m_db(e, ctx):
         out.extend(_gly_db_inner(pid, kind, x, by0, w, bh, ic_c))
     elif kind == 'disk':
         out.append({'t': 'ellipse', 'id': f'{pid}~gly~led', 'x': x + w * 0.72, 'y': y + h - ry - 8,
-                    'w': 7, 'h': 7, 'color': c, 'fill': 'node', 'weight': 1})
+                    'w': 7, 'h': 7, 'color': c, 'fill': 'node', 'weight': 1, '_no_accent': True})
     elif kind in ('doc', 'kv', 'blob'):
         g = {'doc': '{ }', 'kv': 'k → v', 'blob': '▲ ◆ ●'}[kind]
         out.append(ctx['khung']({'x': x, 'y': by0, 'w': w, 'h': bh, 'text': g, 'size': 15,
@@ -429,13 +432,27 @@ def m_db(e, ctx):
 
     if e.get('text'):
         s = e.get('size', 17)
-        below = bool(kind or tiers >= 2 or e.get('labelPos') == 'below')
+        sub = e.get('sub')
+        lp = e.get('labelPos')
+        below = (lp == 'below') if lp in ('below', 'inside') else bool(kind or tiers >= 2)
         if below:
+            tc = e.get('textColor') or c
             out.append({'t': 'text', 'x': x + w / 2, 'y': y + h + 6, 'align': 'center',
-                        'text': e['text'], 'size': s, 'color': c})
+                        'text': e['text'], 'size': s, 'color': tc})
+            if sub:
+                th = round((str(e['text']).count('\n') + 1) * s * 1.35)
+                out.append({'t': 'text', 'x': x + w / 2, 'y': y + h + 6 + th + 2, 'align': 'center',
+                            'text': sub, 'size': max(13, s - 3), 'color': 'muted'})
         else:
-            out.append(ctx['khung']({'x': x, 'y': by0, 'w': w, 'h': bh, 'text': e['text'], 'size': s,
-                                     'color': ctx['mau_nhan'](e)}))
+            tc = e.get('textColor') or ctx['mau_nhan'](e)
+            if sub:
+                out.append(ctx['khung']({'x': x, 'y': by0, 'w': w, 'h': bh * 0.58, 'text': e['text'], 'size': s,
+                                         'color': tc}))
+                out.append(ctx['khung']({'x': x, 'y': by0 + bh * 0.56, 'w': w, 'h': bh * 0.42, 'text': sub,
+                                         'size': max(13, s - 3), 'color': 'muted'}))
+            else:
+                out.append(ctx['khung']({'x': x, 'y': by0, 'w': w, 'h': bh, 'text': e['text'], 'size': s,
+                                         'color': tc}))
     return out
 
 
@@ -457,19 +474,37 @@ def m_cache(e, ctx):
          'dashed': e.get('dashed')},
         {'t': 'anchor', 'id': pid, 'x': x, 'y': y, 'w': w, 'h': h},
     ]
-    if e.get('bolt', True):
-        out.extend(_gly_bolt(pid, x + 8, y + 7, 13, 18, ctx['mau_nhan'](e)))
+    raw_pos = str(e.get('iconPos', 'badge')).strip().lower()
+    has_left_ic = raw_pos == 'left' and bool(_pick_icon(e))
+    d = min(30, max(22, round(min(w, h) * 0.40)))
+    show_bolt = e.get('bolt', not has_left_ic)
+    if show_bolt:
+        bx_bolt = (x + w - 21) if has_left_ic else (x + 8)
+        out.extend(_gly_bolt(pid, bx_bolt, y + 7, 13, 18, ctx['mau_nhan'](e)))
     if e.get('text'):
         s = e.get('size', 16)
+        sub = e.get('sub')
         if e.get('labelPos') == 'below':
             out.append({'t': 'text', 'x': x + w / 2, 'y': y + h + 6, 'align': 'center',
-                        'text': e['text'], 'size': s, 'color': c})
+                        'text': e['text'], 'size': s, 'color': e.get('textColor') or c})
+            if sub:
+                th = round((str(e['text']).count('\n') + 1) * s * 1.35)
+                out.append({'t': 'text', 'x': x + w / 2, 'y': y + h + 6 + th + 2, 'align': 'center',
+                            'text': sub, 'size': max(13, s - 3), 'color': 'muted'})
         else:
-            lx = x + (20 if e.get('bolt', True) else 4)
-            lw = max(w - 28, w * 0.65)
-            out.append(ctx['khung']({'x': lx, 'y': y + 2, 'w': lw, 'h': h - off - 4, 'text': e['text'],
-                                     'size': s, 'color': e.get('textColor') or ctx['mau_nhan'](e)}))
-    d = min(30, max(22, round(min(w, h) * 0.40)))
+            pad_l = (d + 12) if has_left_ic else (20 if show_bolt else 4)
+            pad_r = 22 if (has_left_ic and show_bolt) else 8
+            lx = x + pad_l
+            lw = max(w - pad_l - pad_r, w * 0.55)
+            tc = e.get('textColor') or ctx['mau_nhan'](e)
+            if sub:
+                out.append(ctx['khung']({'x': lx, 'y': y + 2, 'w': lw, 'h': (h - off) * 0.56, 'text': e['text'],
+                                         'size': s, 'color': tc}))
+                out.append(ctx['khung']({'x': lx, 'y': y + (h - off) * 0.54, 'w': lw, 'h': (h - off) * 0.42,
+                                         'text': sub, 'size': max(13, s - 3), 'color': 'muted'}))
+            else:
+                out.append(ctx['khung']({'x': lx, 'y': y + 2, 'w': lw, 'h': h - off - 4, 'text': e['text'],
+                                         'size': s, 'color': tc}))
     out.extend(_place_badge(e, pid, x + w - 4, y + 4, d, c, ctx))
     return out
 
@@ -503,12 +538,25 @@ def m_bucket(e, ctx):
     out.extend(_place_badge(e, pid, x + w - taper + 2, y + h - ry - 4, d, c, ctx))
     if e.get('text'):
         s = e.get('size', 16)
+        sub = e.get('sub')
         if e.get('labelPos') == 'inside':
-            out.append(ctx['khung']({'x': x + taper, 'y': y + ry * 2 + 4, 'w': bw, 'h': h - ry * 3 - 4,
-                                     'text': e['text'], 'size': s, 'color': ctx['mau_nhan'](e)}))
+            tc = e.get('textColor') or ctx['mau_nhan'](e)
+            bh = h - ry * 3 - 4
+            if sub:
+                out.append(ctx['khung']({'x': x + taper, 'y': y + ry * 2 + 2, 'w': bw, 'h': bh * 0.58,
+                                         'text': e['text'], 'size': s, 'color': tc}))
+                out.append(ctx['khung']({'x': x + taper, 'y': y + ry * 2 + 2 + bh * 0.56, 'w': bw, 'h': bh * 0.42,
+                                         'text': sub, 'size': max(13, s - 3), 'color': 'muted'}))
+            else:
+                out.append(ctx['khung']({'x': x + taper, 'y': y + ry * 2 + 4, 'w': bw, 'h': bh,
+                                         'text': e['text'], 'size': s, 'color': tc}))
         else:
             out.append({'t': 'text', 'x': x + w / 2, 'y': y + h + 6, 'align': 'center',
-                        'text': e['text'], 'size': s, 'color': c})
+                        'text': e['text'], 'size': s, 'color': e.get('textColor') or c})
+            if sub:
+                th = round((str(e['text']).count('\n') + 1) * s * 1.35)
+                out.append({'t': 'text', 'x': x + w / 2, 'y': y + h + 6 + th + 2, 'align': 'center',
+                            'text': sub, 'size': max(13, s - 3), 'color': 'muted'})
     return out
 
 
@@ -537,9 +585,15 @@ def m_queue(e, ctx):
     items = e.get('items')
     if items is None:
         items = [{}] * e.get('n', 3 if kind == 'dlq' else 4)
-    mw, pad = e.get('mw', 20), 10
-    tot = len(items) * (mw + 6) - 6 if items else 0
+    mw_req, pad = e.get('mw', 20), 10
     right_res = 18 if kind in ('pubsub', 'dlq') else 0
+    n_items = len(items)
+    if n_items > 0:
+        max_mw = (w - 2 * pad - right_res - max(0, n_items - 1) * 6) / n_items
+        mw = max(4, min(mw_req, max_mw))
+    else:
+        mw = mw_req
+    tot = n_items * (mw + 6) - 6 if n_items else 0
     sx = x + w - pad - tot - right_res
     sz = e.get('size', 16)
     lab_above = bool(e.get('text')) and (e.get('labelPos') == 'above' or sx - x < ctx['rong_chu'](e['text'], sz) + 14)
@@ -570,10 +624,12 @@ def m_queue(e, ctx):
 
     if e.get('text'):
         if lab_above:
-            out.append({'t': 'text', 'x': x + 4, 'y': y - 26, 'text': e['text'], 'size': sz, 'color': c})
+            n_lines = str(e['text']).count('\n') + 1
+            out.append({'t': 'text', 'x': x + 4, 'y': y - round(n_lines * sz * 1.35) - 6,
+                        'text': e['text'], 'size': sz, 'color': e.get('textColor') or c})
         else:
             out.append(ctx['khung']({'x': x + 4, 'y': y, 'w': sx - x - 8, 'h': h, 'text': e['text'],
-                                     'size': sz, 'color': ctx['mau_nhan'](e)}))
+                                     'size': sz, 'color': e.get('textColor') or ctx['mau_nhan'](e)}))
     return out
 
 
@@ -592,7 +648,7 @@ def m_pipe(e, ctx):
     out = [{'t': 'line', 'id': f'{pid}~gly~body', 'points': than, 'closed': True, 'smooth': False, 'color': c, 'fill': f,
             'dashed': e.get('dashed'), 'weight': e.get('weight', 2)},
            {'t': 'ellipse', 'id': f'{pid}~gly~cap', 'x': x, 'y': y, 'w': rx * 2, 'h': h, 'color': c, 'fill': f,
-            'weight': e.get('weight', 2)},
+            'dashed': e.get('dashed'), 'weight': e.get('weight', 2)},
            {'t': 'anchor', 'id': pid, 'x': x, 'y': y, 'w': w, 'h': h}]
     n = e.get('segments', 0)
     for k in range(1, n):
@@ -607,10 +663,12 @@ def m_pipe(e, ctx):
     if e.get('text'):
         s = e.get('size', 16)
         if n or e.get('labelPos') == 'above':
-            out.append({'t': 'text', 'x': x + 4, 'y': y - 26, 'text': e['text'], 'size': s, 'color': c})
+            n_lines = str(e['text']).count('\n') + 1
+            out.append({'t': 'text', 'x': x + 4, 'y': y - round(n_lines * s * 1.35) - 6,
+                        'text': e['text'], 'size': s, 'color': e.get('textColor') or c})
         else:
             out.append(ctx['khung']({'x': x + rx * 2, 'y': y, 'w': w - rx * 3, 'h': h, 'text': e['text'], 'size': s,
-                                     'color': ctx['mau_nhan'](e)}))
+                                     'color': e.get('textColor') or ctx['mau_nhan'](e)}))
     return out
 
 
@@ -680,13 +738,13 @@ def m_gateway(e, ctx):
         # Globe circle with vertical meridian and horizontal equator arcs
         d_g = min(w, h)
         gx, gy = cx - d_g / 2, cy - d_g / 2
-        out.append({'t': 'ellipse', 'id': f'{pid}~gly~gl0', 'x': gx, 'y': gy, 'w': d_g, 'h': d_g,
+        out[0].update(x=gx, y=gy, w=d_g, h=d_g, shape='ellipse')
+        out.append({'t': 'ellipse', 'id': f'{pid}~body', 'x': gx, 'y': gy, 'w': d_g, 'h': d_g,
                     'color': c, 'fill': f, 'fillStyle': e.get('fillStyle', 'solid'), 'weight': wt, 'dashed': dashed})
         out.append({'t': 'ellipse', 'id': f'{pid}~gly~gl1', 'x': cx - d_g * 0.24, 'y': gy, 'w': d_g * 0.48, 'h': d_g,
                     'color': c, 'weight': 1.2})
         out.append({'t': 'line', 'id': f'{pid}~gly~gl2', 'points': [[gx + 3, cy], [gx + d_g - 3, cy]],
                     'color': c, 'weight': 1.2})
-        out[-4]['shape'] = 'ellipse'
 
     elif kind == 'ratelimit':
         out.append({'t': 'box', 'id': f'{pid}~body', 'x': x, 'y': y, 'w': w, 'h': h,
@@ -702,7 +760,7 @@ def m_gateway(e, ctx):
                         'w': bw, 'h': bh_k, 'color': c, 'fill': _safe_fill(c, 'soft') if k == 2 else 'soft',
                         'sharp': True, 'weight': 1.2})
         out.append({'t': 'line', 'id': f'{pid}~gly~rll', 'points': [[x + 10, y + h * 0.20], [x + w - 10, y + h * 0.20]],
-                    'color': 'err', 'dashed': True, 'weight': 1.5})
+                    'color': 'err', 'dashed': True, 'weight': 1.5, '_no_accent': True})
 
     elif kind == 'breaker':
         out.append({'t': 'box', 'id': f'{pid}~body', 'x': x, 'y': y, 'w': w, 'h': h,
@@ -739,12 +797,25 @@ def m_gateway(e, ctx):
 
     if e.get('text'):
         s = e.get('size', 16)
+        sub = e.get('sub')
         if inside_label:
-            out.append(ctx['khung']({'x': x + 4, 'y': y + 12, 'w': w - 8, 'h': h - 24,
-                                     'text': e['text'], 'size': s, 'color': e.get('textColor') or ctx['mau_nhan'](e)}))
+            tc = e.get('textColor') or ctx['mau_nhan'](e)
+            if sub:
+                ih = h - 24
+                out.append(ctx['khung']({'x': x + 4, 'y': y + 12, 'w': w - 8, 'h': ih * 0.58,
+                                         'text': e['text'], 'size': s, 'color': tc}))
+                out.append(ctx['khung']({'x': x + 4, 'y': y + 12 + ih * 0.56, 'w': w - 8, 'h': ih * 0.42,
+                                         'text': sub, 'size': max(13, s - 3), 'color': 'muted'}))
+            else:
+                out.append(ctx['khung']({'x': x + 4, 'y': y + 12, 'w': w - 8, 'h': h - 24,
+                                         'text': e['text'], 'size': s, 'color': tc}))
         else:
             out.append({'t': 'text', 'x': cx, 'y': y + h + 6, 'align': 'center',
-                        'text': e['text'], 'size': s, 'color': c})
+                        'text': e['text'], 'size': s, 'color': e.get('textColor') or c})
+            if sub:
+                th = round((str(e['text']).count('\n') + 1) * s * 1.35)
+                out.append({'t': 'text', 'x': cx, 'y': y + h + 6 + th + 2, 'align': 'center',
+                            'text': sub, 'size': max(13, s - 3), 'color': 'muted'})
     return out
 
 
@@ -809,7 +880,8 @@ def m_service(e, ctx):
             out.append({'t': 'box', 'id': f'{pid}~gly~tl2', 'x': x + 8, 'y': y + 15, 'w': 10, 'h': 7, 'color': c, 'weight': 1.5})
 
     has_left_gly = kind in ('fn', 'worker', 'cron', 'container', 'lock', 'vault', 'cdc', 'tool')
-    pos = e.get('iconPos', 'badge')
+    pos = str(e.get('iconPos', 'badge')).strip().lower()
+    pos = {'tr': 'top-right', 'tl': 'top-left', 'br': 'bottom-right', 'bl': 'bottom-left'}.get(pos, pos)
     d = min(28, max(22, round(h * 0.44)))
     if _pick_icon(e):
         out.extend(_place_badge(e, pid, x + w - 4, y + 4, d, c, ctx))
@@ -838,11 +910,14 @@ def m_window_plus(e, ctx):
     kind = e.get('kind', 'browser')
     c = e.get('color', 'ink')
     f = e.get('fill')
+    fs = e.get('fillStyle', 'solid')
+    dashed = e.get('dashed')
     wt = e.get('weight', 2)
     out = []
 
     if kind == 'mobile':
-        out.append({'t': 'box', 'id': pid, 'x': x, 'y': y, 'w': w, 'h': h, 'color': c, 'fill': f, 'weight': wt})
+        out.append({'t': 'box', 'id': pid, 'x': x, 'y': y, 'w': w, 'h': h, 'color': c, 'fill': f,
+                    'fillStyle': fs, 'dashed': dashed, 'weight': wt})
         # Top speaker notch + bottom home indicator bar
         nw = min(24, w * 0.34)
         out.append({'t': 'line', 'id': f'{pid}~gly~mb0', 'points': [[x + (w - nw) / 2, y + 10], [x + (w + nw) / 2, y + 10]],
@@ -854,23 +929,28 @@ def m_window_plus(e, ctx):
             out.append(ctx['khung']({'x': x + 4, 'y': y + 16, 'w': w - 8, 'h': h - 30, 'text': e['text'],
                                      'size': e.get('size', 15), 'color': e.get('textColor') or ctx['mau_nhan'](e, None)}))
     elif kind == 'terminal':
-        out.append({'t': 'box', 'id': pid, 'x': x, 'y': y, 'w': w, 'h': h, 'color': c, 'fill': f or 'soft', 'weight': wt})
-        out.append({'t': 'line', 'id': f'{pid}~gly~tm0', 'points': [[x, y + 22], [x + w, y + 22]], 'color': c, 'weight': 1})
+        tf = f if f is not None else 'code'
+        is_dark_term = (tf == 'code')
+        gc = 'code-fg' if is_dark_term else c
+        out.append({'t': 'box', 'id': pid, 'x': x, 'y': y, 'w': w, 'h': h, 'color': c, 'fill': tf,
+                    'fillStyle': fs, 'dashed': dashed, 'weight': wt})
+        out.append({'t': 'line', 'id': f'{pid}~gly~tm0', 'points': [[x, y + 22], [x + w, y + 22]], 'color': gc, 'weight': 1})
         out.append({'t': 'line', 'id': f'{pid}~gly~tm1', 'points': [[x + 10, y + 6], [x + 16, y + 11], [x + 10, y + 16]],
-                    'color': c, 'weight': 1.5})
+                    'color': gc, 'weight': 1.5})
         out.append({'t': 'line', 'id': f'{pid}~gly~tm2', 'points': [[x + 19, y + 16], [x + 27, y + 16]],
-                    'color': c, 'weight': 1.5})
+                    'color': gc, 'weight': 1.5})
         if e.get('title'):
             out.append({'t': 'text', 'id': f'{pid}.title', 'x': x + 34, 'y': y + 2, 'text': e['title'],
-                        'size': 14, 'color': 'muted'})
+                        'size': 14, 'color': 'code-fg' if is_dark_term else 'muted'})
         if e.get('text'):
+            tc = e.get('textColor') or ('code-fg' if is_dark_term else ctx['mau_nhan'](e))
             out.append(ctx['khung']({'x': x + 4, 'y': y + 24, 'w': w - 8, 'h': h - 26, 'text': e['text'],
-                                     'size': e.get('size', 15), 'color': e.get('textColor') or ctx['mau_nhan'](e)}))
+                                     'size': e.get('size', 15), 'color': tc}))
     elif kind == 'iot':
         pin = 7
         bx, by, bw, bh = x + pin, y + pin, w - 2 * pin, h - 2 * pin
         out.append({'t': 'box', 'id': f'{pid}~body', 'x': bx, 'y': by, 'w': bw, 'h': bh,
-                    'color': c, 'fill': f or 'soft', 'sharp': True, 'weight': wt})
+                    'color': c, 'fill': f or 'soft', 'fillStyle': fs, 'dashed': dashed, 'sharp': True, 'weight': wt})
         out.append({'t': 'anchor', 'id': pid, 'x': x, 'y': y, 'w': w, 'h': h})
         for k in (0.25, 0.5, 0.75):
             out.append({'t': 'line', 'id': f'{pid}~gly~pt{k}', 'points': [[bx + bw * k, y], [bx + bw * k, by]], 'color': c, 'weight': 1.5})
@@ -882,7 +962,8 @@ def m_window_plus(e, ctx):
                                      'size': e.get('size', 15), 'color': e.get('textColor') or ctx['mau_nhan'](e)}))
     else:
         # Classic browser window (preserves exact existing behavior)
-        out.append({'t': 'box', 'id': pid, 'x': x, 'y': y, 'w': w, 'h': h, 'color': c, 'fill': f, 'weight': wt})
+        out.append({'t': 'box', 'id': pid, 'x': x, 'y': y, 'w': w, 'h': h, 'color': c, 'fill': f,
+                    'fillStyle': fs, 'dashed': dashed, 'weight': wt})
         out.append({'t': 'line', 'id': f'{pid}~gly~bar', 'points': [[x, y + 24], [x + w, y + 24]], 'color': c, 'weight': 1})
         for i in range(3):
             out.append({'t': 'ellipse', 'id': f'{pid}~gly~d{i}', 'x': x + 10 + i * 14, 'y': y + 8, 'w': 8, 'h': 8,
@@ -941,9 +1022,18 @@ def m_monitor(e, ctx):
         d = min(28, max(22, round(h * 0.44)))
         out.extend(_place_badge(e, pid, x + w - 4, y + 4, d, c, ctx))
     if e.get('text'):
-        out.append(ctx['khung']({'x': x + 32, 'y': y + 2, 'w': max(w - 40, w * 0.62), 'h': h - 4,
-                                 'text': e['text'], 'size': e.get('size', 16),
-                                 'color': e.get('textColor') or ctx['mau_nhan'](e)}))
+        s = e.get('size', 16)
+        sub = e.get('sub')
+        tc = e.get('textColor') or ctx['mau_nhan'](e)
+        tx, tw = x + 32, max(w - 40, w * 0.62)
+        if sub:
+            out.append(ctx['khung']({'x': tx, 'y': y + 2, 'w': tw, 'h': h * 0.56,
+                                     'text': e['text'], 'size': s, 'color': tc}))
+            out.append(ctx['khung']({'x': tx, 'y': y + h * 0.54, 'w': tw, 'h': h * 0.40,
+                                     'text': sub, 'size': max(13, s - 3), 'color': 'muted'}))
+        else:
+            out.append(ctx['khung']({'x': tx, 'y': y + 2, 'w': tw, 'h': h - 4,
+                                     'text': e['text'], 'size': s, 'color': tc}))
     return out
 
 
@@ -963,7 +1053,8 @@ def m_ai(e, ctx):
         # 3 small vector cells at top-left
         for k in range(3):
             out.append({'t': 'box', 'id': f'{pid}~gly~em{k}', 'x': x + 8 + k * 7, 'y': y + 10,
-                        'w': 6, 'h': 12, 'color': c, 'fill': 'l4' if k == 1 else 'soft', 'sharp': True, 'weight': 1})
+                        'w': 6, 'h': 12, 'color': c, 'fill': 'l4' if k == 1 else 'soft', 'sharp': True,
+                        'weight': 1, '_no_accent': True})
     elif kind == 'guardrail':
         gx, gy = x + 9, y + 8
         out.append({'t': 'line', 'id': f'{pid}~gly~gr',
@@ -981,9 +1072,18 @@ def m_ai(e, ctx):
         d = min(28, max(22, round(h * 0.44)))
         out.extend(_place_badge(e, pid, x + w - 4, y + 4, d, c, ctx))
     if e.get('text'):
-        out.append(ctx['khung']({'x': x + 28, 'y': y + 2, 'w': max(w - 36, w * 0.65), 'h': h - 4,
-                                 'text': e['text'], 'size': e.get('size', 16),
-                                 'color': e.get('textColor') or ctx['mau_nhan'](e)}))
+        s = e.get('size', 16)
+        sub = e.get('sub')
+        tc = e.get('textColor') or ctx['mau_nhan'](e)
+        tx, tw = x + 28, max(w - 36, w * 0.65)
+        if sub:
+            out.append(ctx['khung']({'x': tx, 'y': y + 2, 'w': tw, 'h': h * 0.56,
+                                     'text': e['text'], 'size': s, 'color': tc}))
+            out.append(ctx['khung']({'x': tx, 'y': y + h * 0.54, 'w': tw, 'h': h * 0.40,
+                                     'text': sub, 'size': max(13, s - 3), 'color': 'muted'}))
+        else:
+            out.append(ctx['khung']({'x': tx, 'y': y + 2, 'w': tw, 'h': h - 4,
+                                     'text': e['text'], 'size': s, 'color': tc}))
     return out
 
 
@@ -1021,9 +1121,28 @@ def _below_label(e, x, y, w, h, c, default_size=16):
     if not e.get('text'):
         return []
     s = e.get('size', default_size)
+    tc = e.get('textColor') or c
+    sub = e.get('sub')
+    n_lines = str(e['text']).count('\n') + 1
+    th = round(n_lines * s * 1.35)
     if e.get('labelPos') == 'above':
-        return [{'t': 'text', 'x': x + w / 2, 'y': y - 24, 'align': 'center', 'text': e['text'], 'size': s, 'color': c}]
-    return [{'t': 'text', 'x': x + w / 2, 'y': y + h + 6, 'align': 'center', 'text': e['text'], 'size': s, 'color': c}]
+        if sub:
+            sub_s = max(13, s - 3)
+            sub_h = round((str(sub).count('\n') + 1) * sub_s * 1.35)
+            return [
+                {'t': 'text', 'x': x + w / 2, 'y': y - th - sub_h - 8, 'align': 'center',
+                 'text': e['text'], 'size': s, 'color': tc},
+                {'t': 'text', 'x': x + w / 2, 'y': y - sub_h - 6, 'align': 'center',
+                 'text': sub, 'size': sub_s, 'color': 'muted'},
+            ]
+        return [{'t': 'text', 'x': x + w / 2, 'y': y - th - 6, 'align': 'center',
+                 'text': e['text'], 'size': s, 'color': tc}]
+    out = [{'t': 'text', 'x': x + w / 2, 'y': y + h + 6, 'align': 'center',
+            'text': e['text'], 'size': s, 'color': tc}]
+    if sub:
+        out.append({'t': 'text', 'x': x + w / 2, 'y': y + h + 6 + th + 2, 'align': 'center',
+                    'text': sub, 'size': max(13, s - 3), 'color': 'muted'})
+    return out
 
 
 def m_rack(e, ctx):
@@ -1152,6 +1271,7 @@ def m_net(e, ctx):
     if kind == 'router':
         d_g = min(w, h)
         gx, gy = cx - d_g / 2, cy - d_g / 2
+        out[0].update(x=gx, y=gy, w=d_g, h=d_g, shape='ellipse')
         out.append({'t': 'ellipse', 'id': f'{pid}~body', 'x': gx, 'y': gy, 'w': d_g, 'h': d_g,
                     'color': c, 'fill': f, 'fillStyle': e.get('fillStyle', 'solid'), 'weight': wt, 'dashed': dashed})
         r1, r2 = d_g * 0.13, d_g * 0.37
@@ -1178,7 +1298,8 @@ def m_net(e, ctx):
         for k in range(5):
             px = x + w * (0.20 + k * 0.15) - 2.5
             out.append({'t': 'box', 'id': f'{pid}~gly~pt{k}', 'x': px, 'y': y + h - 10, 'w': 5, 'h': 5,
-                        'color': gc, 'fill': _safe_fill(c, 'l4') if k < 3 else 'soft', 'sharp': True, 'weight': 1})
+                        'color': gc, 'fill': _safe_fill(c, 'l4') if k < 3 else 'soft', 'sharp': True,
+                        'weight': 1, '_no_accent': True})
         badge_cx, badge_cy = x + w - 4, y + 4
     elif kind == 'firewall':
         out.append({'t': 'box', 'id': f'{pid}~body', 'x': x, 'y': y, 'w': w, 'h': h,
@@ -1205,7 +1326,7 @@ def m_net(e, ctx):
         out.append({'t': 'line', 'id': f'{pid}~body', 'points': than, 'closed': True, 'smooth': False,
                     'color': c, 'fill': f, 'fillStyle': e.get('fillStyle', 'solid'), 'weight': wt, 'dashed': dashed})
         out.append({'t': 'ellipse', 'id': f'{pid}~gly~vc', 'x': x, 'y': y, 'w': rx * 2, 'h': h,
-                    'color': c, 'fill': f, 'weight': wt})
+                    'color': c, 'fill': f, 'dashed': dashed, 'weight': wt})
         ls = min(22, h * 0.44)
         out.extend(_gly_lock(f'{pid}~vp', cx - ls / 2 + rx * 0.3, cy - ls / 2, ls, gc))
     else:
@@ -1434,7 +1555,7 @@ def m_lake(e, ctx):
                 out.append({'t': 'box', 'id': f'{pid}~gly~wh{k}',
                             'x': x + 10 + k * (bw + 4), 'y': eave + 9, 'w': max(8, bw), 'h': y + h - eave - 17,
                             'color': gc, 'fill': _safe_fill(c, 'l4') if k == 1 else 'soft',
-                            'sharp': True, 'weight': 1.3})
+                            'sharp': True, 'weight': 1.3, '_no_accent': True})
         else:
             # Two smooth water waves inside the lake basin
             for k, frac in enumerate((0.54, 0.76)):
@@ -1445,11 +1566,15 @@ def m_lake(e, ctx):
     elif kind == 'bi':
         out.append({'t': 'box', 'id': f'{pid}~body', 'x': x, 'y': y, 'w': w, 'h': h,
                     'color': c, 'fill': f, 'fillStyle': e.get('fillStyle', 'solid'), 'weight': wt, 'dashed': dashed})
-        out.append({'t': 'line', 'id': f'{pid}~gly~bh', 'points': [[x + 2, y + 15], [x + w - 2, y + 15]],
+        hdr_h = min(14, max(8, h * 0.20))
+        out.append({'t': 'line', 'id': f'{pid}~gly~bh', 'points': [[x + 2, y + hdr_h], [x + w - 2, y + hdr_h]],
                     'color': gc, 'weight': 1.1})
+        avail = max(20, h - hdr_h - 8)
+        top_h = avail * 0.56
+        py = y + hdr_h + 4
         # Mini pie chart top-left
-        pd = min(22, h * 0.32)
-        px, py = x + 12, y + 22
+        pd = min(20, top_h, w * 0.24)
+        px = x + 12
         out.append({'t': 'ellipse', 'id': f'{pid}~gly~bp0', 'x': px, 'y': py, 'w': pd, 'h': pd,
                     'color': gc, 'fill': 'soft', 'weight': 1.3})
         out.append({'t': 'line', 'id': f'{pid}~gly~bp1',
@@ -1457,13 +1582,18 @@ def m_lake(e, ctx):
                     'color': gc, 'weight': 1.3})
         # Mini 3-bar chart top-right
         bx0 = x + w * 0.52
-        for k, bh_k in enumerate((9, 16, 22)):
-            out.append({'t': 'box', 'id': f'{pid}~gly~bb{k}', 'x': bx0 + k * 9, 'y': py + 22 - bh_k,
+        for k, frac in enumerate((0.42, 0.72, 1.0)):
+            bh_k = max(4, top_h * frac)
+            out.append({'t': 'box', 'id': f'{pid}~gly~bb{k}', 'x': bx0 + k * 9, 'y': py + top_h - bh_k,
                         'w': 6, 'h': bh_k, 'color': gc,
-                        'fill': _safe_fill(c, 'l4') if k == 2 else 'soft', 'sharp': True, 'weight': 1.1})
-        # Bottom KPI sparkline
-        sy = y + h - 10
-        sp = [[x + 12 + (w - 24) * t / 4, sy - dy] for t, dy in enumerate((2, 9, 5, 13, 10))]
+                        'fill': _safe_fill(c, 'l4') if k == 2 else 'soft', 'sharp': True,
+                        'weight': 1.1, '_no_accent': True})
+        # Bottom KPI sparkline (below top chart band, scaled to remaining height)
+        sp_top = py + top_h + 4
+        sp_bot = y + h - 5
+        sp_amp = max(4, sp_bot - sp_top)
+        sp = [[x + 12 + (w - 24) * t / 4, sp_bot - sp_amp * frac]
+              for t, frac in enumerate((0.15, 0.65, 0.35, 1.0, 0.75))]
         out.append({'t': 'line', 'id': f'{pid}~gly~bs', 'points': sp, 'smooth': False, 'color': gc, 'weight': 1.6})
     else:
         # `featurestore`: matrix table + lightning bolt
@@ -1678,6 +1808,7 @@ def m_bus(e, ctx):
         r_out = d_g / 2
         r_in = r_out * 0.46
         gx, gy = cx - r_out, cy - r_out
+        out[0].update(x=gx, y=gy, w=d_g, h=d_g, shape='ellipse')
         out.append({'t': 'ellipse', 'id': f'{pid}~body', 'x': gx, 'y': gy, 'w': d_g, 'h': d_g,
                     'color': c, 'fill': f, 'fillStyle': e.get('fillStyle', 'solid'), 'weight': wt, 'dashed': dashed})
         out.append({'t': 'ellipse', 'id': f'{pid}~gly~ri', 'x': cx - r_in, 'y': cy - r_in, 'w': r_in * 2, 'h': r_in * 2,
@@ -1694,7 +1825,7 @@ def m_bus(e, ctx):
             rad = math.radians(deg)
             out.append({'t': 'ellipse', 'id': f'{pid}~gly~rd{k}',
                         'x': cx + r_mid * math.cos(rad) - 4, 'y': cy + r_mid * math.sin(rad) - 4,
-                        'w': 8, 'h': 8, 'color': gc, 'fill': _safe_fill(c, 'l4'), 'weight': 1.2})
+                        'w': 8, 'h': 8, 'color': gc, 'fill': _safe_fill(c, 'l4'), 'weight': 1.2, '_no_accent': True})
         badge_cx, badge_cy = cx + r_out * 0.76, cy + r_out * 0.76
     else:
         # `eventbus`: double-railed horizontal backbone bar with top & bottom tap stubs
@@ -1728,7 +1859,7 @@ def m_bus(e, ctx):
     return out
 
 
-# ───────────────────────── 10-Domain PRESETS Registry ─────────────────────────
+# ───────────────────────── 17-Domain PRESETS Registry ─────────────────────────
 # preset_key -> (target_macro, default_w, default_h, default_label, extra_props, domain_group)
 PRESETS = {
     # 1 · Clients & Entry Points
@@ -2108,7 +2239,7 @@ _BRAND_SHAPE_RULES = [
      'database', 't="node" preset="postgres" (or t="db" kind="sql" with icon)'),
     (re.compile(r'\b(mongodb|mongo|dynamodb|firestore|cosmos\s*db)\b', re.I),
      'NoSQL database', 't="node" preset="mongodb" (or t="db" kind="doc"/"kv" with icon)'),
-    (re.compile(r'\b(cassandra|scylladb|clickhouse|snowflake|bigquery|redshift|duckdb)\b', re.I),
+    (re.compile(r'\b(cassandra|scylladb|clickhouse|duckdb)\b', re.I),
      'columnar/analytics DB', 't="node" preset="clickhouse" (or t="db" kind="col" with icon)'),
     (re.compile(r'\b(elasticsearch|opensearch|meilisearch)\b', re.I),
      'search engine', 't="node" preset="elasticsearch" (or t="db" kind="search" with icon)'),
@@ -2258,11 +2389,12 @@ def lint_semantic_shapes(spec_raw, expanded_goc, strat=None):
     # 2 · Architecture figure with 4+ plain boxes and zero specialized system shapes/icons
     if strat == 'architecture':
         boxes = [e for e in items if e.get('t') == 'box' and not e.get('ghost')]
-        arrows = [e for e in items if e.get('t') == 'arrow']
+        arrows = [e for e in items if e.get('t') in ('arrow', 'fanout', 'fanin', 'pair')]
         spec_shapes = [e for e in items if e.get('t') in (
             'db', 'cache', 'bucket', 'queue', 'pipe', 'gateway', 'lb', 'service', 'stack',
             'window', 'cloud', 'person', 'monitor', 'ai', 'rack', 'net', 'eip', 'repo',
-            'lake', 'ledger', 'cluster', 'bus', 'node', 'icon') or e.get('icon') or e.get('logo')]
+            'lake', 'ledger', 'cluster', 'bus', 'node', 'icon',
+            'c4', 'k8s', 'cloudzone', 'uml', 'state') or e.get('icon') or e.get('logo')]
         if len(boxes) >= 4 and arrows and not spec_shapes:
             nhac.append("architecture figure uses only generic `box` shapes: map each component (DB, cache, queue, "
                         "LB/gateway, storage, client) using `t: 'node'` presets or dedicated shapes + icons "

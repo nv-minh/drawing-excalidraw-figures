@@ -1,0 +1,928 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/nv-minh/drawing-excalidraw-figures/assets/spec.schema.json",
+  "title": "Drawing Excalidraw Figures Spec",
+  "description": "Declarative JSON specification for hand-drawn Excalidraw technical diagrams.",
+  "type": "object",
+  "additionalProperties": false,
+  "properties": {
+    "$schema": {
+      "type": "string"
+    },
+    "_": {
+      "type": "string",
+      "description": "Optional author note ignored by the renderer."
+    },
+    "title": {
+      "type": "string"
+    },
+    "caption": {
+      "type": "string"
+    },
+    "strategy": {
+      "type": "string",
+      "enum": [
+        "architecture",
+        "concept",
+        "data-model",
+        "decision",
+        "idea",
+        "incident",
+        "interaction",
+        "knowledge-summary",
+        "life-problem",
+        "mechanism",
+        "note",
+        "process-flow",
+        "vulnerability"
+      ]
+    },
+    "source": {
+      "type": "string",
+      "description": "Relative path to article/source text for number verification."
+    },
+    "extends": {
+      "type": "string",
+      "description": "Relative path to base spec JSON for progressive figures."
+    },
+    "remove": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    },
+    "dimBase": {
+      "type": "boolean",
+      "default": true
+    },
+    "style": {
+      "type": "string",
+      "enum": [
+        "sketch",
+        "clean",
+        "blueprint"
+      ],
+      "default": "sketch"
+    },
+    "target": {
+      "type": "string",
+      "enum": [
+        "article",
+        "docs",
+        "slide",
+        "wide"
+      ],
+      "default": "article"
+    },
+    "iconStyle": {
+      "type": "string",
+      "enum": [
+        "brand",
+        "vector",
+        "none"
+      ],
+      "default": "brand"
+    },
+    "palette": {
+      "anyOf": [
+        {
+          "type": "string",
+          "enum": [
+            "default",
+            "warm",
+            "slate",
+            "ocean",
+            "pastel"
+          ]
+        },
+        {
+          "type": "string",
+          "description": "Path to custom palette JSON file."
+        },
+        {
+          "type": "object"
+        }
+      ]
+    },
+    "elbow": {
+      "type": "boolean"
+    },
+    "corner": {
+      "type": "number",
+      "minimum": 0
+    },
+    "autoRoute": {
+      "type": "boolean",
+      "default": false
+    },
+    "autoSpread": {
+      "type": "boolean",
+      "default": true
+    },
+    "jumps": {
+      "type": "boolean",
+      "default": false
+    },
+    "transparent": {
+      "type": "boolean",
+      "default": false
+    },
+    "frameless": {
+      "type": "boolean",
+      "default": false
+    },
+    "standaloneSvg": {
+      "type": "boolean",
+      "default": false
+    },
+    "layout": {
+      "oneOf": [
+        {
+          "type": "string",
+          "enum": [
+            "manual",
+            "dag-lr",
+            "dag-tb"
+          ]
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "mode": {
+              "type": "string",
+              "enum": [
+                "manual",
+                "dag-lr",
+                "dag-tb"
+              ],
+              "default": "dag-lr"
+            },
+            "rankGap": {
+              "type": "number",
+              "minimum": 0
+            },
+            "nodeGap": {
+              "type": "number",
+              "minimum": 0
+            },
+            "pad": {
+              "type": "number",
+              "minimum": 0
+            },
+            "align": {
+              "type": "string",
+              "enum": [
+                "center",
+                "start",
+                "end"
+              ],
+              "default": "center"
+            }
+          }
+        }
+      ],
+      "default": "manual"
+    },
+    "layoutGap": {
+      "type": "number",
+      "minimum": 8
+    },
+    "layoutRankGap": {
+      "type": "number",
+      "minimum": 16
+    },
+    "layoutAlign": {
+      "type": "string",
+      "enum": [
+        "center",
+        "start",
+        "end"
+      ]
+    },
+    "elements": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/element"
+      }
+    }
+  },
+  "anyOf": [
+    {
+      "required": [
+        "elements"
+      ]
+    },
+    {
+      "required": [
+        "extends"
+      ]
+    }
+  ],
+  "$defs": {
+    "color": {
+      "type": "string",
+      "enum": [
+        "card",
+        "code-fg",
+        "err",
+        "fill-soft",
+        "heap",
+        "hot",
+        "ink",
+        "l2",
+        "l3",
+        "l4",
+        "l6",
+        "l7",
+        "line",
+        "lit-dark",
+        "lit-light",
+        "muted",
+        "node",
+        "paper",
+        "warn"
+      ]
+    },
+    "fill": {
+      "type": "string",
+      "enum": [
+        "code",
+        "err",
+        "heap",
+        "hot",
+        "ink",
+        "l2",
+        "l3",
+        "l4",
+        "l6",
+        "l7",
+        "lit-dark",
+        "lit-light",
+        "node",
+        "soft",
+        "warn"
+      ]
+    },
+    "side": {
+      "type": "string",
+      "enum": [
+        "top",
+        "bottom",
+        "left",
+        "right"
+      ]
+    },
+    "route": {
+      "type": "string",
+      "enum": [
+        "auto",
+        "hv",
+        "vh",
+        "hvh",
+        "vhv",
+        "u-top",
+        "u-bottom",
+        "u-left",
+        "u-right"
+      ]
+    },
+    "head": {
+      "type": "string",
+      "enum": [
+        "aggregate",
+        "arrow",
+        "bar",
+        "circle",
+        "compose",
+        "dot",
+        "exactly-one",
+        "inherit",
+        "many",
+        "none",
+        "one",
+        "one-many",
+        "triangle",
+        "zero-many",
+        "zero-one"
+      ]
+    },
+    "zone": {
+      "type": "string",
+      "enum": [
+        "aws-account",
+        "aws-az",
+        "aws-vpc",
+        "az",
+        "azure-vnet",
+        "cluster",
+        "dmz",
+        "external",
+        "gcp-project",
+        "gcp-vpc",
+        "k8s-namespace",
+        "region",
+        "subnet-private",
+        "subnet-public",
+        "vpc"
+      ]
+    },
+    "preset": {
+      "type": "string",
+      "enum": [
+        "3rdparty",
+        "agent",
+        "aggregator",
+        "ai",
+        "airbyte",
+        "airflow",
+        "alb",
+        "alert",
+        "amd",
+        "android",
+        "angular",
+        "ansible",
+        "anthropic",
+        "api",
+        "api-gateway",
+        "apigateway",
+        "apigw",
+        "apple",
+        "argo",
+        "argocd",
+        "artifact-registry",
+        "asg",
+        "audit-log",
+        "aurora",
+        "auth",
+        "auth0",
+        "autoscaling",
+        "bare-metal",
+        "baremetal",
+        "bastion",
+        "bi",
+        "bigquery",
+        "bitbucket",
+        "blob",
+        "blockchain",
+        "breaker",
+        "browser",
+        "bucket",
+        "bullmq",
+        "cache",
+        "cassandra",
+        "cdc",
+        "cdn",
+        "celery",
+        "chainlink",
+        "ci",
+        "ci-cd",
+        "cicd",
+        "circleci",
+        "circuit-breaker",
+        "circuitbreaker",
+        "cisco",
+        "claude",
+        "cli",
+        "clickhouse",
+        "cloudflare",
+        "cloudfront",
+        "cloudfunctions",
+        "cloudrun",
+        "cloudwatch",
+        "cockroachdb",
+        "cognito",
+        "consul",
+        "container-registry",
+        "content-router",
+        "control-plane",
+        "controlplane",
+        "cron",
+        "dashboard",
+        "data-warehouse",
+        "database",
+        "databricks",
+        "datadog",
+        "db",
+        "dbt",
+        "dead-letter",
+        "deadletter",
+        "debian",
+        "delta-lake",
+        "disk",
+        "dlq",
+        "dns",
+        "docker",
+        "dotnet",
+        "duckdb",
+        "dwh",
+        "dynamodb",
+        "ec2",
+        "ecr",
+        "ecs",
+        "eip-router",
+        "eks",
+        "elastic",
+        "elasticache",
+        "elasticsearch",
+        "elb",
+        "embed",
+        "envoy",
+        "es",
+        "etcd",
+        "eth",
+        "ethereum",
+        "etl",
+        "event-bus",
+        "eventbridge",
+        "eventbus",
+        "external",
+        "fastapi",
+        "fastly",
+        "feature-flag",
+        "feature-store",
+        "featurestore",
+        "filter",
+        "firestore",
+        "firewall",
+        "flag",
+        "flink",
+        "fluentd",
+        "flutter",
+        "fly",
+        "flyway",
+        "fn",
+        "function",
+        "gateway",
+        "gcs",
+        "gemini",
+        "ghcr",
+        "git",
+        "git-repo",
+        "github",
+        "github-actions",
+        "githubactions",
+        "gitlab",
+        "go",
+        "google",
+        "gpu",
+        "grafana",
+        "graphql",
+        "grpc",
+        "guardrail",
+        "haproxy",
+        "harbor",
+        "hasura",
+        "helm",
+        "hf",
+        "host",
+        "huggingface",
+        "hypervisor",
+        "iam",
+        "iceberg",
+        "influxdb",
+        "intel",
+        "ios",
+        "iot",
+        "ipc",
+        "istio",
+        "jaeger",
+        "java",
+        "jenkins",
+        "jump-host",
+        "jumpbox",
+        "k8s",
+        "k8s-pod",
+        "kafka",
+        "keycloak",
+        "kibana",
+        "kinesis",
+        "kms",
+        "kong",
+        "kubernetes",
+        "l2-switch",
+        "l3-router",
+        "lakehouse",
+        "lambda",
+        "langchain",
+        "launchdarkly",
+        "lb",
+        "ledger",
+        "linkerd",
+        "linux",
+        "llm",
+        "load-balancer",
+        "loadbalancer",
+        "lock",
+        "logs",
+        "looker",
+        "mariadb",
+        "mcp",
+        "meilisearch",
+        "memcached",
+        "merkle",
+        "metabase",
+        "metrics",
+        "milvus",
+        "minio",
+        "mlflow",
+        "mobile",
+        "mongo",
+        "mongodb",
+        "mq",
+        "mqtt",
+        "msg-filter",
+        "mysql",
+        "nat",
+        "nat-gateway",
+        "nats",
+        "neo4j",
+        "nestjs",
+        "netfirewall",
+        "nextjs",
+        "nginx",
+        "nlb",
+        "node",
+        "node-pool",
+        "nodegroup",
+        "nodejs",
+        "nomad",
+        "npm",
+        "nvidia",
+        "oauth",
+        "object-storage",
+        "okta",
+        "ollama",
+        "openai",
+        "opensearch",
+        "openshift",
+        "opentelemetry",
+        "openvpn",
+        "otel",
+        "pagerduty",
+        "pfsense",
+        "pg",
+        "phone",
+        "pinecone",
+        "pipeline",
+        "pod",
+        "postgres",
+        "postgresql",
+        "posthog",
+        "power-bi",
+        "powerbi",
+        "prefect",
+        "presto",
+        "prisma",
+        "prom",
+        "prometheus",
+        "pub-sub",
+        "pubsub",
+        "pulsar",
+        "pulumi",
+        "pypi",
+        "python",
+        "pytorch",
+        "qdrant",
+        "queue",
+        "rabbitmq",
+        "raft-log",
+        "railway",
+        "rancher",
+        "rate-limiter",
+        "ratelimit",
+        "ratelimiter",
+        "ray",
+        "rds",
+        "react",
+        "redis",
+        "redshift",
+        "registry",
+        "render",
+        "repo",
+        "ring-buffer",
+        "ringbuffer",
+        "rmq",
+        "route53",
+        "router",
+        "rust",
+        "s3",
+        "scheduler",
+        "scylladb",
+        "secretsmanager",
+        "sentry",
+        "server",
+        "serverless",
+        "service",
+        "shared-memory",
+        "shm",
+        "slack",
+        "snowflake",
+        "sns",
+        "socket",
+        "socket.io",
+        "socketio",
+        "spark",
+        "splitter",
+        "splunk",
+        "spring",
+        "sql",
+        "sqlite",
+        "sqs",
+        "storage",
+        "stream",
+        "stripe",
+        "supabase",
+        "superset",
+        "switch",
+        "tableau",
+        "tailscale",
+        "temporal",
+        "terminal",
+        "terraform",
+        "thirdparty",
+        "timescaledb",
+        "tpu",
+        "trace",
+        "traefik",
+        "trino",
+        "twilio",
+        "ubuntu",
+        "user",
+        "valkey",
+        "vault",
+        "vectordb",
+        "vllm",
+        "vm",
+        "vpn",
+        "vue",
+        "w&b",
+        "waf",
+        "wal",
+        "wandb",
+        "warehouse",
+        "web",
+        "webapp",
+        "webhook",
+        "webrtc",
+        "websocket",
+        "wg",
+        "wire-tap",
+        "wireguard",
+        "wiretap",
+        "worker",
+        "write-ahead-log",
+        "ws"
+      ]
+    },
+    "element": {
+      "type": "object",
+      "required": [
+        "t"
+      ],
+      "properties": {
+        "t": {
+          "type": "string",
+          "enum": [
+            "ai",
+            "anchor",
+            "arrow",
+            "axis",
+            "badge",
+            "bar",
+            "boundary",
+            "box",
+            "brace",
+            "bubble",
+            "bucket",
+            "bus",
+            "c4",
+            "cache",
+            "callout",
+            "card",
+            "cells",
+            "check",
+            "cloud",
+            "cloudzone",
+            "cluster",
+            "code",
+            "col",
+            "cross",
+            "db",
+            "diamond",
+            "doc",
+            "donut",
+            "eip",
+            "ellipse",
+            "end",
+            "entity",
+            "fanin",
+            "fanout",
+            "flow",
+            "frame",
+            "gantt",
+            "gateway",
+            "grid",
+            "group",
+            "icon",
+            "image",
+            "k8s",
+            "lake",
+            "lanes",
+            "lb",
+            "ledger",
+            "legend",
+            "line",
+            "mindmap",
+            "monitor",
+            "net",
+            "node",
+            "note",
+            "pair",
+            "person",
+            "pipe",
+            "plot",
+            "queue",
+            "rack",
+            "raw",
+            "repo",
+            "ring",
+            "row",
+            "sequence",
+            "service",
+            "span",
+            "stack",
+            "start",
+            "state",
+            "steps",
+            "sticky",
+            "swimlane",
+            "table",
+            "text",
+            "tree",
+            "uml",
+            "window"
+          ]
+        },
+        "id": {
+          "type": "string"
+        },
+        "x": {
+          "type": "number"
+        },
+        "y": {
+          "type": "number"
+        },
+        "w": {
+          "type": "number",
+          "exclusiveMinimum": 0
+        },
+        "h": {
+          "type": "number",
+          "exclusiveMinimum": 0
+        },
+        "text": {
+          "type": "string"
+        },
+        "sub": {
+          "type": "string"
+        },
+        "size": {
+          "type": "number",
+          "exclusiveMinimum": 0
+        },
+        "color": {
+          "$ref": "#/$defs/color"
+        },
+        "fill": {
+          "$ref": "#/$defs/fill"
+        },
+        "fillStyle": {
+          "type": "string",
+          "enum": [
+            "solid",
+            "hachure",
+            "cross-hatch"
+          ]
+        },
+        "textColor": {
+          "$ref": "#/$defs/color"
+        },
+        "weight": {
+          "type": "number",
+          "minimum": 0
+        },
+        "dashed": {
+          "type": "boolean"
+        },
+        "dotted": {
+          "type": "boolean"
+        },
+        "sharp": {
+          "type": "boolean"
+        },
+        "opacity": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 100
+        },
+        "preset": {
+          "$ref": "#/$defs/preset"
+        },
+        "icon": {
+          "type": "string"
+        },
+        "logo": {
+          "type": "string"
+        },
+        "iconStyle": {
+          "type": "string",
+          "enum": [
+            "brand",
+            "vector",
+            "none"
+          ]
+        },
+        "iconPos": {
+          "type": "string",
+          "enum": [
+            "badge",
+            "top-right",
+            "top-left",
+            "bottom-right",
+            "bottom-left",
+            "tr",
+            "tl",
+            "br",
+            "bl",
+            "top",
+            "left"
+          ]
+        },
+        "zone": {
+          "$ref": "#/$defs/zone"
+        },
+        "from": {},
+        "to": {},
+        "fromSide": {
+          "$ref": "#/$defs/side"
+        },
+        "toSide": {
+          "$ref": "#/$defs/side"
+        },
+        "route": {
+          "$ref": "#/$defs/route"
+        },
+        "head": {
+          "oneOf": [
+            {
+              "$ref": "#/$defs/head"
+            },
+            {
+              "type": "array"
+            }
+          ]
+        },
+        "tail": {
+          "oneOf": [
+            {
+              "$ref": "#/$defs/head"
+            },
+            {
+              "type": "string",
+              "enum": [
+                "bl",
+                "br",
+                "tl",
+                "tr",
+                "left",
+                "right",
+                "top",
+                "bottom",
+                "thought"
+              ]
+            }
+          ]
+        },
+        "rightOf": {
+          "type": "string"
+        },
+        "leftOf": {
+          "type": "string"
+        },
+        "below": {
+          "type": "string"
+        },
+        "above": {
+          "type": "string"
+        },
+        "contains": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        }
+      }
+    }
+  }
+}

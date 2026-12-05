@@ -319,9 +319,9 @@ _BY_HEX = {v.upper(): k for k, v in LIGHT.items()}
 _BY_HEX.update({v.upper(): k for k, v in FILL_LIGHT.items()})
 
 LEAKED = {           # màu mermaid nhúng cứng, không đến từ themeVariables
-    '#000000': 'ink', '#000': 'ink', '#0B0B0B': 'ink', '#000713': 'ink',
-    '#333333': 'ink', '#333': 'ink',
-    '#666666': 'muted', '#666': 'muted', '#999999': 'muted', '#999': 'muted',
+    '#000000': 'ink', '#0B0B0B': 'ink', '#000713': 'ink',
+    '#333333': 'ink',
+    '#666666': 'muted', '#999999': 'muted',
     '#F4F4F4': 'fill-soft', '#EAEAEA': 'fill-soft', '#E0E0E0': 'line',
     '#ECECFF': 'fill-soft', '#9370DB': 'l7', '#CCCCFF': 'fill-soft',
     '#B9B9B9': 'line',
@@ -329,7 +329,7 @@ LEAKED = {           # màu mermaid nhúng cứng, không đến từ themeVaria
     '#FFF5AD': 'warn', '#EDF2AE': 'warn', '#A3947D': 'muted',
     # mặc định của echarts
     '#CCCCCC': 'line', '#E0E6F1': 'line', '#6E7079': 'muted', '#B9B8CE': 'muted',
-    '#464646': 'ink', '#2163FF': 'l4', '#5470C6': 'l4', '#333333': 'ink',
+    '#464646': 'ink', '#2163FF': 'l4', '#5470C6': 'l4',
     '#AAAAAA': 'muted', '#DDDDDD': 'line', '#EEEEEE': 'fill-soft',
     # Viền emphasis mermaid tự nhúng. Trước Task 4 nó lọt qua NHỜ TÌNH CỜ:
     # cách --l3 cũ (#0E9188) đúng 19,1 nên _nearest() bắt được trong ngưỡng 30.
@@ -344,12 +344,18 @@ LEAKED = {           # màu mermaid nhúng cứng, không đến từ themeVaria
 # (5 ký tự) trong nhãn "lỗi #1480", rồi _nearest() chết với
 # "invalid literal for int() with base 16".
 _COLOR_RE = re.compile(r'#(?:[0-9a-fA-F]{8}|[0-9a-fA-F]{6}|[0-9a-fA-F]{3,4})\b|rgba?\([^)]*\)')
-_TEXT_RE = re.compile(r'<text\b[^>]*>(.*?)</text>', re.S)
+_TEXT_RE = re.compile(r'<(?:text|title|desc)\b[^>]*>(.*?)</(?:text|title|desc)>|<!--(.*?)-->', re.S)
 
 
 def _text_spans(src):
-    """(đầu, cuối) phần chữ của mọi phần tử <text>."""
-    return [m.span(1) for m in _TEXT_RE.finditer(src)]
+    """(đầu, cuối) phần chữ của mọi phần tử <text>, <title>, <desc> và XML comment."""
+    out = []
+    for m in _TEXT_RE.finditer(src):
+        if m.group(1) is not None:
+            out.append(m.span(1))
+        elif m.group(2) is not None:
+            out.append(m.span(2))
+    return out
 
 
 def _in_text(src, i, spans):
@@ -441,8 +447,10 @@ def _is_id_ref(src, i):
                     id không tồn tại → mũi nhọn biến mất, không có cảnh báo nào.
     Chỉ tham chiếu mới có `#`; `id="f2c-arw"` không có nên không cần loại trừ.
     """
-    head = src[max(0, i - 6):i]
-    return head.endswith('url(') or head.endswith('href="') or head.endswith("href='")
+    head = src[max(0, i - 12):i]
+    return (head.endswith('url(') or head.endswith("url('") or head.endswith('url("')
+            or head.endswith('url(&quot;') or head.endswith('url(&apos;')
+            or head.endswith('href="') or head.endswith("href='"))
 
 
 def tokenize(svg):
@@ -456,13 +464,18 @@ def tokenize(svg):
     def sub(m):
         if _is_id_ref(m.string, m.start()) or _in_text(m.string, m.start(), spans):
             return m.group(0)
-        hx, _a = _canon(m.group(0))
+        hx, a = _canon(m.group(0))
         if hx is None:
             return m.group(0)
-        if hx in _WHITE:
-            return 'var(--card)'
-        tok = _BY_HEX.get(hx) or LEAKED.get(hx) or _nearest(hx)
-        return f'var(--{tok})' if tok else m.group(0)
+        if a == 0:
+            return 'transparent'
+        tok = 'card' if hx in _WHITE else (_BY_HEX.get(hx) or LEAKED.get(hx) or _nearest(hx))
+        if not tok:
+            return m.group(0)
+        if a < 0.995:
+            pct = f'{round(a * 100, 1):g}'
+            return f'color-mix(in srgb, var(--{tok}) {pct}%, transparent)'
+        return f'var(--{tok})'
     return _COLOR_RE.sub(sub, svg)
 
 

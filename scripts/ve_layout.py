@@ -15,6 +15,16 @@ import math
 REL_KEYS = ('rightOf', 'leftOf', 'below', 'above', 'alignX', 'alignY', 'alignLeft', 'alignRight',
             'alignTop', 'alignBottom', 'centerX', 'centerY')
 
+# Macros that own their own internal `gap` spacing (do not consume/strip `gap` as relative offset)
+_MACRO_GAP_TYPES = ('row', 'col', 'flow', 'grid', 'legend', 'steps', 'sequence', 'lanes', 'swimlane', 'tree',
+                    'mindmap', 'brace')
+# Multi-element composite macros whose natural body is their full bounding box (not child 0)
+_COMPOSITE_MACRO_TYPES = ('plot', 'sequence', 'swimlane', 'tree', 'flow', 'lanes', 'legend',
+                          'grid', 'table', 'cells', 'steps', 'row', 'col', 'group',
+                          'gantt', 'mindmap', 'bar', 'donut')
+# Container macros that support auto-fit `contains: [...]`
+_CONTAINS_MACRO_TYPES = ('frame', 'cloudzone', 'k8s', 'state', 'c4')
+
 ZONE_STYLES = {
     'vpc': {'color': 'l4', 'dashed': False},
     'subnet-public': {'color': 'node', 'dashed': True, 'fill': 'soft'},
@@ -24,6 +34,25 @@ ZONE_STYLES = {
     'region': {'color': 'l2', 'dashed': True},
     'az': {'color': 'l2', 'dashed': True, 'fill': 'soft'},
     'external': {'color': 'muted', 'dashed': True},
+    # Cloud provider zones (Phase P4)
+    'aws-account': {'color': 'heap', 'dashed': False},
+    'aws-vpc': {'color': 'node', 'dashed': False, 'fill': 'soft'},
+    'aws-az': {'color': 'l4', 'dashed': True, 'fill': 'soft'},
+    'gcp-project': {'color': 'l4', 'dashed': False},
+    'gcp-vpc': {'color': 'l3', 'dashed': True, 'fill': 'soft'},
+    'azure-vnet': {'color': 'l4', 'dashed': False, 'fill': 'soft'},
+    'k8s-namespace': {'color': 'l7', 'dashed': True, 'fill': 'soft'},
+}
+
+# Provider badge pill & optional default brand icon for Cloud Provider Zones
+CLOUD_ZONE_META = {
+    'aws-account': {'pill': 'AWS Account', 'icon': 'aws', 'color': 'heap', 'fill': 'heap'},
+    'aws-vpc': {'pill': 'AWS VPC', 'icon': 'aws', 'color': 'node', 'fill': 'node'},
+    'aws-az': {'pill': 'AWS AZ', 'icon': None, 'color': 'l4', 'fill': 'l4'},
+    'gcp-project': {'pill': 'GCP Project', 'icon': 'gcp', 'color': 'l4', 'fill': 'l4'},
+    'gcp-vpc': {'pill': 'GCP VPC', 'icon': 'gcp', 'color': 'l3', 'fill': 'l3'},
+    'azure-vnet': {'pill': 'Azure VNet', 'icon': 'azure', 'color': 'l4', 'fill': 'l4'},
+    'k8s-namespace': {'pill': 'k8s ns', 'icon': 'kubernetes', 'color': 'l7', 'fill': 'l7'},
 }
 
 
@@ -35,14 +64,21 @@ def _measure_expanded_bounds(elem, bung_fn, shapes):
     `full_box = (x0, y0, x1, y1)` includes below-labels, icons, tags, etc. (used for `below` & `contains`).
     """
     tmp = copy.deepcopy(elem)
-    for k in REL_KEYS + ('gap', 'dx', 'dy', 'contains', 'padding', 'padX', 'padY',
-                         'padTop', 'padBottom', 'padLeft', 'padRight', 'between'):
+    et = tmp.get('t')
+    strip_keys = list(REL_KEYS) + ['relGap', 'gapX', 'gapY', 'contains', 'padding', 'padX', 'padY',
+                                   'padTop', 'padBottom', 'padLeft', 'padRight', 'between']
+    if et not in _MACRO_GAP_TYPES:
+        strip_keys.append('gap')
+    if et != 'group':
+        strip_keys.extend(('dx', 'dy'))
+    for k in strip_keys:
         tmp.pop(k, None)
     x0_in = tmp.get('x', 0)
     y0_in = tmp.get('y', 0)
-    tmp['x'] = x0_in
-    tmp['y'] = y0_in
-    if tmp.get('t') not in ('text', 'arrow', 'line', 'axis', 'span', 'boundary', 'callout') and not tmp.get('id'):
+    if et != 'group':
+        tmp['x'] = x0_in
+        tmp['y'] = y0_in
+    if et not in ('text', 'arrow', 'line', 'axis', 'span', 'boundary', 'callout', 'group') and not tmp.get('id'):
         tmp['id'] = '_meas'
     try:
         expanded = bung_fn([tmp])
@@ -53,15 +89,16 @@ def _measure_expanded_bounds(elem, bung_fn, shapes):
 
     body = None
     tid = tmp.get('id')
-    for c in expanded:
-        if c.get('t') == 'anchor' and c.get('id') == tid:
-            body = (c['x'], c['y'], c['w'], c['h'])
-            break
-    if body is None:
+    if et not in _COMPOSITE_MACRO_TYPES:
         for c in expanded:
-            if c.get('t') in shapes and not c.get('ghost') and '~' not in str(c.get('id', '')):
+            if c.get('t') == 'anchor' and c.get('id') == tid:
                 body = (c['x'], c['y'], c['w'], c['h'])
                 break
+        if body is None:
+            for c in expanded:
+                if c.get('t') in shapes and not c.get('ghost') and '~' not in str(c.get('id', '')):
+                    body = (c['x'], c['y'], c['w'], c['h'])
+                    break
 
     xs, ys = [], []
     for c in expanded:
@@ -111,8 +148,10 @@ def resolve_layout(spec_els, bung_fn, shapes, chet):
     needs = any(
         isinstance(e, dict) and (
             any(k in e for k in REL_KEYS)
-            or (e.get('t') == 'frame' and e.get('contains'))
+            or (e.get('t') in _CONTAINS_MACRO_TYPES and e.get('contains'))
             or (e.get('t') == 'boundary' and e.get('between'))
+            or (e.get('t') == 'brace' and (e.get('targets') or e.get('target') or e.get('for')))
+            or (e.get('t') == 'bubble' and e.get('to'))
         )
         for e in spec_els
     )
@@ -129,11 +168,15 @@ def resolve_layout(spec_els, bung_fn, shapes, chet):
         t = e.get('t')
         if t in ('arrow', 'line', 'fanout', 'fanin', 'pair', 'callout'):
             return
-        if t == 'frame' and e.get('contains') and ('x' not in e or 'w' not in e):
+        if t in _CONTAINS_MACRO_TYPES and e.get('contains') and ('x' not in e or 'w' not in e):
             return
         if t == 'boundary' and e.get('between') and 'x' not in e and 'y' not in e:
             return
-        # Record children of row/col/group too so later elements can align relative to them
+        if t == 'brace' and (e.get('targets') or e.get('target') or e.get('for')):
+            return
+        if t == 'bubble' and e.get('to'):
+            return
+        # Record children of row/col/group too so later elements & auto-fit frames can align to their full bounds
         if t in ('row', 'col', 'group'):
             try:
                 sub = bung_fn([e])
@@ -147,11 +190,26 @@ def resolve_layout(spec_els, bung_fn, shapes, chet):
                 st = s.get('t')
                 if st in shapes + ('anchor',):
                     bx = (s['x'], s['y'], s['w'], s['h'])
-                    by_id_sub.setdefault(sid, [bx, [bx[0], bx[1], bx[0] + bx[2], bx[1] + bx[3]]])
+                    by_id_sub.setdefault(sid, bx)
                     if st == 'anchor':
-                        by_id_sub[sid][0] = bx
-            for sid, (bx, fb) in by_id_sub.items():
-                placed[sid] = (bx, tuple(fb))
+                        by_id_sub[sid] = bx
+            # Re-measure each direct child at its resolved (x, y) so below-labels, icons, tags & stack offsets are included
+            raw_kids = e.get('elements') or []
+            pref = e.get('prefix', '') if t == 'group' else ''
+            kid_by_id = {}
+            for rk in raw_kids:
+                if isinstance(rk, dict) and rk.get('id'):
+                    kid_by_id[pref + str(rk['id'])] = rk
+            for sid, bx in by_id_sub.items():
+                rk = kid_by_id.get(sid)
+                if rk is not None:
+                    probe = copy.deepcopy(rk)
+                    probe['id'] = sid
+                    probe['x'], probe['y'] = bx[0], bx[1]
+                    kb, kf = _measure_expanded_bounds(probe, bung_fn, shapes)
+                    placed[sid] = (kb, kf)
+                else:
+                    placed[sid] = (bx, (bx[0], bx[1], bx[0] + bx[2], bx[1] + bx[3]))
             if e.get('id'):
                 body, full = _measure_expanded_bounds(e, bung_fn, shapes)
                 placed[e['id']] = (body, full)
@@ -162,124 +220,173 @@ def resolve_layout(spec_els, bung_fn, shapes, chet):
         if e.get('id'):
             placed[e['id']] = (body, full)
 
-    def _get_ref(eid, prop, ref_id):
-        if ref_id not in placed:
-            chet(f"element '{eid or '?'}': {prop}='{ref_id}' matches no earlier placed element id")
-        return placed[ref_id]
+    def _ref_ids_for(e):
+        refs = []
+        for k in ('rightOf', 'leftOf', 'below', 'above', 'alignX', 'alignY',
+                  'alignLeft', 'alignRight', 'alignTop', 'alignBottom'):
+            if k in e and e[k]:
+                refs.append((k, e[k]))
+        for k in ('centerX', 'centerY'):
+            if k in e and e[k]:
+                ids = e[k] if isinstance(e[k], list) else [e[k]]
+                for rid in ids:
+                    refs.append((k, rid))
+        return refs
 
-    # Pass 1: Resolve relative coordinates in declaration order
-    for idx, e in enumerate(out):
-        if not isinstance(e, dict):
-            continue
-        t = e.get('t')
-        if t == 'frame' and e.get('contains'):
-            continue
-        if t == 'boundary' and e.get('between'):
-            continue
-        has_rel = any(k in e for k in REL_KEYS)
-        if not has_rel:
-            _record_elem(e)
-            continue
+    def _resolve_rel_elem(idx, e):
         eid = e.get('id') or f'#{idx}'
+        t = e.get('t')
         has_x = 'x' in e
         has_y = 'y' in e
-        # Measure intrinsic size at (0, 0)
         e_zero = copy.deepcopy(e)
-        e_zero['x'] = 0
-        e_zero['y'] = 0
+        if t == 'group':
+            e_zero['dx'] = 0
+            e_zero['dy'] = 0
+        else:
+            e_zero['x'] = 0
+            e_zero['y'] = 0
         body0, full0 = _measure_expanded_bounds(e_zero, bung_fn, shapes)
         bw, bh = body0[2], body0[3]
-        # Offsets from nominal (0, 0) to body and full edges
-        left_over = -full0[0]          # how far full sticks left of x
-        right_over = full0[2]          # how far full sticks right of x
-        top_over = -full0[1]           # how far full sticks above y
-        bot_over = full0[3]            # how far full sticks below y
+        left_over = -full0[0]
+        right_over = full0[2]
+        top_over = -full0[1]
+        bot_over = full0[3]
         body_cx_off = body0[0] + bw / 2
         body_cy_off = body0[1] + bh / 2
 
         nx = float(e['x']) if has_x else 0.0
         ny = float(e['y']) if has_y else 0.0
-        gap_h = float(e.get('gap', 64))
-        gap_v = float(e.get('gap', 48))
+        use_own_gap = t in _MACRO_GAP_TYPES
+        base_gap = e.get('relGap') if use_own_gap else e.get('relGap', e.get('gap'))
+        gap_h = float(e.get('gapX', base_gap if base_gap is not None else 64))
+        gap_v = float(e.get('gapY', base_gap if base_gap is not None else 48))
+
+        has_h = ('rightOf' in e) or ('leftOf' in e)
+        has_v = ('below' in e) or ('above' in e)
 
         if 'rightOf' in e:
-            rb, rf = _get_ref(eid, 'rightOf', e['rightOf'])
+            rb, rf = placed[e['rightOf']]
             if not has_x:
                 nx = rf[2] + gap_h + left_over
-            if not has_y:
+            if not has_y and not has_v:
                 ny = (rb[1] + rb[3] / 2) - body_cy_off
         elif 'leftOf' in e:
-            rb, rf = _get_ref(eid, 'leftOf', e['leftOf'])
+            rb, rf = placed[e['leftOf']]
             if not has_x:
                 nx = rf[0] - gap_h - right_over
-            if not has_y:
+            if not has_y and not has_v:
                 ny = (rb[1] + rb[3] / 2) - body_cy_off
-        elif 'below' in e:
-            rb, rf = _get_ref(eid, 'below', e['below'])
+
+        if 'below' in e:
+            rb, rf = placed[e['below']]
             if not has_y:
                 ny = rf[3] + gap_v + top_over
-            if not has_x:
+            if not has_x and not has_h:
                 nx = (rb[0] + rb[2] / 2) - body_cx_off
         elif 'above' in e:
-            rb, rf = _get_ref(eid, 'above', e['above'])
+            rb, rf = placed[e['above']]
             if not has_y:
                 ny = rf[1] - gap_v - bot_over
-            if not has_x:
+            if not has_x and not has_h:
                 nx = (rb[0] + rb[2] / 2) - body_cx_off
 
         # Secondary alignment overrides
         if 'alignX' in e:
-            rb, _ = _get_ref(eid, 'alignX', e['alignX'])
+            rb, _ = placed[e['alignX']]
             nx = (rb[0] + rb[2] / 2) - body_cx_off
         if 'alignLeft' in e:
-            rb, _ = _get_ref(eid, 'alignLeft', e['alignLeft'])
+            rb, _ = placed[e['alignLeft']]
             nx = rb[0] - body0[0]
         if 'alignRight' in e:
-            rb, _ = _get_ref(eid, 'alignRight', e['alignRight'])
+            rb, _ = placed[e['alignRight']]
             nx = (rb[0] + rb[2]) - (body0[0] + bw)
         if 'alignY' in e:
-            rb, _ = _get_ref(eid, 'alignY', e['alignY'])
+            rb, _ = placed[e['alignY']]
             ny = (rb[1] + rb[3] / 2) - body_cy_off
         if 'alignTop' in e:
-            rb, _ = _get_ref(eid, 'alignTop', e['alignTop'])
+            rb, _ = placed[e['alignTop']]
             ny = rb[1] - body0[1]
         if 'alignBottom' in e:
-            rb, _ = _get_ref(eid, 'alignBottom', e['alignBottom'])
+            rb, _ = placed[e['alignBottom']]
             ny = (rb[1] + rb[3]) - (body0[1] + bh)
 
         if 'centerX' in e:
             ids = e['centerX'] if isinstance(e['centerX'], list) else [e['centerX']]
-            refs = [_get_ref(eid, 'centerX', rid)[0] for rid in ids]
+            refs = [placed[rid][0] for rid in ids]
             cx = (min(r[0] for r in refs) + max(r[0] + r[2] for r in refs)) / 2
             nx = cx - body_cx_off
         if 'centerY' in e:
             ids = e['centerY'] if isinstance(e['centerY'], list) else [e['centerY']]
-            refs = [_get_ref(eid, 'centerY', rid)[0] for rid in ids]
+            refs = [placed[rid][0] for rid in ids]
             cy = (min(r[1] for r in refs) + max(r[1] + r[3] for r in refs)) / 2
             ny = cy - body_cy_off
 
         nx += float(e.get('dx', 0))
         ny += float(e.get('dy', 0))
-        e['x'] = round(nx, 2)
-        e['y'] = round(ny, 2)
-        for k in REL_KEYS + ('gap', 'dx', 'dy'):
+        if t == 'group':
+            e['dx'] = round(nx, 2)
+            e['dy'] = round(ny, 2)
+        else:
+            e['x'] = round(nx, 2)
+            e['y'] = round(ny, 2)
+        strip_after = list(REL_KEYS) + ['relGap', 'gapX', 'gapY']
+        if not use_own_gap:
+            strip_after.append('gap')
+        if t != 'group':
+            strip_after.extend(('dx', 'dy'))
+        for k in strip_after:
             e.pop(k, None)
-        if e.get('id'):
+        if t in ('row', 'col', 'group'):
+            _record_elem(e)
+        elif e.get('id'):
             placed[e['id']] = (_shift_box(body0, e['x'], e['y']), _shift_full(full0, e['x'], e['y']))
 
-    # Pass 2: Auto-fit `frame` with `contains` (topological passes for nested frames)
-    pending_frames = [e for e in out if isinstance(e, dict) and e.get('t') == 'frame' and e.get('contains')]
-    for _pass in range(len(pending_frames) + 1):
-        if not pending_frames:
+    # Unified topological resolution for relative elements and auto-fit containers (`frame`/`cloudzone`/`k8s`/`state`/`c4`)
+    pending_rel: list[tuple[int, dict]] = []
+    pending_frames: list[tuple[int, dict]] = []
+    for idx, e in enumerate(out):
+        if not isinstance(e, dict):
+            continue
+        t = e.get('t')
+        if t in _CONTAINS_MACRO_TYPES and e.get('contains'):
+            pending_frames.append((idx, e))
+            continue
+        if t == 'boundary' and e.get('between'):
+            continue
+        if t == 'brace' and (e.get('targets') or e.get('target') or e.get('for')):
+            continue
+        if t == 'bubble' and e.get('to'):
+            continue
+        if any(k in e for k in REL_KEYS):
+            pending_rel.append((idx, e))
+            continue
+        _record_elem(e)
+
+    frame_depth: dict[str, int] = {}
+    resolved_frame_indices: list[tuple[int, int]] = []  # (out_idx, depth)
+    max_iters = len(pending_rel) + len(pending_frames) + 2
+    for _pass in range(max_iters):
+        if not pending_rel and not pending_frames:
             break
-        still = []
         progressed = False
-        for f in pending_frames:
+
+        next_rel = []
+        for idx, e in pending_rel:
+            refs = _ref_ids_for(e)
+            if all(rid in placed for _, rid in refs):
+                _resolve_rel_elem(idx, e)
+                progressed = True
+            else:
+                next_rel.append((idx, e))
+        pending_rel = next_rel
+
+        next_frames = []
+        for idx, f in pending_frames:
             kids = f['contains']
             if not isinstance(kids, list) or not kids:
                 chet(f"frame '{f.get('id', '?')}': contains must be a non-empty list of ids")
             if not all(k in placed for k in kids):
-                still.append(f)
+                next_frames.append((idx, f))
                 continue
             progressed = True
             fulls = [placed[k][1] for k in kids]
@@ -288,37 +395,74 @@ def resolve_layout(spec_els, bung_fn, shapes, chet):
                 px, py = float(pad[0]), float(pad[1])
             else:
                 px = py = float(pad)
-            has_head = bool(f.get('title') or f.get('icon') or f.get('logo') or f.get('sub') or f.get('tag'))
+            if 'padX' in f:
+                px = float(f['padX'])
+            if 'padY' in f:
+                py = float(f['padY'])
+            has_cloud_meta = bool(CLOUD_ZONE_META.get(f.get('zone')))
+            ft = f.get('t')
+            head_title = f.get('title') or (f.get('text') if ft in ('k8s', 'state', 'c4', 'cloudzone') else None) or f.get('name')
+            has_head = bool(head_title or f.get('icon') or f.get('logo') or f.get('sub') or f.get('tag')
+                            or has_cloud_meta or ft in ('k8s', 'state', 'c4', 'cloudzone'))
+            extra_top = 34 if (has_cloud_meta or ft in ('k8s', 'state', 'c4', 'cloudzone')) else (24 if has_head else 0)
             pl = float(f.get('padLeft', px))
             pr = float(f.get('padRight', px))
-            pt = float(f.get('padTop', py + (24 if has_head else 0)))
+            pt = float(f.get('padTop', py + extra_top))
             pb = float(f.get('padBottom', py))
             fx = round(min(b[0] for b in fulls) - pl, 2)
             fy = round(min(b[1] for b in fulls) - pt, 2)
             fw = round(max(b[2] for b in fulls) + pr - fx, 2)
             fh = round(max(b[3] for b in fulls) + pb - fy, 2)
-            # Ensure auto-fit frame is always wide enough for its top-left title/icon + top-right sub/tag
-            title_w = len(str(f.get('title', ''))) * f.get('size', 16) * 0.56 if f.get('title') else 0
-            sub_txt = f.get('sub') or (f['tag'] if isinstance(f.get('tag'), str) else '')
+            # Ensure auto-fit frame is always wide enough for its top-left pill/title/icon + top-right sub/tag
+            cmeta = CLOUD_ZONE_META.get(f.get('zone')) or {}
+            pill_txt = cmeta.get('pill') or ('ns' if ft == 'k8s' else '')
+            pill_w = (len(pill_txt) * 13 * 0.62 + 24) if pill_txt else 0
+            title_w = len(str(head_title or '')) * f.get('size', 16) * 0.58 if head_title else 0
+            raw_tag = f.get('tag')
+            tag_txt = raw_tag if isinstance(raw_tag, str) else (raw_tag.get('text', '') if isinstance(raw_tag, dict) else '')
+            sub_txt = f.get('sub') or tag_txt
             sub_w = len(str(sub_txt)) * 14 * 0.58 if sub_txt else 0
-            ic_w = 38 if (f.get('icon') or f.get('logo')) else 12
-            min_head_w = ic_w + title_w + (24 + sub_w if sub_w else 0) + 16
+            has_ic = bool(f.get('icon') or f.get('logo') or cmeta.get('icon'))
+            ic_w = 36 if has_ic else 12
+            min_head_w = ic_w + pill_w + (10 if pill_w else 0) + title_w + (26 + sub_w if sub_w else 0) + 18
             if fw < min_head_w:
                 cx_f = fx + fw / 2
                 fw = round(min_head_w, 2)
                 fx = round(cx_f - fw / 2, 2)
             f['x'], f['y'], f['w'], f['h'] = fx, fy, fw, fh
             f.setdefault('under', True)
-            for k in ('contains', 'padding', 'padX', 'padY', 'padLeft', 'padRight', 'padTop', 'padBottom'):
-                f.pop(k, None)
+            if ft == 'state' and not f.get('kind'):
+                f['kind'] = 'composite'
+            elif ft == 'k8s' and not f.get('kind'):
+                f['kind'] = 'namespace'
+            depth = 1 + max((frame_depth.get(k, 0) for k in kids), default=0)
             if f.get('id'):
+                frame_depth[f['id']] = depth
                 box = (fx, fy, fw, fh)
                 placed[f['id']] = (box, (fx, fy, fx + fw, fy + fh))
-        if not progressed and still:
-            f0 = still[0]
-            missing = [k for k in f0['contains'] if k not in placed]
-            chet(f"frame '{f0.get('id', '?')}': contains references unknown or circular id(s): {', '.join(missing)}")
-        pending_frames = still
+            resolved_frame_indices.append((idx, depth))
+            for k in ('contains', 'padding', 'padX', 'padY', 'padLeft', 'padRight', 'padTop', 'padBottom'):
+                f.pop(k, None)
+        pending_frames = next_frames
+
+        if not progressed:
+            if pending_rel:
+                idx0, e0 = pending_rel[0]
+                eid0 = e0.get('id') or f'#{idx0}'
+                for prop, rid in _ref_ids_for(e0):
+                    if rid not in placed:
+                        chet(f"element '{eid0}': {prop}='{rid}' matches no earlier placed element id")
+            if pending_frames:
+                _idx0, f0 = pending_frames[0]
+                missing = [k for k in f0['contains'] if k not in placed]
+                chet(f"frame '{f0.get('id', '?')}': contains references unknown or circular id(s): {', '.join(missing)}")
+
+    # Ensure outer nested auto-fit frames precede inner frames in `out` so outer fills never cover inner borders
+    if len(resolved_frame_indices) >= 2 and len({d for _, d in resolved_frame_indices}) > 1:
+        frame_slots = sorted(idx for idx, _ in resolved_frame_indices)
+        ordered_frames = [out[idx] for idx, _ in sorted(resolved_frame_indices, key=lambda x: (-x[1], x[0]))]
+        for slot, f_obj in zip(frame_slots, ordered_frames):
+            out[slot] = f_obj
 
     # Pass 3: Resolve `boundary` with `between: [a, b]`
     all_fulls = [v[1] for v in placed.values()]
@@ -352,6 +496,83 @@ def resolve_layout(spec_els, bung_fn, shapes, chet):
         e.pop('between', None)
         e.pop('extend', None)
 
+    # Pass 4: Resolve `brace` with `targets` / `target` / `for` and `bubble` with `to`
+    for e in out:
+        if not isinstance(e, dict):
+            continue
+        t = e.get('t')
+        if t == 'brace':
+            raw_tgts = e.get('targets') or e.get('target') or e.get('for')
+            if not raw_tgts:
+                continue
+            tids = raw_tgts if isinstance(raw_tgts, list) else [raw_tgts]
+            missing = [tid for tid in tids if tid not in placed]
+            if missing:
+                chet(f"brace '{e.get('id', '?')}': targets references unknown id(s): {', '.join(missing)}")
+            fulls = [placed[tid][1] for tid in tids]
+            x0 = min(b[0] for b in fulls)
+            y0 = min(b[1] for b in fulls)
+            x1 = max(b[2] for b in fulls)
+            y1 = max(b[3] for b in fulls)
+            side = str(e.get('side', 'right')).strip().lower()
+            gap = float(e.get('gap', 12))
+            depth = float(e.get('depth', 18))
+            if side == 'right':
+                e['x'] = round(x1 + gap, 2)
+                e['y'] = round(y0, 2)
+                e['w'] = round(depth, 2)
+                e['h'] = round(max(28.0, y1 - y0), 2)
+            elif side == 'left':
+                e['x'] = round(x0 - gap - depth, 2)
+                e['y'] = round(y0, 2)
+                e['w'] = round(depth, 2)
+                e['h'] = round(max(28.0, y1 - y0), 2)
+            elif side == 'top':
+                e['x'] = round(x0, 2)
+                e['y'] = round(y0 - gap - depth, 2)
+                e['w'] = round(max(28.0, x1 - x0), 2)
+                e['h'] = round(depth, 2)
+            else:  # bottom
+                e['side'] = 'bottom'
+                e['x'] = round(x0, 2)
+                e['y'] = round(y1 + gap, 2)
+                e['w'] = round(max(28.0, x1 - x0), 2)
+                e['h'] = round(depth, 2)
+            for k in ('targets', 'target', 'for', 'gap'):
+                e.pop(k, None)
+            if e.get('id'):
+                _record_elem(e)
+        elif t == 'bubble' and e.get('to'):
+            tid = e['to']
+            if tid not in placed:
+                chet(f"bubble '{e.get('id', '?')}': to='{tid}' references unknown id")
+            tb, tf = placed[tid]
+            tcx, tcy = tb[0] + tb[2] / 2, tb[1] + tb[3] / 2
+            # Auto-position bubble centered above target if x/y omitted (avoids adjacent DAG ranks)
+            if 'x' not in e or 'y' not in e:
+                probe = copy.deepcopy(e)
+                probe.pop('to', None)
+                probe['x'], probe['y'] = 0, 0
+                b0, _ = _measure_expanded_bounds(probe, bung_fn, shapes)
+                bw, bh = max(b0[2], 140), max(b0[3], 56)
+                e.setdefault('x', round(tcx - bw / 2, 2))
+                e.setdefault('y', round(tf[1] - bh - 24, 2))
+            if not e.get('tail') and not e.get('tailSide'):
+                bx = float(e['x']) + float(e.get('w', 160)) / 2
+                by = float(e['y']) + float(e.get('h', 64)) / 2
+                dx_b, dy_b = tcx - bx, tcy - by
+                if abs(dx_b) <= max(24.0, tb[2] * 0.35):
+                    e['tail'] = 'bottom' if dy_b >= 0 else 'top'
+                elif abs(dx_b) > abs(dy_b) * 1.4:
+                    e['tail'] = 'right' if dx_b > 0 else 'left'
+                elif dy_b >= 0:
+                    e['tail'] = 'bl' if dx_b < 0 else 'br'
+                else:
+                    e['tail'] = 'tl' if dx_b < 0 else 'tr'
+            e.pop('to', None)
+            if e.get('id'):
+                _record_elem(e)
+
     return out
 
 
@@ -381,7 +602,8 @@ def m_boundary(e, ctx):
             lx = (x1 + 14) if pos == 'left' else ((x2 - tw - 14) if pos == 'right' else (x1 + x2 - tw) / 2)
             fill_tok = e.get('fill', c if c in ctx['accent'] else 'soft')
             out.append({'t': 'box', 'id': f'{bid}~gly~pill', 'x': lx, 'y': y - th / 2, 'w': tw, 'h': th,
-                        'text': txt, 'size': sz, 'color': c, 'fill': fill_tok, 'weight': 1.5, 'rough': 0})
+                        'text': txt, 'size': sz, 'color': c, 'fill': fill_tok, 'weight': 1.5, 'rough': 0,
+                        '_no_accent': True})
     else:
         x, y1, y2 = float(e['x']), float(e['y1']), float(e['y2'])
         out.append({'t': 'line', 'id': f'{bid}~gly~ln', 'points': [[x, y1], [x, y2]],
@@ -396,41 +618,54 @@ def m_boundary(e, ctx):
             ly = (y1 - th - 4) if pos == 'top' else ((y2 + 4) if pos == 'bottom' else (y1 + y2 - th) / 2)
             fill_tok = e.get('fill', c if c in ctx['accent'] else 'soft')
             out.append({'t': 'box', 'id': f'{bid}~gly~pill', 'x': x - tw / 2, 'y': ly, 'w': tw, 'h': th,
-                        'text': txt, 'size': sz, 'color': c, 'fill': fill_tok, 'weight': 1.5, 'rough': 0})
+                        'text': txt, 'size': sz, 'color': c, 'fill': fill_tok, 'weight': 1.5, 'rough': 0,
+                        '_no_accent': True})
     return out
 
 
 def expand_callout(e, hinh, chet):
     """Expand `callout`: two dashed zoom-in projection cone lines from `from` to detail frame `to`."""
     a_id, b_id = e.get('from'), e.get('to')
-    if a_id not in hinh or b_id not in hinh:
-        chet(f"callout: from='{a_id}' or to='{b_id}' matches no id")
+    if a_id not in hinh:
+        chet(f"callout: from='{a_id}' matches no id")
+    if b_id not in hinh:
+        chet(f"callout: to='{b_id}' matches no id")
     A, B = hinh[a_id], hinh[b_id]
-    acx, acy = A['x'] + A['w'] / 2, A['y'] + A['h'] / 2
-    bcx, bcy = B['x'] + B['w'] / 2, B['y'] + B['h'] / 2
+    ax0, ay0 = A['x'], A['y'] - A.get('padT', 0)
+    ax1, ay1 = A['x'] + A['w'] + A.get('padR', 0), A['y'] + A['h']
+    bx0, by0 = B['x'], B['y'] - B.get('padT', 0)
+    bx1, by1 = B['x'] + B['w'] + B.get('padR', 0), B['y'] + B['h']
+    acx, acy = (ax0 + ax1) / 2, (ay0 + ay1) / 2
+    bcx, bcy = (bx0 + bx1) / 2, (by0 + by1) / 2
     dx, dy = bcx - acx, bcy - acy
     c = e.get('color', 'muted')
     w = e.get('weight', 1.5)
+    dashed = e.get('dashed', True)
+    dotted = e.get('dotted')
+    op = e.get('opacity')
     cid = e.get('id') or f'zoom_{a_id}_{b_id}'
     if abs(dx) >= abs(dy):
         if dx >= 0:  # B is right of A
-            p1, q1 = (A['x'] + A['w'], A['y']), (B['x'], B['y'])
-            p2, q2 = (A['x'] + A['w'], A['y'] + A['h']), (B['x'], B['y'] + B['h'])
+            p1, q1 = (ax1, ay0), (bx0, by0)
+            p2, q2 = (ax1, ay1), (bx0, by1)
         else:        # B is left of A
-            p1, q1 = (A['x'], A['y']), (B['x'] + B['w'], B['y'])
-            p2, q2 = (A['x'], A['y'] + A['h']), (B['x'] + B['w'], B['y'] + B['h'])
+            p1, q1 = (ax0, ay0), (bx1, by0)
+            p2, q2 = (ax0, ay1), (bx1, by1)
     else:
         if dy >= 0:  # B is below A
-            p1, q1 = (A['x'], A['y'] + A['h']), (B['x'], B['y'])
-            p2, q2 = (A['x'] + A['w'], A['y'] + A['h']), (B['x'] + B['w'], B['y'])
+            p1, q1 = (ax0, ay1), (bx0, by0)
+            p2, q2 = (ax1, ay1), (bx1, by0)
         else:        # B is above A
-            p1, q1 = (A['x'], A['y']), (B['x'], B['y'] + B['h'])
-            p2, q2 = (A['x'] + A['w'], A['y']), (B['x'] + B['w'], B['y'] + B['h'])
+            p1, q1 = (ax0, ay0), (bx0, by1)
+            p2, q2 = (ax1, ay0), (bx1, by1)
+    extra = {'color': c, 'dashed': dashed, 'weight': w, 'under': True, '_groups': [f'grp_{cid}']}
+    if dotted is not None:
+        extra['dotted'] = dotted
+    if op is not None:
+        extra['opacity'] = op
     return [
-        {'t': 'line', 'id': f'{cid}~gly~z0', 'points': [[p1[0], p1[1]], [q1[0], q1[1]]],
-         'color': c, 'dashed': True, 'weight': w, 'under': True},
-        {'t': 'line', 'id': f'{cid}~gly~z1', 'points': [[p2[0], p2[1]], [q2[0], q2[1]]],
-         'color': c, 'dashed': True, 'weight': w, 'under': True},
+        dict({'t': 'line', 'id': f'{cid}~gly~z0', 'points': [[p1[0], p1[1]], [q1[0], q1[1]]]}, **extra),
+        dict({'t': 'line', 'id': f'{cid}~gly~z1', 'points': [[p2[0], p2[1]], [q2[0], q2[1]]]}, **extra),
     ]
 
 
@@ -451,13 +686,14 @@ def build_component_tags(e, body_box, accent_tokens):
     x, y, w, h = body_box
     pid = e.get('id') or f"tag@{x:.0f},{y:.0f}"
     has_icon = bool(e.get('icon') or e.get('logo') or e.get('t') == 'node')
+    icon_pos = str(e.get('iconPos', '')).strip().lower()
+    has_tr_icon = has_icon and icon_pos not in ('tl', 'top-left', 'bl', 'bottom-left', 'br', 'bottom-right', 'left')
     default_col = e.get('color', 'l4')
     if default_col not in accent_tokens and default_col != 'muted':
         default_col = 'l4'
 
-    out = []
-    # Stack multiple tags cleanly along top edge if user supplies >1 without explicit pos
-    cursor_x = x
+    # Pre-measure tags so multi-tag rows avoid overlapping corner icons and never stack on each other
+    parsed = []
     for k, item in enumerate(raw_tags):
         if isinstance(item, str):
             spec = {'text': item}
@@ -475,34 +711,59 @@ def build_component_tags(e, body_box, accent_tokens):
         ph = max(22, round((txt.count('\n') + 1) * sz * 1.35 + 8))
         # Default placement: top-left if icon badge sits at top-right, else top-right; subsequent tags flow right
         default_pos = 'tl' if (has_icon or len(raw_tags) > 1) else 'tr'
-        pos = spec.get('pos', default_pos)
+        raw_p = str(spec.get('pos', default_pos)).strip().lower()
+        pos = {'top-left': 'tl', 'top-right': 'tr', 'bottom-left': 'bl', 'bottom-right': 'br'}.get(raw_p, raw_p)
+        if pos not in ('tl', 'tr', 'top', 'bl', 'br', 'bottom'):
+            pos = 'tl'
+        parsed.append((k, spec, txt, sz, tc, tf, pw, ph, pos))
+
+    # Lift `tl` row clear above the shape if a wide/multi-tag row would collide with a top-right icon badge
+    tl_items = [p for p in parsed if p[8] == 'tl']
+    tl_total_w = sum(p[6] for p in tl_items) + 6 * max(0, len(tl_items) - 1)
+    lift_tl = bool(has_tr_icon and tl_items and (4 + tl_total_w > w - 24))
+
+    cursors = {
+        'tl': (x + (w - tl_total_w) / 2) if lift_tl else (x + 4),
+        'tr': x + w - 4,
+        'bl': x + 4,
+        'br': x + w - 4,
+    }
+    for edge in ('top', 'bottom'):
+        e_items = [p for p in parsed if p[8] == edge]
+        tot_w = sum(p[6] for p in e_items) + 6 * max(0, len(e_items) - 1)
+        cursors[edge] = x + (w - tot_w) / 2
+
+    out = []
+    for k, spec, txt, sz, tc, tf, pw, ph, pos in parsed:
         if pos == 'tl':
-            tx = cursor_x if k > 0 else (x + 4)
-            ty = y - ph / 2 - 2
-            cursor_x = tx + pw + 6
+            tx = cursors['tl']
+            ty = (y - ph - 6) if lift_tl else (y - ph / 2 - 2)
+            cursors['tl'] = tx + pw + 6
         elif pos == 'tr':
-            tx = x + w - pw - 4
+            tx = cursors['tr'] - pw
             ty = y - ph / 2 - 2
+            cursors['tr'] = tx - 6
         elif pos == 'top':
-            tx = x + (w - pw) / 2
+            tx = cursors['top']
             ty = y - ph - 4
+            cursors['top'] = tx + pw + 6
         elif pos == 'bl':
-            tx = x + 4
+            tx = cursors['bl']
             ty = y + h - ph / 2 + 2
+            cursors['bl'] = tx + pw + 6
         elif pos == 'br':
-            tx = x + w - pw - 4
+            tx = cursors['br'] - pw
             ty = y + h - ph / 2 + 2
-        elif pos == 'bottom':
-            tx = x + (w - pw) / 2
+            cursors['br'] = tx - 6
+        else:  # bottom
+            tx = cursors['bottom']
             ty = y + h + 4
-        else:
-            tx = x + 4
-            ty = y - ph / 2 - 2
+            cursors['bottom'] = tx + pw + 6
 
         out.append({
             't': 'box', 'id': f'{pid}~gly~tag{k}',
             'x': round(tx, 1), 'y': round(ty, 1), 'w': round(pw, 1), 'h': round(ph, 1),
             'text': txt, 'size': sz, 'color': tc, 'fill': tf,
-            'weight': 1.5, 'rough': 0,
+            'weight': 1.5, 'rough': 0, '_no_accent': not bool(spec.get('color')),
         })
     return out

@@ -1,22 +1,56 @@
 #!/usr/bin/env node
-/** Dựng bundle build-time cho engine/excalidraw.py.
+/** Build-time browser bundles for `scripts/ve.py` and `engine/excalidraw.py`.
  *
- *  Vì sao cần bước này: mermaid-to-excalidraw và exportToSvg đều là ESM có cây
- *  phụ thuộc sâu và cần DOM. Chromium không nạp thẳng được từ node_modules,
- *  nên gộp sẵn thành một file. Bundle ~13MB nhưng CHỈ build dùng, không lên site.
+ *  Produces two minified ESM bundles in `.cache/`:
+ *    - `.cache/ve.bundle.js`   slim bundle for `ve.py` (no mermaid-to-excalidraw)
+ *    - `.cache/exca.bundle.js` full bundle for `engine/excalidraw.py` (includes __m2e)
  *
- *  Chạy lại sau mỗi lần `npm install`. build.py tự gọi khi thiếu file.
+ *  Re-run after `npm install` (`npm run bundle`). `_ensure_bundle()` invokes it automatically.
  */
 import { build } from 'esbuild';
 import path from 'node:path';
-import { mkdirSync, writeFileSync } from 'node:fs';
+import { mkdirSync, rmSync, statSync } from 'node:fs';
 
 const root = path.join(import.meta.dirname, '..');
 const cache = path.join(root, '.cache');
 mkdirSync(cache, { recursive: true });
+rmSync(path.join(cache, 'exca-entry.js'), { force: true });
 
-const entry = path.join(cache, 'exca-entry.js');
-writeFileSync(entry, `
+const common = {
+  bundle: true,
+  minify: true,
+  format: 'esm',
+  target: 'es2022',
+  define: { 'process.env.NODE_ENV': '"production"' },
+  loader: { '.woff2': 'dataurl', '.ttf': 'dataurl', '.png': 'dataurl', '.svg': 'dataurl' },
+  logLevel: 'error',
+};
+
+const veOut = path.join(cache, 've.bundle.js');
+const fullOut = path.join(cache, 'exca.bundle.js');
+
+await Promise.all([
+  build({
+    ...common,
+    stdin: {
+      resolveDir: root,
+      contents: `
+import { exportToSvg, convertToExcalidrawElements, FONT_FAMILY } from '@excalidraw/excalidraw';
+Object.assign(window, {
+  __toSvg: exportToSvg,
+  __conv: convertToExcalidrawElements,
+  __FF: FONT_FAMILY,
+  __ready: true,
+});
+`,
+    },
+    outfile: veOut,
+  }),
+  build({
+    ...common,
+    stdin: {
+      resolveDir: root,
+      contents: `
 import { parseMermaidToExcalidraw } from '@excalidraw/mermaid-to-excalidraw';
 import { exportToSvg, convertToExcalidrawElements, FONT_FAMILY } from '@excalidraw/excalidraw';
 Object.assign(window, {
@@ -26,15 +60,12 @@ Object.assign(window, {
   __FF: FONT_FAMILY,
   __ready: true,
 });
-`);
+`,
+    },
+    outfile: fullOut,
+  }),
+]);
 
-await build({
-  entryPoints: [entry],
-  bundle: true,
-  format: 'esm',
-  outfile: path.join(cache, 'exca.bundle.js'),
-  define: { 'process.env.NODE_ENV': '"production"' },
-  loader: { '.woff2': 'dataurl', '.ttf': 'dataurl', '.png': 'dataurl', '.svg': 'dataurl' },
-  logLevel: 'error',
-});
-console.log('✓ .cache/exca.bundle.js');
+const mb = (p) => `${(statSync(p).size / (1024 * 1024)).toFixed(2)} MB`;
+console.log(`✓ .cache/ve.bundle.js (${mb(veOut)})`);
+console.log(`✓ .cache/exca.bundle.js (${mb(fullOut)})`);

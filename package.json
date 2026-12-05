@@ -2,7 +2,10 @@
   "name": "drawing-excalidraw-figures",
   "private": true,
   "license": "MIT",
-  "description": "Dựng lại bundle Excalidraw (.cache/exca.bundle.js, đã gỡ khỏi repo): npm install rồi npm run bundle.",
+  "engines": {
+    "node": ">=20.11"
+  },
+  "description": "Build the Excalidraw browser bundle (.cache/ve.bundle.js and .cache/exca.bundle.js): npm install && npm run bundle.",
   "scripts": {
     "bundle": "node scripts/excalidraw-bundle.mjs"
   },

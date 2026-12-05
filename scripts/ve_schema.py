@@ -1,0 +1,1106 @@
+"""JSON Schema generator, strict spec validator (with `difflib` suggestions), and curated color palettes.
+
+Zero external dependencies — runs synchronously before launching Chromium so typos, invalid enums,
+unknown keys, bad dimensions, and missing IDs fail fast in milliseconds.
+"""
+from __future__ import annotations
+
+import difflib
+import json
+import math
+import pathlib
+import re
+import sys
+
+ROOT = pathlib.Path(__file__).resolve().parents[1]
+if str(ROOT / 'engine') not in sys.path:
+    sys.path.insert(0, str(ROOT / 'engine'))
+import theme as T  # noqa: E402
+import ve_components as VC  # noqa: E402
+import ve_connectors as VCONN  # noqa: E402
+import ve_layout as VLAY  # noqa: E402
+
+
+# ───────────────────────── Curated Color Palettes ─────────────────────────
+# Each palette overrides a subset of T.TOKENS / T.FILL_TOKENS in (light, dark) pairs.
+# All pairs are tuned for >= 4.5:1 text readability on paper/card and >= 5:1 ink on fills.
+PALETTES: dict[str, dict[str, dict[str, tuple[str, str]]]] = {
+    'default': {'tokens': {}, 'fills': {}},
+    'warm': {
+        'tokens': {
+            'paper': ('#FAF7F2', '#1C1917'),
+            'card':  ('#FFFDF9', '#25211E'),
+            'bg':    ('#F2ECE3', '#151210'),
+            'ink':   ('#261F1A', '#F2ECE4'),
+            'muted': ('#6E6259', '#ABA097'),
+            'line':  ('#C9BEB2', '#4D443D'),
+            'fill-soft': ('#F1EBE1', '#2E2924'),
+            'l4':    ('#B85D3B', '#E89270'),   # terracotta
+            'l3':    ('#5C7A4B', '#98BF82'),   # olive
+            'l6':    ('#8E4A6B', '#D48EB0'),   # plum
+            'l7':    ('#7B5E3B', '#CFAF86'),   # bronze
+            'err':   ('#B83737', '#EF7B7B'),   # crimson
+            'warn':  ('#A86A14', '#F0B85A'),   # amber
+            'node':  ('#3F7D58', '#7EC89B'),   # sage
+        },
+        'fills': {
+            'fill-l4':   ('#F6DDD2', '#522C1D'),
+            'fill-l3':   ('#DFEBDA', '#273820'),
+            'fill-l6':   ('#EFE0E8', '#462535'),
+            'fill-l7':   ('#EDE4D6', '#3E301E'),
+            'fill-err':  ('#F7D7D7', '#582222'),
+            'fill-warn': ('#F8E5C4', '#523811'),
+            'fill-node': ('#D5ECD9', '#1D3E2A'),
+        },
+    },
+    'slate': {
+        'tokens': {
+            'paper': ('#F4F6F9', '#13171F'),
+            'card':  ('#FFFFFF', '#1B212C'),
+            'bg':    ('#E9EEF4', '#0E1117'),
+            'ink':   ('#17202E', '#E6ECF4'),
+            'muted': ('#5A677A', '#97A5B8'),
+            'line':  ('#BDC7D6', '#3C4759'),
+            'fill-soft': ('#E8EDF5', '#242C3B'),
+            'l4':    ('#3B5BDB', '#8AA2FF'),   # indigo
+            'l3':    ('#2B7A78', '#6AD1CE'),   # slate-teal
+            'l6':    ('#5F4B8B', '#B09AE0'),   # slate-violet
+            'l7':    ('#495057', '#ADB5BD'),   # steel
+            'err':   ('#C23B4B', '#F07E8B'),
+            'warn':  ('#9C6F19', '#E5B95C'),
+            'node':  ('#2F7A53', '#71C99A'),
+        },
+        'fills': {
+            'fill-l4':   ('#DCE3FC', '#223166'),
+            'fill-l3':   ('#D4EFEF', '#163B3A'),
+            'fill-l6':   ('#E4DFF2', '#31264A'),
+            'fill-l7':   ('#E2E6EA', '#2E343B'),
+            'fill-err':  ('#F6D8DC', '#592028'),
+            'fill-warn': ('#F5E7C6', '#4E3910'),
+            'fill-node': ('#D4ECDF', '#1A3E2B'),
+        },
+    },
+    'ocean': {
+        'tokens': {
+            'paper': ('#F2F8FA', '#0F1A22'),
+            'card':  ('#FAFEFF', '#162530'),
+            'bg':    ('#E5F0F5', '#0A1218'),
+            'ink':   ('#102836', '#E4F2F8'),
+            'muted': ('#4E6E80', '#8FB0C2'),
+            'line':  ('#B2CBD9', '#324E60'),
+            'fill-soft': ('#E4F1F6', '#1E3240'),
+            'l4':    ('#006D9C', '#56BFE8'),   # deep ocean
+            'l3':    ('#00857A', '#52D1C6'),   # seafoam teal
+            'l6':    ('#3D5A99', '#8CAAEB'),   # marine blue
+            'l7':    ('#5E60CE', '#A6A8F5'),   # cobalt
+            'err':   ('#C94A38', '#F28A7B'),   # coral red
+            'warn':  ('#B07414', '#F0BC5E'),   # sand gold
+            'node':  ('#1E8264', '#63CFAF'),   # kelp green
+        },
+        'fills': {
+            'fill-l4':   ('#CBEAF7', '#133C52'),
+            'fill-l3':   ('#CCF0EC', '#113F3A'),
+            'fill-l6':   ('#DAE3F7', '#213154'),
+            'fill-l7':   ('#E0E0FA', '#2E2F66'),
+            'fill-err':  ('#F9DCD7', '#59241D'),
+            'fill-warn': ('#F7E6C4', '#523810'),
+            'fill-node': ('#CEEFE5', '#154033'),
+        },
+    },
+    'pastel': {
+        'tokens': {
+            'paper': ('#FBFBFD', '#1B1C24'),
+            'card':  ('#FFFFFF', '#232530'),
+            'bg':    ('#F1F2F7', '#14151C'),
+            'ink':   ('#272936', '#ECEEF6'),
+            'muted': ('#6A6E82', '#A6AAC0'),
+            'line':  ('#CBCEDF', '#45485C'),
+            'fill-soft': ('#F0F1F8', '#2C2F3E'),
+            'l4':    ('#4C6EF5', '#91A7FF'),   # periwinkle
+            'l3':    ('#208C7E', '#6EE0D0'),   # mint
+            'l6':    ('#845EF7', '#BBA6FF'),   # lavender
+            'l7':    ('#C25B8E', '#F09CC5'),   # rose
+            'err':   ('#D65363', '#F593A0'),   # soft berry
+            'warn':  ('#B57622', '#F2C174'),   # peach amber
+            'node':  ('#3E8E5A', '#83D19E'),   # sage
+        },
+        'fills': {
+            'fill-l4':   ('#E2E8FE', '#27356E'),
+            'fill-l3':   ('#D6F5F0', '#16453F'),
+            'fill-l6':   ('#ECE6FE', '#3A2B69'),
+            'fill-l7':   ('#FAE3EE', '#54263D'),
+            'fill-err':  ('#FCE0E4', '#5C232B'),
+            'fill-warn': ('#FCEBD2', '#543914'),
+            'fill-node': ('#DCF4E4', '#1E452C'),
+        },
+    },
+}
+
+
+def load_palette(spec_val, chet_fn):
+    """Resolve `--palette` / spec `palette` (built-in name or JSON file path) into a normalized dict."""
+    if not spec_val or spec_val == 'default':
+        return {'name': 'default', 'tokens': {}, 'fills': {}}
+    if isinstance(spec_val, dict):
+        return _normalize_custom_palette(spec_val, 'inline', chet_fn)
+    name = str(spec_val).strip()
+    if name in PALETTES:
+        return {'name': name, **PALETTES[name]}
+    p = pathlib.Path(name)
+    if p.is_file():
+        try:
+            data = json.loads(p.read_text(encoding='utf-8'))
+        except json.JSONDecodeError as ex:
+            chet_fn(f"palette file '{name}' is not valid JSON: {ex}")
+        if not isinstance(data, dict):
+            chet_fn(f"palette file '{name}' must contain a JSON object")
+        return _normalize_custom_palette(data, p.stem, chet_fn)
+    near = difflib.get_close_matches(name, list(PALETTES), n=3, cutoff=0.45)
+    hint = f" Did you mean: {', '.join(near)}?" if near else ''
+    chet_fn(f"palette '{name}' is not a built-in palette ({' '.join(PALETTES)}) or an existing JSON file.{hint}")
+
+
+_PALETTE_KEY_RE = re.compile(r'[a-z][a-z0-9-]*')
+_HEX_COLOR_RE = re.compile(r'#(?:[0-9a-fA-F]{3}|[0-9a-fA-F]{4}|[0-9a-fA-F]{6}|[0-9a-fA-F]{8})')
+
+
+def _validate_palette_key(k, section, name, chet_fn):
+    if not isinstance(k, str) or not _PALETTE_KEY_RE.fullmatch(k):
+        chet_fn(f"palette '{name}': invalid {section} key {k!r} (must match ^[a-z][a-z0-9-]*$)")
+
+
+def _validate_palette_hex(val, where, name, chet_fn):
+    if not isinstance(val, str) or not _HEX_COLOR_RE.fullmatch(val):
+        chet_fn(f"palette '{name}': {where} must be a valid hex color (#RGB/#RGBA/#RRGGBB/#RRGGBBAA), got {val!r}")
+    return val
+
+
+def _normalize_custom_palette(data, name, chet_fn):
+    """Accept either `{tokens: {k: [l, d]}, fills: {...}}` or `{light: {k: hex}, dark: {k: hex}}`."""
+    if not isinstance(data, dict):
+        chet_fn(f"palette '{name}' must be a JSON object")
+    for sec in ('tokens', 'fills', 'light', 'dark', 'fillLight', 'fillDark'):
+        sec_val = data.get(sec)
+        if sec_val is not None and not isinstance(sec_val, dict):
+            chet_fn(f"palette '{name}': '{sec}' must be a JSON object, got {type(sec_val).__name__}")
+    tokens: dict[str, tuple[str, str]] = {}
+    fills: dict[str, tuple[str, str]] = {}
+    if 'tokens' in data or 'fills' in data:
+        for k, pair in (data.get('tokens') or {}).items():
+            _validate_palette_key(k, 'tokens', name, chet_fn)
+            if not (isinstance(pair, (list, tuple)) and len(pair) == 2):
+                chet_fn(f"palette '{name}': tokens['{k}'] must be a [lightHex, darkHex] pair")
+            lh = _validate_palette_hex(pair[0], f"tokens['{k}'][0]", name, chet_fn)
+            dh = _validate_palette_hex(pair[1], f"tokens['{k}'][1]", name, chet_fn)
+            tokens[k] = (lh, dh)
+        for k, pair in (data.get('fills') or {}).items():
+            _validate_palette_key(k, 'fills', name, chet_fn)
+            fk = k if k.startswith('fill-') else f'fill-{k}'
+            if not (isinstance(pair, (list, tuple)) and len(pair) == 2):
+                chet_fn(f"palette '{name}': fills['{k}'] must be a [lightHex, darkHex] pair")
+            lh = _validate_palette_hex(pair[0], f"fills['{k}'][0]", name, chet_fn)
+            dh = _validate_palette_hex(pair[1], f"fills['{k}'][1]", name, chet_fn)
+            fills[fk] = (lh, dh)
+    else:
+        light = data.get('light') or {}
+        dark = data.get('dark') or {}
+        fill_l = data.get('fillLight') or {}
+        fill_d = data.get('fillDark') or {}
+        for k in set(light) | set(dark):
+            _validate_palette_key(k, 'light/dark', name, chet_fn)
+            base = T.TOKENS.get(k) or T.UI_TOKENS.get(k) or ('#171B24', '#EDF0F4')
+            lh = _validate_palette_hex(light[k], f"light['{k}']", name, chet_fn) if k in light else base[0]
+            dh = _validate_palette_hex(dark[k], f"dark['{k}']", name, chet_fn) if k in dark else base[1]
+            tokens[k] = (lh, dh)
+        for k in set(fill_l) | set(fill_d):
+            _validate_palette_key(k, 'fillLight/fillDark', name, chet_fn)
+            fk = k if k.startswith('fill-') else f'fill-{k}'
+            base = T.FILL_TOKENS.get(fk, ('#E2E8F0', '#2D3748'))
+            lh = _validate_palette_hex(fill_l[k], f"fillLight['{k}']", name, chet_fn) if k in fill_l else base[0]
+            dh = _validate_palette_hex(fill_d[k], f"fillDark['{k}']", name, chet_fn) if k in fill_d else base[1]
+            fills[fk] = (lh, dh)
+    return {'name': name, 'tokens': tokens, 'fills': fills}
+
+
+def palette_css(pal, scoped_svg=False):
+    """Build CSS variable override snippet for a non-default palette."""
+    if not pal or (not pal.get('tokens') and not pal.get('fills')):
+        return ''
+    light_parts = [f'--{k}:{v[0]}' for k, v in pal.get('tokens', {}).items()]
+    light_parts += [f'--{k}:{v[0]}' for k, v in pal.get('fills', {}).items()]
+    dark_parts = [f'--{k}:{v[1]}' for k, v in pal.get('tokens', {}).items()]
+    dark_parts += [f'--{k}:{v[1]}' for k, v in pal.get('fills', {}).items()]
+    l_css, d_css = ';'.join(light_parts), ';'.join(dark_parts)
+    if scoped_svg:
+        return (f'svg[data-ve-fig]{{{l_css}}}'
+                f'@media (prefers-color-scheme:dark){{svg[data-ve-fig]{{{d_css}}}}}'
+                f'[data-theme="dark"] svg[data-ve-fig],svg[data-ve-fig][data-theme="dark"]{{{d_css}}}')
+    return (f':root,:root[data-theme="light"]{{{l_css}}}'
+            f'@media (prefers-color-scheme:dark){{:root:not([data-theme="light"]){{{d_css}}}}}'
+            f':root[data-theme="dark"]{{{d_css}}}')
+
+
+def remap_exca_palette(els, pal):
+    """Remap default light hexes in `.excalidraw` elements to the active palette's light hexes."""
+    if not pal or (not pal.get('tokens') and not pal.get('fills')):
+        return els
+    hex_map = {}
+    for k, (lh, _dh) in pal.get('tokens', {}).items():
+        if k in T.LIGHT:
+            hex_map[T.LIGHT[k].lower()] = lh
+    for k, (lh, _dh) in pal.get('fills', {}).items():
+        if k in T.FILL_LIGHT:
+            hex_map[T.FILL_LIGHT[k].lower()] = lh
+    if not hex_map:
+        return els
+    out = []
+    for e in els:
+        ne = dict(e)
+        for fld in ('strokeColor', 'backgroundColor'):
+            v = ne.get(fld)
+            if isinstance(v, str) and v.lower() in hex_map:
+                ne[fld] = hex_map[v.lower()]
+        out.append(ne)
+    return out
+
+
+# ───────────────────────── Spec Schema & Keys ─────────────────────────
+SPEC_TOP_KEYS = frozenset({
+    '$schema', '_', 'title', 'caption', 'strategy', 'source',
+    'elements', 'extends', 'remove', 'dimBase',
+    'style', 'target', 'iconStyle', 'palette',
+    'elbow', 'corner', 'autoRoute', 'autoSpread', 'jumps',
+    'transparent', 'frameless', 'standaloneSvg',
+    'layout', 'layoutGap', 'layoutRankGap', 'layoutAlign',
+})
+
+RELATIVE_KEYS = frozenset({
+    'rightOf', 'leftOf', 'below', 'above',
+    'alignX', 'alignY', 'alignLeft', 'alignRight', 'alignTop', 'alignBottom',
+    'centerX', 'centerY', 'gap', 'relGap', 'gapX', 'gapY', 'dx', 'dy',
+})
+
+COMMON_KEYS = frozenset({
+    't', 'id', 'x', 'y', 'w', 'h', '_',
+    'color', 'fill', 'fillStyle', 'textColor', 'weight', 'dashed', 'dotted', 'rough', 'opacity', 'sharp',
+    'under', 'ghost', 'panel', 'chart', 'text', 'sub', 'size', 'align', 'valign',
+    'icon', 'logo', 'iconStyle', 'iconPos', 'iconSize', 'tag', 'tags', 'labelPos',
+}) | RELATIVE_KEYS
+
+TYPE_KEYS: dict[str, frozenset[str]] = {
+    'box': COMMON_KEYS,
+    'ellipse': COMMON_KEYS,
+    'diamond': COMMON_KEYS,
+    'text': COMMON_KEYS | {'mono'},
+    'image': COMMON_KEYS | {'fileId', 'dataURL'},
+    'line': COMMON_KEYS | {'points', 'closed', 'smooth', 'corner', 'elbow'},
+    'arrow': COMMON_KEYS | {
+        'from', 'to', 'points', 'fromSide', 'toSide', 'fromAt', 'toAt',
+        'route', 'shift', 'bend', 'smooth', 'corner', 'elbow', 'clearance',
+        'head', 'tail', 'both', 'barGap',
+        'labelAt', 'labelDx', 'labelDy', 'labelColor', 'labelStyle',
+        'step', 'edgeBadge', 'stepAt', 'badgeAt', 'stepColor', 'stepSize',
+        'pill', 'protocol', 'pillFill', 'pillColor', 'pillAt', 'pillDx', 'pillDy', 'pillSize',
+        'double', 'jump', 'jumpRadius', 'axis', 'legend', 'bar', 'note_ptr',
+    },
+    'fanout': COMMON_KEYS | {
+        'from', 'to', 'dir', 'side', 'fromAt', 'toAt', 'shift', 'corner', 'elbow', 'head', 'labelColor', 'labelDx', 'labelDy',
+        'step', 'stepColor', 'pill', 'protocol', 'pillColor', 'pillFill', 'pillDx', 'pillDy', 'pillSize',
+        'labelStyle', 'double',
+    },
+    'fanin': COMMON_KEYS | {
+        'from', 'to', 'dir', 'side', 'fromAt', 'toAt', 'shift', 'corner', 'elbow', 'head', 'labelColor', 'labelDx', 'labelDy', 'labelAt',
+        'step', 'stepColor', 'pill', 'protocol', 'pillColor', 'pillFill', 'pillDx', 'pillDy', 'pillSize',
+        'labelStyle', 'double',
+    },
+    'pair': COMMON_KEYS | {
+        'from', 'to', 'req', 'res', 'reqColor', 'resColor', 'reqDashed', 'resDashed', 'resWeight',
+        'reqHead', 'resHead', 'reqStep', 'resStep', 'reqPill', 'resPill',
+        'spread', 'curved', 'bend', 'fromSide', 'toSide', 'route', 'clearance', 'elbow', 'corner', 'double', 'jump', 'labelColor',
+    },
+    'callout': COMMON_KEYS | {'from', 'to', 'fromSide', 'toSide', 'fromAt', 'toAt', 'title', 'titleColor', 'corner', 'elbow', 'labelColor'},
+    'frame': COMMON_KEYS | {'title', 'titleColor', 'subColor', 'zone', 'provider', 'contains', 'padding', 'padX', 'padY', 'padTop', 'padBottom', 'padLeft', 'padRight'},
+    'cloudzone': COMMON_KEYS | {'title', 'titleColor', 'subColor', 'zone', 'provider', 'contains', 'padding', 'padX', 'padY', 'padTop', 'padBottom', 'padLeft', 'padRight'},
+    'boundary': COMMON_KEYS | {'dir', 'x1', 'x2', 'y1', 'y2', 'between', 'extend'},
+    'cells': COMMON_KEYS | {'dir', 'cw', 'ch', 'labels', 'widths', 'marks', 'index', 'title', 'titleColor'},
+    'grid': COMMON_KEYS | {'cw', 'ch', 'rows', 'marks', 'title'},
+    'table': COMMON_KEYS | {'cols', 'rh', 'head', 'rows', 'marks', 'title'},
+    'entity': COMMON_KEYS | {'name', 'fields'},
+    'code': COMMON_KEYS | {'title'},
+    'axis': COMMON_KEYS | {'dir', 'length', 'ticks', 'label'},
+    'span': COMMON_KEYS | {'dir', 'x1', 'x2', 'y1', 'y2', 'side'},
+    'plot': COMMON_KEYS | {'bars', 'lines', 'thresholds', 'max', 'xmax', 'xlabel', 'ylabel', 'xticks', 'yticks'},
+    'sequence': COMMON_KEYS | {'actors', 'messages', 'step', 'aw'},
+    'tree': COMMON_KEYS | {'dir', 'nw', 'nh', 'dx', 'dy', 'root', 'edgeColor', 'lines'},
+    'ring': COMMON_KEYS | {'cx', 'cy', 'r', 'arcs', 'nodes', 'ticks'},
+    'lanes': COMMON_KEYS | {'labelW', 'lanes'},
+    'swimlane': COMMON_KEYS | {'lanes', 'nodes', 'edges', 'laneW', 'laneH', 'rowH', 'headH', 'headW', 'labelW', 'colW', 'nw', 'nh', 'dir'},
+    'start': COMMON_KEYS | {'d'},
+    'end': COMMON_KEYS | {'d'},
+    'badge': COMMON_KEYS | {'d', 'n'},
+    'cross': COMMON_KEYS | {'seq'},
+    'check': COMMON_KEYS,
+    'note': COMMON_KEYS | {'to', 'fromSide', 'toSide', 'fromAt', 'toAt', 'route', 'shift', 'bend', 'head'},
+    'legend': COMMON_KEYS | {'dir', 'items', 'title', 'titleColor', 'frame', 'box', 'cols'},
+    'steps': COMMON_KEYS | {'items', 'title', 'start', 'numColor'},
+    'card': COMMON_KEYS | {'title', 'titleColor', 'mono'},
+    'flow': COMMON_KEYS | {'steps', 'title', 'textSize', 'start', 'exampleX', 'exampleMono'},
+    'group': COMMON_KEYS | {'dx', 'dy', 'dim', 'prefix', 'elements'},
+    'row': COMMON_KEYS | {'elements'},
+    'col': COMMON_KEYS | {'elements'},
+    'icon': COMMON_KEYS | {'name', 'keepText'},
+    'db': COMMON_KEYS | {'kind', 'tiers'},
+    'cache': COMMON_KEYS | {'bolt'},
+    'bucket': COMMON_KEYS,
+    'queue': COMMON_KEYS | {'kind', 'items', 'n', 'mw'},
+    'pipe': COMMON_KEYS | {'segments'},
+    'gateway': COMMON_KEYS | {'kind'},
+    'lb': COMMON_KEYS | {'kind'},
+    'service': COMMON_KEYS | {'kind', 'replicas'},
+    'stack': COMMON_KEYS | {'n'},
+    'window': COMMON_KEYS | {'kind', 'title'},
+    'cloud': COMMON_KEYS | {'kind'},
+    'doc': COMMON_KEYS,
+    'person': COMMON_KEYS,
+    'monitor': COMMON_KEYS | {'kind'},
+    'ai': COMMON_KEYS | {'kind'},
+    'rack': COMMON_KEYS | {'kind'},
+    'net': COMMON_KEYS | {'kind'},
+    'eip': COMMON_KEYS | {'kind'},
+    'repo': COMMON_KEYS | {'kind'},
+    'lake': COMMON_KEYS | {'kind'},
+    'ledger': COMMON_KEYS | {'kind'},
+    'cluster': COMMON_KEYS | {'kind'},
+    'bus': COMMON_KEYS | {'kind'},
+    'node': COMMON_KEYS | {'preset', 'kind', 'replicas', 'bolt', 'tiers', 'segments', 'items', 'n', 'mw', 'title'},
+    # Phase P4 semantic & diagram primitives
+    'c4': COMMON_KEYS | {'kind', 'tech', 'title', 'desc', 'badge', 'contains', 'padding', 'padX', 'padY', 'padTop', 'padBottom', 'padLeft', 'padRight', 'external'},
+    'k8s': COMMON_KEYS | {'kind', 'title', 'replicas', 'contains', 'padding', 'padX', 'padY', 'padTop', 'padBottom', 'padLeft', 'padRight'},
+    'uml': COMMON_KEYS | {'kind', 'title', 'name', 'stereotype', 'attributes', 'attrs', 'methods', 'fields', 'ports'},
+    'state': COMMON_KEYS | {'kind', 'title', 'name', 'actions', 'entry', 'exit', 'do', 'history', 'd', 'contains', 'padding', 'padX', 'padY', 'padTop', 'padBottom', 'padLeft', 'padRight', 'final', 'initial'},
+    'brace': COMMON_KEYS | {'side', 'x1', 'x2', 'y1', 'y2', 'dir', 'depth', 'for', 'target', 'targets'},
+    'sticky': COMMON_KEYS | {'title', 'titleColor', 'author', 'fold'},
+    'bubble': COMMON_KEYS | {'to', 'tail', 'tailSide', 'toSide', 'title'},
+    'gantt': COMMON_KEYS | {'tasks', 'start', 'end', 'unit', 'ticks', 'rowH', 'labelW', 'title', 'titleColor', 'today'},
+    'mindmap': COMMON_KEYS | {'root', 'children', 'layout', 'dir', 'dx', 'dy', 'nw', 'nh'},
+    'bar': COMMON_KEYS | {'dir', 'bars', 'items', 'data', 'series', 'stacked', 'max', 'title', 'titleColor', 'showValues', 'unit', 'legend', 'labelW', 'rowH'},
+    'donut': COMMON_KEYS | {'cx', 'cy', 'r', 'innerR', 'innerRatio', 'slices', 'centerText', 'centerLabel', 'centerSub', 'legend', 'showPct', 'title', 'titleColor', 'unit'},
+}
+
+VALID_SIDES = ('top', 'bottom', 'left', 'right')
+VALID_BUS_DIRS = ('right', 'left', 'down', 'up')
+VALID_ROUTES = ('auto', 'hv', 'vh', 'hvh', 'vhv', 'u-top', 'u-bottom', 'u-left', 'u-right')
+VALID_FILL_STYLES = ('solid', 'hachure', 'cross-hatch')
+VALID_ALIGNS = ('left', 'center', 'right')
+VALID_VALIGNS = ('top', 'middle', 'bottom')
+VALID_ICON_STYLES = ('brand', 'vector', 'none')
+VALID_ICON_POS = ('badge', 'top-right', 'top-left', 'bottom-right', 'bottom-left', 'tr', 'tl', 'br', 'bl', 'top', 'left')
+VALID_LABEL_POS = ('inside', 'below', 'above', 'left', 'right', 'center')
+VALID_LABEL_STYLES = ('plain', 'pill')
+VALID_LAYOUT_MODES = ('manual', 'dag-lr', 'dag-tb')
+VALID_LAYOUT_ALIGNS = ('center', 'start', 'end')
+VALID_LAYOUT_DICT_KEYS = frozenset({'mode', 'rankGap', 'nodeGap', 'pad', 'align'})
+VALID_C4_KINDS = ('person', 'system', 'container', 'component', 'external', 'boundary')
+VALID_K8S_KINDS = ('ingress', 'ing', 'svc', 'service', 'deployment', 'deploy', 'pod', 'statefulset', 'sts', 'pvc', 'secret', 'configmap', 'cm', 'cronjob', 'cj', 'namespace', 'ns')
+VALID_UML_KINDS = ('class', 'interface', 'abstract', 'component')
+VALID_STATE_KINDS = ('state', 'initial', 'final', 'choice', 'composite')
+VALID_SWIMLANE_DIRS = ('vertical', 'horizontal', 'y', 'x', 'v', 'h')
+VALID_LEGEND_KINDS = ('box', 'line', 'dashed', 'double', 'dot', 'icon')
+VALID_BUBBLE_TAILS = ('bl', 'br', 'tl', 'tr', 'left', 'right', 'top', 'bottom', 'thought')
+VALID_MINDMAP_LAYOUTS = ('radial', 'right', 'left')
+VALID_BAR_DIRS = ('vertical', 'horizontal', 'v', 'h', 'x', 'y')
+
+
+def _suggest(val, pool):
+    near = difflib.get_close_matches(str(val), [str(x) for x in pool], n=3, cutoff=0.5)
+    return f" Did you mean: {', '.join(near)}?" if near else ''
+
+
+def _is_finite_num(v):
+    return isinstance(v, (int, float)) and not isinstance(v, bool) and math.isfinite(v)
+
+
+def _collect_declared_ids(els, out_ids):
+    for e in els or []:
+        if not isinstance(e, dict):
+            continue
+        t = e.get('t')
+        eid = e.get('id')
+        if isinstance(eid, str) and eid:
+            out_ids.add(eid)
+        if t in ('group', 'row', 'col') and isinstance(e.get('elements'), list):
+            pref = e.get('prefix', '') if t == 'group' else ''
+            sub_ids = set()
+            _collect_declared_ids(e['elements'], sub_ids)
+            for sid in sub_ids:
+                out_ids.add(pref + sid if pref else sid)
+        elif t == 'flow' and isinstance(e.get('steps'), list) and eid:
+            for idx in range(len(e['steps'])):
+                out_ids.add(f'{eid}.{idx}')
+        elif t == 'cells' and isinstance(e.get('labels'), list) and eid:
+            for idx in range(len(e['labels'])):
+                out_ids.add(f'{eid}.{idx}')
+        elif t == 'grid' and isinstance(e.get('rows'), list) and eid:
+            for ri, row in enumerate(e['rows']):
+                if isinstance(row, list):
+                    for ci in range(len(row)):
+                        out_ids.add(f'{eid}.{ri}.{ci}')
+        elif t == 'table' and isinstance(e.get('rows'), list) and eid:
+            if isinstance(e.get('head'), list):
+                for ci in range(len(e['head'])):
+                    out_ids.add(f'{eid}.h.{ci}')
+            for ri, row in enumerate(e['rows']):
+                out_ids.add(f'{eid}.{ri}')
+                if isinstance(row, list):
+                    for ci in range(len(row)):
+                        out_ids.add(f'{eid}.{ri}.{ci}')
+        elif t == 'plot' and isinstance(e.get('bars'), list):
+            pid = eid or 'plot'
+            for bi in range(len(e['bars'])):
+                out_ids.add(f'{pid}.{bi}')
+        elif t == 'ring':
+            out_ids.add(eid or 'ring')
+            for nd in e.get('nodes') or []:
+                if isinstance(nd, dict) and nd.get('id'):
+                    out_ids.add(nd['id'])
+        elif t == 'lanes' and isinstance(e.get('lanes'), list):
+            for ln in e['lanes']:
+                if isinstance(ln, dict) and ln.get('id'):
+                    out_ids.add(ln['id'])
+        elif t == 'sequence' and isinstance(e.get('actors'), list):
+            for a in e['actors']:
+                if isinstance(a, dict) and a.get('id'):
+                    out_ids.add(a['id'])
+        elif t == 'swimlane' and isinstance(e.get('nodes'), list):
+            for n in e['nodes']:
+                if isinstance(n, dict) and n.get('id'):
+                    out_ids.add(n['id'])
+        elif t == 'tree' and isinstance(e.get('root'), dict):
+            dem = [0]
+            tid = eid or 'tree'
+            def _walk_tree(node):
+                if isinstance(node, dict):
+                    nid = node.get('id') or f'{tid}.{dem[0]}'
+                    dem[0] += 1
+                    out_ids.add(nid)
+                    for ch in node.get('children') or []:
+                        _walk_tree(ch)
+            _walk_tree(e['root'])
+        elif t == 'mindmap':
+            dem = [0]
+            mid = eid or 'mindmap'
+            def _walk_mm(node):
+                if isinstance(node, dict):
+                    nid = node.get('id') or f'{mid}.{dem[0]}'
+                    dem[0] += 1
+                    out_ids.add(nid)
+                    for ch in node.get('children') or []:
+                        _walk_mm(ch)
+                elif isinstance(node, str):
+                    out_ids.add(f'{mid}.{dem[0]}')
+                    dem[0] += 1
+            if isinstance(e.get('root'), dict):
+                root_obj = dict(e['root'])
+                if e.get('children') and not root_obj.get('children'):
+                    root_obj['children'] = e['children']
+                _walk_mm(root_obj)
+            else:
+                _walk_mm({'text': e.get('root', ''), 'children': e.get('children') or []})
+        elif t == 'gantt' and isinstance(e.get('tasks'), list):
+            for tk in e['tasks']:
+                if isinstance(tk, dict) and tk.get('id'):
+                    out_ids.add(str(tk['id']))
+
+
+def validate_spec(spec, ve_mod, strict_keys=False, base_dir=None, libs=None):
+    """Validate a raw spec dict BEFORE Chromium launch. Returns `(errors, warnings)`."""
+    errors: list[str] = []
+    warnings: list[str] = []
+    if not isinstance(spec, dict):
+        return ['spec root must be a JSON object'], []
+    if 'elements' not in spec and 'extends' not in spec:
+        errors.append('spec is missing "elements" (or "extends")')
+        return errors, warnings
+
+    # Top-level unknown keys
+    for k in spec:
+        if k not in SPEC_TOP_KEYS:
+            msg = f"top-level key '{k}' is unknown.{_suggest(k, SPEC_TOP_KEYS)}"
+            (errors if strict_keys else warnings).append(msg)
+
+    # Top-level enum checks
+    if spec.get('style') is not None and spec['style'] not in ve_mod.STYLES:
+        errors.append(f"style '{spec['style']}' is invalid (use: {' '.join(ve_mod.STYLES)}).{_suggest(spec['style'], ve_mod.STYLES)}")
+    if spec.get('target') is not None and spec['target'] not in ve_mod.TARGETS:
+        errors.append(f"target '{spec['target']}' is invalid (use: {' '.join(ve_mod.TARGETS)}).{_suggest(spec['target'], ve_mod.TARGETS)}")
+    if spec.get('iconStyle') is not None and spec['iconStyle'] not in VALID_ICON_STYLES:
+        errors.append(f"iconStyle '{spec['iconStyle']}' is invalid (use: {' '.join(VALID_ICON_STYLES)}).{_suggest(spec['iconStyle'], VALID_ICON_STYLES)}")
+    if spec.get('strategy') is not None and spec['strategy'] not in ve_mod.STRATEGIES:
+        errors.append(f"strategy '{spec['strategy']}' is invalid.{_suggest(spec['strategy'], ve_mod.STRATEGIES)}")
+    pal_v = spec.get('palette')
+    if isinstance(pal_v, str):
+        if pal_v not in PALETTES:
+            p_abs = pathlib.Path(pal_v)
+            p_rel = (pathlib.Path(base_dir) / pal_v) if base_dir else None
+            if not p_abs.is_file() and not (p_rel and p_rel.is_file()):
+                errors.append(f"palette '{pal_v}' not found (built-in: {' '.join(PALETTES)}).{_suggest(pal_v, PALETTES)}")
+    elif isinstance(pal_v, dict):
+        class _PalValidationErr(Exception):
+            pass
+
+        def _pal_err(msg):
+            raise _PalValidationErr(msg)
+
+        try:
+            _normalize_custom_palette(pal_v, 'inline', _pal_err)
+        except _PalValidationErr as ex:
+            errors.append(str(ex))
+    elif pal_v is not None:
+        errors.append(f"palette must be a built-in name, file path, or object, got {type(pal_v).__name__}")
+    lay_v = spec.get('layout')
+    if lay_v is not None:
+        if isinstance(lay_v, str):
+            if lay_v not in VALID_LAYOUT_MODES:
+                errors.append(f"layout '{lay_v}' is invalid (use: {' '.join(VALID_LAYOUT_MODES)}).{_suggest(lay_v, VALID_LAYOUT_MODES)}")
+        elif isinstance(lay_v, dict):
+            for lk in lay_v:
+                if lk not in VALID_LAYOUT_DICT_KEYS:
+                    msg = f"layout.{lk}: unknown key '{lk}'.{_suggest(lk, VALID_LAYOUT_DICT_KEYS)}"
+                    (errors if strict_keys else warnings).append(msg)
+            lm = lay_v.get('mode', 'dag-lr')
+            if lm not in VALID_LAYOUT_MODES:
+                errors.append(f"layout.mode '{lm}' is invalid (use: {' '.join(VALID_LAYOUT_MODES)}).{_suggest(lm, VALID_LAYOUT_MODES)}")
+            for lnk in ('rankGap', 'nodeGap', 'pad'):
+                if lnk in lay_v and lay_v[lnk] is not None and (not _is_finite_num(lay_v[lnk]) or lay_v[lnk] < 0):
+                    errors.append(f"layout.{lnk} must be a non-negative finite number, got {lay_v[lnk]!r}")
+            la = lay_v.get('align')
+            if la is not None and la not in VALID_LAYOUT_ALIGNS:
+                errors.append(f"layout.align '{la}' is invalid (use: {' '.join(VALID_LAYOUT_ALIGNS)}).{_suggest(la, VALID_LAYOUT_ALIGNS)}")
+        else:
+            errors.append(f"layout must be a string ({' '.join(VALID_LAYOUT_MODES)}) or object, got {type(lay_v).__name__}")
+    if spec.get('layoutAlign') is not None and spec['layoutAlign'] not in VALID_LAYOUT_ALIGNS:
+        errors.append(f"layoutAlign '{spec['layoutAlign']}' is invalid (use: {' '.join(VALID_LAYOUT_ALIGNS)}).")
+    for lnk in ('layoutGap', 'layoutRankGap'):
+        if spec.get(lnk) is not None and (not _is_finite_num(spec[lnk]) or spec[lnk] <= 0):
+            errors.append(f"{lnk} must be a positive finite number, got {spec[lnk]!r}")
+
+    els = spec.get('elements')
+    if els is not None and not isinstance(els, list):
+        errors.append('"elements" must be a JSON array')
+        return errors, warnings
+
+    all_types = set(ve_mod.GOC) | set(ve_mod.MACRO)
+    color_tokens = set(ve_mod.MAU) | set(ve_mod.LIT) | {'code-fg'}
+    fill_tokens = {'soft', 'code', 'ink'} | {k[5:] for k in T.FILL_LIGHT} | set(ve_mod.LIT)
+    head_tokens = set(ve_mod.HEAD)
+    zone_tokens = set(VLAY.ZONE_STYLES)
+    preset_tokens = set(VC.PRESETS) | set(VC.PRESET_ALIASES)
+    eff_libs = libs
+    if eff_libs is None:
+        ctx_var = getattr(ve_mod, '_ACTIVE_CTX', None) or getattr(getattr(ve_mod, '_vc', None), '_ACTIVE_CTX', None)
+        active_ctx = ctx_var.get() if ctx_var is not None else None
+        if active_ctx is not None and getattr(active_ctx, 'libs', None):
+            eff_libs = active_ctx.libs
+    nap_icon_fn = (lambda: ve_mod._nap_icon(libs=eff_libs)) if eff_libs is not None else ve_mod._nap_icon
+    logo_pool = set(VC._nap_logos().get('icons', {})) | set(VC._nap_logos().get('aliases', {})) | set(nap_icon_fn())
+
+    declared_ids: set[str] = set()
+    _collect_declared_ids(els or [], declared_ids)
+    has_extends = bool(spec.get('extends'))
+    lay_mode = lay_v.get('mode', 'dag-lr') if isinstance(lay_v, dict) else (lay_v if isinstance(lay_v, str) else 'manual')
+    has_dag_layout = lay_mode in ('dag-lr', 'dag-tb')
+    _COORDS_OPTIONAL_TYPES = frozenset({
+        'arrow', 'line', 'fanout', 'fanin', 'pair', 'callout', 'note',
+        'group', 'boundary', 'anchor', 'donut', 'brace', 'bubble',
+    })
+    _AUTO_POS_KEYS = (
+        'rightOf', 'leftOf', 'below', 'above', 'alignX', 'alignY',
+        'alignLeft', 'alignRight', 'alignTop', 'alignBottom', 'centerX', 'centerY',
+        'contains', 'between', 'targets', 'target', 'for', 'to', 'cx', 'cy', 'x1', 'y1', 'points',
+    )
+
+    def _check_color(val, key, where):
+        if val is None:
+            return
+        if not isinstance(val, str) or val not in color_tokens:
+            errors.append(f"{where}: {key}='{val}' is not a valid color token.{_suggest(val, color_tokens)}")
+
+    def _check_fill(val, key, where):
+        if val is None or val == '':
+            return
+        if not isinstance(val, str) or val not in fill_tokens:
+            errors.append(f"{where}: {key}='{val}' is not a valid fill token.{_suggest(val, fill_tokens)}")
+
+    def _has_id(ref_id, pref=''):
+        return ref_id in declared_ids or (bool(pref) and (pref + ref_id) in declared_ids)
+
+    def _check_elem(e, path, local_prefix='', in_container=False):
+        if not isinstance(e, dict):
+            errors.append(f"{path}: element must be a JSON object")
+            return
+        t = e.get('t')
+        if not isinstance(t, str) or t not in all_types:
+            errors.append(f"{path}: unknown element type t='{t}'.{_suggest(t, all_types)}")
+            return
+        allowed = TYPE_KEYS.get(t, COMMON_KEYS)
+        for k in e:
+            if k not in allowed and not k.startswith('_'):
+                msg = f"{path} (t='{t}'): unknown key '{k}'.{_suggest(k, allowed)}"
+                (errors if strict_keys else warnings).append(msg)
+        if (not has_dag_layout and not has_extends and not in_container
+                and t not in _COORDS_OPTIONAL_TYPES
+                and not any(k in e for k in _AUTO_POS_KEYS)):
+            for ck in ('x', 'y'):
+                if ck not in e:
+                    errors.append(f"{path} (t='{t}'): missing required '{ck}' (set coordinates, relative positioning, or top-level 'layout')")
+
+        # Numeric & positive dimension checks
+        for dk in ('w', 'h', 'cw', 'ch', 'rh', 'd', 'r', 'size', 'textSize', 'stepSize', 'pillSize', 'iconSize'):
+            if dk in e and e[dk] is not None:
+                # `cells` with explicit `widths` may set unused `cw: 0` (row) or `ch: 0` (col)
+                allow_zero = t == 'cells' and e.get('widths') and dk in ('cw', 'ch')
+                if not _is_finite_num(e[dk]) or (e[dk] < 0 if allow_zero else e[dk] <= 0):
+                    errors.append(f"{path} (t='{t}'): {dk} must be a positive finite number, got {e[dk]!r}")
+        for nk in ('x', 'y', 'x1', 'x2', 'y1', 'y2', 'cx', 'cy', 'dx', 'dy', 'shift', 'bend', 'weight', 'corner',
+                   'gap', 'relGap', 'gapX', 'gapY', 'padding', 'padX', 'padY', 'fromAt', 'toAt', 'labelAt', 'stepAt', 'pillAt'):
+            if nk in e and e[nk] is not None:
+                if not _is_finite_num(e[nk]):
+                    errors.append(f"{path} (t='{t}'): {nk} must be a finite number, got {e[nk]!r}")
+        if 'weight' in e and _is_finite_num(e['weight']) and e['weight'] < 0:
+            errors.append(f"{path} (t='{t}'): weight must be >= 0, got {e['weight']!r}")
+        if 'opacity' in e and e['opacity'] is not None:
+            if not _is_finite_num(e['opacity']) or not (0 <= e['opacity'] <= 100):
+                errors.append(f"{path} (t='{t}'): opacity must be 0..100, got {e['opacity']!r}")
+
+        # Color / fill / enum checks
+        for ck in ('color', 'textColor', 'labelColor', 'titleColor', 'subColor', 'stepColor', 'pillColor',
+                   'badgeColor', 'edgeColor', 'numColor', 'reqColor', 'resColor'):
+            if ck in e:
+                _check_color(e[ck], ck, f"{path} (t='{t}')")
+        for fk in ('fill', 'pillFill'):
+            if fk in e:
+                _check_fill(e[fk], fk, f"{path} (t='{t}')")
+        if e.get('fillStyle') is not None and e['fillStyle'] not in VALID_FILL_STYLES:
+            errors.append(f"{path} (t='{t}'): fillStyle='{e['fillStyle']}' is invalid.{_suggest(e['fillStyle'], VALID_FILL_STYLES)}")
+        if e.get('align') is not None and e['align'] not in VALID_ALIGNS:
+            errors.append(f"{path} (t='{t}'): align='{e['align']}' is invalid.{_suggest(e['align'], VALID_ALIGNS)}")
+        if e.get('valign') is not None and e['valign'] not in VALID_VALIGNS:
+            errors.append(f"{path} (t='{t}'): valign='{e['valign']}' is invalid.{_suggest(e['valign'], VALID_VALIGNS)}")
+        for sk in ('fromSide', 'toSide'):
+            if e.get(sk) is not None and e[sk] not in VALID_SIDES:
+                errors.append(f"{path} (t='{t}'): {sk}='{e[sk]}' is invalid.{_suggest(e[sk], VALID_SIDES)}")
+        if e.get('route') is not None and e['route'] not in VALID_ROUTES:
+            errors.append(f"{path} (t='{t}'): route='{e['route']}' is invalid.{_suggest(e['route'], VALID_ROUTES)}")
+        if t in ('arrow', 'fanout', 'fanin', 'note'):
+            for hk in ('head', 'tail'):
+                if e.get(hk) is not None and isinstance(e[hk], str) and e[hk] not in head_tokens:
+                    errors.append(f"{path} (t='{t}'): {hk}='{e[hk]}' is invalid.{_suggest(e[hk], head_tokens)}")
+        if t in ('fanout', 'fanin') and e.get('dir') is not None and e['dir'] not in VALID_BUS_DIRS:
+            errors.append(f"{path} (t='{t}'): dir='{e['dir']}' is invalid.{_suggest(e['dir'], VALID_BUS_DIRS)}")
+        if e.get('zone') is not None and e['zone'] not in zone_tokens:
+            errors.append(f"{path} (t='{t}'): zone='{e['zone']}' is invalid.{_suggest(e['zone'], zone_tokens)}")
+        if e.get('iconStyle') is not None and e['iconStyle'] not in VALID_ICON_STYLES:
+            errors.append(f"{path} (t='{t}'): iconStyle='{e['iconStyle']}' is invalid.{_suggest(e['iconStyle'], VALID_ICON_STYLES)}")
+        if e.get('iconPos') is not None and str(e['iconPos']).strip().lower() not in VALID_ICON_POS:
+            errors.append(f"{path} (t='{t}'): iconPos='{e['iconPos']}' is invalid.{_suggest(e['iconPos'], VALID_ICON_POS)}")
+        if e.get('labelStyle') is not None and e['labelStyle'] not in VALID_LABEL_STYLES:
+            errors.append(f"{path} (t='{t}'): labelStyle='{e['labelStyle']}' is invalid.{_suggest(e['labelStyle'], VALID_LABEL_STYLES)}")
+        if t == 'c4' and e.get('kind') is not None and str(e['kind']).lower() not in VALID_C4_KINDS:
+            errors.append(f"{path} (t='c4'): kind='{e['kind']}' is invalid.{_suggest(e['kind'], VALID_C4_KINDS)}")
+        if t == 'k8s' and e.get('kind') is not None and str(e['kind']).lower() not in VALID_K8S_KINDS:
+            errors.append(f"{path} (t='k8s'): kind='{e['kind']}' is invalid.{_suggest(e['kind'], VALID_K8S_KINDS)}")
+        if t == 'uml' and e.get('kind') is not None and str(e['kind']).lower() not in VALID_UML_KINDS:
+            errors.append(f"{path} (t='uml'): kind='{e['kind']}' is invalid.{_suggest(e['kind'], VALID_UML_KINDS)}")
+        if t == 'state' and e.get('kind') is not None and str(e['kind']).lower() not in VALID_STATE_KINDS:
+            errors.append(f"{path} (t='state'): kind='{e['kind']}' is invalid.{_suggest(e['kind'], VALID_STATE_KINDS)}")
+        if t == 'swimlane' and e.get('dir') is not None and str(e['dir']).lower() not in VALID_SWIMLANE_DIRS:
+            errors.append(f"{path} (t='swimlane'): dir='{e['dir']}' is invalid.{_suggest(e['dir'], VALID_SWIMLANE_DIRS)}")
+        if t == 'brace' and e.get('side') is not None and str(e['side']).lower() not in VALID_SIDES:
+            errors.append(f"{path} (t='brace'): side='{e['side']}' is invalid.{_suggest(e['side'], VALID_SIDES)}")
+        if t == 'bubble':
+            tv = e.get('tail') or e.get('tailSide')
+            if tv is not None and str(tv).lower() not in VALID_BUBBLE_TAILS:
+                errors.append(f"{path} (t='bubble'): tail='{tv}' is invalid.{_suggest(tv, VALID_BUBBLE_TAILS)}")
+        if t == 'mindmap':
+            ml = e.get('layout') or e.get('dir')
+            if ml is not None and str(ml).lower() not in VALID_MINDMAP_LAYOUTS:
+                errors.append(f"{path} (t='mindmap'): layout='{ml}' is invalid.{_suggest(ml, VALID_MINDMAP_LAYOUTS)}")
+        if t == 'bar' and e.get('dir') is not None and str(e['dir']).lower() not in VALID_BAR_DIRS:
+            errors.append(f"{path} (t='bar'): dir='{e['dir']}' is invalid.{_suggest(e['dir'], VALID_BAR_DIRS)}")
+        if t == 'donut' and e.get('innerRatio') is not None:
+            ir = e['innerRatio']
+            if not _is_finite_num(ir) or not (0 <= ir < 1):
+                errors.append(f"{path} (t='donut'): innerRatio must be in [0, 1), got {ir!r}")
+
+        # Preset & icon checks
+        if t == 'node':
+            pre = e.get('preset')
+            if not pre:
+                errors.append(f"{path} (t='node'): missing required 'preset'")
+            elif VC.resolve_preset(pre)[0] is None:
+                errors.append(f"{path} (t='node'): preset='{pre}' does not exist.{_suggest(str(pre).lower(), preset_tokens)}")
+        for ik in ('icon', 'logo'):
+            iv = e.get(ik)
+            if iv and e.get('iconStyle') != 'none':
+                key = str(iv).strip().lower()
+                if key not in logo_pool and VC._giai_icon(iv, e.get('iconStyle', 'brand'), nap_icon_fn, ve_mod._engine_icons()) is None:
+                    errors.append(f"{path} (t='{t}'): {ik}='{iv}' does not exist.{_suggest(key, logo_pool)}")
+        if t == 'icon' and e.get('name'):
+            nv = str(e['name']).strip().lower()
+            if nv not in logo_pool and VC._giai_icon(nv, e.get('iconStyle', 'brand'), nap_icon_fn, ve_mod._engine_icons()) is None:
+                errors.append(f"{path} (t='icon'): name='{e['name']}' does not exist.{_suggest(nv, logo_pool)}")
+
+        # Relative & connector reference ID checks (skip when `extends` brings external IDs)
+        if not has_extends:
+            for rk in ('rightOf', 'leftOf', 'below', 'above', 'alignX', 'alignY',
+                       'alignLeft', 'alignRight', 'alignTop', 'alignBottom', 'centerX', 'centerY'):
+                rv = e.get(rk)
+                if isinstance(rv, str) and not _has_id(rv, local_prefix):
+                    errors.append(f"{path} (t='{t}'): {rk}='{rv}' references unknown id.{_suggest(rv, declared_ids)}")
+            if isinstance(e.get('contains'), list):
+                for ci, cid in enumerate(e['contains']):
+                    if isinstance(cid, str) and not _has_id(cid, local_prefix):
+                        errors.append(f"{path}.contains[{ci}]: unknown id '{cid}'.{_suggest(cid, declared_ids)}")
+            if isinstance(e.get('between'), list):
+                for bi, bid in enumerate(e['between']):
+                    if isinstance(bid, str) and not _has_id(bid, local_prefix):
+                        errors.append(f"{path}.between[{bi}]: unknown id '{bid}'.{_suggest(bid, declared_ids)}")
+            if t in ('arrow', 'pair', 'callout'):
+                for role in ('from', 'to'):
+                    rv = e.get(role)
+                    if isinstance(rv, str) and not _has_id(rv, local_prefix):
+                        errors.append(f"{path} (t='{t}'): {role}='{rv}' references unknown id.{_suggest(rv, declared_ids)}")
+            elif t == 'note':
+                rv = e.get('to')
+                if isinstance(rv, str) and not _has_id(rv, local_prefix):
+                    errors.append(f"{path} (t='note'): to='{rv}' references unknown id.{_suggest(rv, declared_ids)}")
+            elif t == 'bubble':
+                rv = e.get('to')
+                if isinstance(rv, str) and not _has_id(rv, local_prefix):
+                    errors.append(f"{path} (t='bubble'): to='{rv}' references unknown id.{_suggest(rv, declared_ids)}")
+            elif t == 'brace':
+                raw_tgts = e.get('targets') or e.get('target') or e.get('for')
+                tids = raw_tgts if isinstance(raw_tgts, list) else ([raw_tgts] if isinstance(raw_tgts, str) else [])
+                for bi, tid in enumerate(tids):
+                    if isinstance(tid, str) and not _has_id(tid, local_prefix):
+                        errors.append(f"{path}.targets[{bi}]: unknown id '{tid}'.{_suggest(tid, declared_ids)}")
+            elif t == 'fanout':
+                rv = e.get('from')
+                if isinstance(rv, str) and not _has_id(rv, local_prefix):
+                    errors.append(f"{path} (t='fanout'): from='{rv}' references unknown id.{_suggest(rv, declared_ids)}")
+            elif t == 'fanin':
+                rv = e.get('to')
+                if isinstance(rv, str) and not _has_id(rv, local_prefix):
+                    errors.append(f"{path} (t='fanin'): to='{rv}' references unknown id.{_suggest(rv, declared_ids)}")
+
+        # Nested containers & sub-items
+        if t in ('group', 'row', 'col') and isinstance(e.get('elements'), list):
+            next_pref = (local_prefix + e.get('prefix', '')) if t == 'group' else local_prefix
+            for ci, child in enumerate(e['elements']):
+                _check_elem(child, f"{path}.elements[{ci}]", next_pref, in_container=True)
+        elif t == 'table':
+            cols = e.get('cols')
+            if isinstance(cols, list):
+                for ci, cw in enumerate(cols):
+                    if not _is_finite_num(cw) or cw <= 0:
+                        errors.append(f"{path}.cols[{ci}]: column width must be positive, got {cw!r}")
+            rows = e.get('rows')
+            if isinstance(rows, list):
+                for ri, row in enumerate(rows):
+                    if not isinstance(row, list):
+                        errors.append(f"{path}.rows[{ri}]: row must be a list")
+                    elif isinstance(cols, list) and len(row) > len(cols):
+                        errors.append(f"{path}.rows[{ri}]: row has {len(row)} cells, exceeds {len(cols)} columns")
+        elif t == 'plot':
+            for bi, bar in enumerate(e.get('bars') or []):
+                if not isinstance(bar, dict):
+                    errors.append(f"{path}.bars[{bi}]: bar must be an object")
+                elif not bar.get('gap') and ('value' not in bar or not _is_finite_num(bar['value'])):
+                    errors.append(f"{path}.bars[{bi}]: bar missing finite numeric 'value'")
+        elif t == 'sequence':
+            actors = e.get('actors')
+            actor_ids = set()
+            if not isinstance(actors, list) or not actors:
+                errors.append(f"{path} (t='sequence'): 'actors' must be a non-empty list")
+            else:
+                for ai, a in enumerate(actors):
+                    if not isinstance(a, dict) or not a.get('id') or 'label' not in a:
+                        errors.append(f"{path}.actors[{ai}]: actor must have 'id' and 'label'")
+                    else:
+                        actor_ids.add(a['id'])
+                        if a.get('preset') and VC.resolve_preset(a['preset'])[0] is None:
+                            errors.append(f"{path}.actors[{ai}]: unknown preset '{a['preset']}'.{_suggest(a['preset'], preset_tokens)}")
+            msgs = e.get('messages')
+            if not isinstance(msgs, list):
+                errors.append(f"{path} (t='sequence'): 'messages' must be a list")
+            else:
+                for mi, m in enumerate(msgs):
+                    if not isinstance(m, dict):
+                        errors.append(f"{path}.messages[{mi}]: message must be an object")
+                        continue
+                    for role in ('from', 'to'):
+                        if m.get(role) and actor_ids and m[role] not in actor_ids:
+                            errors.append(f"{path}.messages[{mi}]: {role}='{m[role]}' matches no actor.{_suggest(m[role], actor_ids)}")
+                    for ak in ('activate', 'deactivate'):
+                        if isinstance(m.get(ak), str) and actor_ids and m[ak] not in actor_ids:
+                            errors.append(f"{path}.messages[{mi}]: {ak}='{m[ak]}' matches no actor.{_suggest(m[ak], actor_ids)}")
+        elif t == 'swimlane':
+            lanes = e.get('lanes')
+            lane_ids = set()
+            if not isinstance(lanes, list) or not lanes:
+                errors.append(f"{path} (t='swimlane'): 'lanes' must be a non-empty list")
+            else:
+                for li, ln in enumerate(lanes):
+                    if not isinstance(ln, dict) or not ln.get('id') or 'label' not in ln:
+                        errors.append(f"{path}.lanes[{li}]: lane must have 'id' and 'label'")
+                    else:
+                        lane_ids.add(ln['id'])
+                        if 'color' in ln:
+                            _check_color(ln['color'], 'color', f"{path}.lanes[{li}]")
+                        if 'fill' in ln:
+                            _check_fill(ln['fill'], 'fill', f"{path}.lanes[{li}]")
+            nodes = e.get('nodes')
+            node_ids = set()
+            if not isinstance(nodes, list):
+                errors.append(f"{path} (t='swimlane'): 'nodes' must be a list")
+            else:
+                for ni, nd in enumerate(nodes):
+                    if not isinstance(nd, dict) or not nd.get('id') or not nd.get('lane'):
+                        errors.append(f"{path}.nodes[{ni}]: node must have 'id' and 'lane'")
+                        continue
+                    node_ids.add(nd['id'])
+                    if lane_ids and nd['lane'] not in lane_ids:
+                        errors.append(f"{path}.nodes[{ni}]: lane='{nd['lane']}' matches no lane.{_suggest(nd['lane'], lane_ids)}")
+                    if nd.get('preset') and VC.resolve_preset(nd['preset'])[0] is None:
+                        errors.append(f"{path}.nodes[{ni}]: unknown preset '{nd['preset']}'.{_suggest(nd['preset'], preset_tokens)}")
+            for ei, ed in enumerate(e.get('edges') or []):
+                if not isinstance(ed, dict):
+                    errors.append(f"{path}.edges[{ei}]: edge must be an object")
+                    continue
+                for role in ('from', 'to'):
+                    if ed.get(role) and node_ids and ed[role] not in node_ids:
+                        errors.append(f"{path}.edges[{ei}]: {role}='{ed[role]}' matches no node.{_suggest(ed[role], node_ids)}")
+        elif t == 'fanout' and isinstance(e.get('to'), list):
+            for ti, item in enumerate(e['to']):
+                tid = item['id'] if isinstance(item, dict) else item
+                if not has_extends and isinstance(tid, str) and not _has_id(tid, local_prefix):
+                    errors.append(f"{path}.to[{ti}]: unknown id '{tid}'.{_suggest(tid, declared_ids)}")
+        elif t == 'fanin' and isinstance(e.get('from'), list):
+            for fi, item in enumerate(e['from']):
+                fid = item['id'] if isinstance(item, dict) else item
+                if not has_extends and isinstance(fid, str) and not _has_id(fid, local_prefix):
+                    errors.append(f"{path}.from[{fi}]: unknown id '{fid}'.{_suggest(fid, declared_ids)}")
+        elif t == 'legend' and isinstance(e.get('items'), list):
+            for li, it in enumerate(e['items']):
+                if not isinstance(it, dict):
+                    errors.append(f"{path}.items[{li}]: legend item must be an object")
+                    continue
+                if it.get('kind') is not None and str(it['kind']).lower() not in VALID_LEGEND_KINDS:
+                    errors.append(f"{path}.items[{li}]: kind='{it['kind']}' is invalid.{_suggest(it['kind'], VALID_LEGEND_KINDS)}")
+                if 'color' in it:
+                    _check_color(it['color'], 'color', f"{path}.items[{li}]")
+                if 'fill' in it:
+                    _check_fill(it['fill'], 'fill', f"{path}.items[{li}]")
+        elif t == 'gantt':
+            tlist = e.get('tasks')
+            if not isinstance(tlist, list) or not tlist:
+                errors.append(f"{path} (t='gantt'): 'tasks' must be a non-empty list")
+            else:
+                for ti, tk in enumerate(tlist):
+                    if not isinstance(tk, dict):
+                        errors.append(f"{path}.tasks[{ti}]: task must be an object")
+                        continue
+                    if 'start' not in tk or not _is_finite_num(tk['start']):
+                        errors.append(f"{path}.tasks[{ti}]: task missing finite numeric 'start'")
+                    if 'end' in tk and tk['end'] is not None and not _is_finite_num(tk['end']):
+                        errors.append(f"{path}.tasks[{ti}]: task 'end' must be a finite number")
+                    if 'color' in tk:
+                        _check_color(tk['color'], 'color', f"{path}.tasks[{ti}]")
+                    if 'fill' in tk:
+                        _check_fill(tk['fill'], 'fill', f"{path}.tasks[{ti}]")
+        elif t == 'bar':
+            for si, sr in enumerate(e.get('series') or []):
+                if isinstance(sr, dict):
+                    if 'color' in sr:
+                        _check_color(sr['color'], 'color', f"{path}.series[{si}]")
+                    if 'fill' in sr:
+                        _check_fill(sr['fill'], 'fill', f"{path}.series[{si}]")
+            blist = e.get('bars') or e.get('items') or e.get('data')
+            if not isinstance(blist, list) or not blist:
+                errors.append(f"{path} (t='bar'): 'bars' must be a non-empty list")
+            else:
+                for bi, b in enumerate(blist):
+                    if not isinstance(b, dict):
+                        errors.append(f"{path}.bars[{bi}]: bar must be an object")
+                        continue
+                    if b.get('gap'):
+                        continue
+                    if 'color' in b:
+                        _check_color(b['color'], 'color', f"{path}.bars[{bi}]")
+                    if 'fill' in b:
+                        _check_fill(b['fill'], 'fill', f"{path}.bars[{bi}]")
+                    if 'segments' in b:
+                        for si, sg in enumerate(b['segments'] or []):
+                            if not isinstance(sg, dict) or not _is_finite_num(sg.get('value')):
+                                errors.append(f"{path}.bars[{bi}].segments[{si}]: segment missing finite numeric 'value'")
+                            else:
+                                if 'color' in sg:
+                                    _check_color(sg['color'], 'color', f"{path}.bars[{bi}].segments[{si}]")
+                                if 'fill' in sg:
+                                    _check_fill(sg['fill'], 'fill', f"{path}.bars[{bi}].segments[{si}]")
+                    elif 'values' in b:
+                        if not isinstance(b['values'], list) or not all(_is_finite_num(v) for v in b['values']):
+                            errors.append(f"{path}.bars[{bi}]: 'values' must be a list of finite numbers")
+                    elif 'value' not in b or not _is_finite_num(b['value']):
+                        errors.append(f"{path}.bars[{bi}]: bar missing finite numeric 'value'")
+        elif t == 'donut':
+            slist = e.get('slices')
+            if not isinstance(slist, list) or not slist:
+                errors.append(f"{path} (t='donut'): 'slices' must be a non-empty list")
+            else:
+                for si, sl in enumerate(slist):
+                    if not isinstance(sl, dict) or not _is_finite_num(sl.get('value')) or sl['value'] < 0:
+                        errors.append(f"{path}.slices[{si}]: slice missing non-negative finite numeric 'value'")
+                    else:
+                        if 'color' in sl:
+                            _check_color(sl['color'], 'color', f"{path}.slices[{si}]")
+                        if 'fill' in sl:
+                            _check_fill(sl['fill'], 'fill', f"{path}.slices[{si}]")
+
+    for idx, el in enumerate(els or []):
+        _check_elem(el, f"elements[{idx}]")
+
+    return errors, warnings
+
+
+def generate_json_schema(ve_mod) -> dict:
+    """Generate a Draft 2020-12 JSON Schema for diagram spec files (kept in sync with code)."""
+    color_tokens = sorted(set(ve_mod.MAU) | set(ve_mod.LIT) | {'code-fg'})
+    fill_tokens = sorted({'soft', 'code', 'ink'} | {k[5:] for k in T.FILL_LIGHT} | set(ve_mod.LIT))
+    all_types = sorted(set(ve_mod.GOC) | set(ve_mod.MACRO))
+    presets = sorted(set(VC.PRESETS) | set(VC.PRESET_ALIASES))
+    strategies = sorted(ve_mod.STRATEGIES)
+    zones = sorted(VLAY.ZONE_STYLES)
+    heads = sorted(ve_mod.HEAD)
+
+    return {
+        '$schema': 'https://json-schema.org/draft/2020-12/schema',
+        '$id': 'https://github.com/nv-minh/drawing-excalidraw-figures/assets/spec.schema.json',
+        'title': 'Drawing Excalidraw Figures Spec',
+        'description': 'Declarative JSON specification for hand-drawn Excalidraw technical diagrams.',
+        'type': 'object',
+        'additionalProperties': False,
+        'properties': {
+            '$schema': {'type': 'string'},
+            '_': {'type': 'string', 'description': 'Optional author note ignored by the renderer.'},
+            'title': {'type': 'string'},
+            'caption': {'type': 'string'},
+            'strategy': {'type': 'string', 'enum': strategies},
+            'source': {'type': 'string', 'description': 'Relative path to article/source text for number verification.'},
+            'extends': {'type': 'string', 'description': 'Relative path to base spec JSON for progressive figures.'},
+            'remove': {'type': 'array', 'items': {'type': 'string'}},
+            'dimBase': {'type': 'boolean', 'default': True},
+            'style': {'type': 'string', 'enum': list(ve_mod.STYLES), 'default': 'sketch'},
+            'target': {'type': 'string', 'enum': list(ve_mod.TARGETS), 'default': 'article'},
+            'iconStyle': {'type': 'string', 'enum': list(VALID_ICON_STYLES), 'default': 'brand'},
+            'palette': {
+                'anyOf': [
+                    {'type': 'string', 'enum': list(PALETTES)},
+                    {'type': 'string', 'description': 'Path to custom palette JSON file.'},
+                    {'type': 'object'},
+                ]
+            },
+            'elbow': {'type': 'boolean'},
+            'corner': {'type': 'number', 'minimum': 0},
+            'autoRoute': {'type': 'boolean', 'default': False},
+            'autoSpread': {'type': 'boolean', 'default': True},
+            'jumps': {'type': 'boolean', 'default': False},
+            'transparent': {'type': 'boolean', 'default': False},
+            'frameless': {'type': 'boolean', 'default': False},
+            'standaloneSvg': {'type': 'boolean', 'default': False},
+            'layout': {
+                'oneOf': [
+                    {'type': 'string', 'enum': list(VALID_LAYOUT_MODES)},
+                    {
+                        'type': 'object',
+                        'additionalProperties': False,
+                        'properties': {
+                            'mode': {'type': 'string', 'enum': list(VALID_LAYOUT_MODES), 'default': 'dag-lr'},
+                            'rankGap': {'type': 'number', 'minimum': 0},
+                            'nodeGap': {'type': 'number', 'minimum': 0},
+                            'pad': {'type': 'number', 'minimum': 0},
+                            'align': {'type': 'string', 'enum': list(VALID_LAYOUT_ALIGNS), 'default': 'center'},
+                        },
+                    },
+                ],
+                'default': 'manual',
+            },
+            'layoutGap': {'type': 'number', 'minimum': 8},
+            'layoutRankGap': {'type': 'number', 'minimum': 16},
+            'layoutAlign': {'type': 'string', 'enum': ['center', 'start', 'end']},
+            'elements': {
+                'type': 'array',
+                'items': {'$ref': '#/$defs/element'},
+            },
+        },
+        'anyOf': [{'required': ['elements']}, {'required': ['extends']}],
+        '$defs': {
+            'color': {'type': 'string', 'enum': color_tokens},
+            'fill': {'type': 'string', 'enum': fill_tokens},
+            'side': {'type': 'string', 'enum': list(VALID_SIDES)},
+            'route': {'type': 'string', 'enum': list(VALID_ROUTES)},
+            'head': {'type': 'string', 'enum': heads},
+            'zone': {'type': 'string', 'enum': zones},
+            'preset': {'type': 'string', 'enum': presets},
+            'element': {
+                'type': 'object',
+                'required': ['t'],
+                'properties': {
+                    't': {'type': 'string', 'enum': all_types},
+                    'id': {'type': 'string'},
+                    'x': {'type': 'number'},
+                    'y': {'type': 'number'},
+                    'w': {'type': 'number', 'exclusiveMinimum': 0},
+                    'h': {'type': 'number', 'exclusiveMinimum': 0},
+                    'text': {'type': 'string'},
+                    'sub': {'type': 'string'},
+                    'size': {'type': 'number', 'exclusiveMinimum': 0},
+                    'color': {'$ref': '#/$defs/color'},
+                    'fill': {'$ref': '#/$defs/fill'},
+                    'fillStyle': {'type': 'string', 'enum': list(VALID_FILL_STYLES)},
+                    'textColor': {'$ref': '#/$defs/color'},
+                    'weight': {'type': 'number', 'minimum': 0},
+                    'dashed': {'type': 'boolean'},
+                    'dotted': {'type': 'boolean'},
+                    'sharp': {'type': 'boolean'},
+                    'opacity': {'type': 'number', 'minimum': 0, 'maximum': 100},
+                    'preset': {'$ref': '#/$defs/preset'},
+                    'icon': {'type': 'string'},
+                    'logo': {'type': 'string'},
+                    'iconStyle': {'type': 'string', 'enum': list(VALID_ICON_STYLES)},
+                    'iconPos': {'type': 'string', 'enum': list(VALID_ICON_POS)},
+                    'zone': {'$ref': '#/$defs/zone'},
+                    'from': {},
+                    'to': {},
+                    'fromSide': {'$ref': '#/$defs/side'},
+                    'toSide': {'$ref': '#/$defs/side'},
+                    'route': {'$ref': '#/$defs/route'},
+                    'head': {'oneOf': [{'$ref': '#/$defs/head'}, {'type': 'array'}]},
+                    'tail': {'oneOf': [{'$ref': '#/$defs/head'}, {'type': 'string', 'enum': list(VALID_BUBBLE_TAILS)}]},
+                    'rightOf': {'type': 'string'},
+                    'leftOf': {'type': 'string'},
+                    'below': {'type': 'string'},
+                    'above': {'type': 'string'},
+                    'contains': {'type': 'array', 'items': {'type': 'string'}},
+                },
+            },
+        },
+    }
+
+
+def write_schema_file(ve_mod, path=None) -> pathlib.Path:
+    target = pathlib.Path(path) if path else (ROOT / 'assets' / 'spec.schema.json')
+    target.parent.mkdir(parents=True, exist_ok=True)
+    schema = generate_json_schema(ve_mod)
+    target.write_text(json.dumps(schema, ensure_ascii=False, indent=2) + '\n', encoding='utf-8')
+    return target

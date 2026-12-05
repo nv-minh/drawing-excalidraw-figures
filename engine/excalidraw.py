@@ -174,6 +174,7 @@ import icons as I
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 BUNDLE = ROOT / '.cache' / 'exca.bundle.js'
+VE_BUNDLE = ROOT / '.cache' / 've.bundle.js'
 
 BR_RE = re.compile(r'<br\s*/?>', re.I)
 FONTFACE_RE = re.compile(r'@font-face\s*\{[^}]*\}', re.S)
@@ -198,9 +199,11 @@ def _fix_mask_luminance(svg):
         i = [0]
 
         def sub_fill(fm):
-            v = fills[i[0]] if i[0] < len(fills) else fm.group(0)
+            idx = i[0]
             i[0] += 1
-            return f'fill="{v}"'
+            if idx < len(fills):
+                return f'fill="{fills[idx]}"'
+            return fm.group(0)
         return _FILL_ATTR_RE.sub(sub_fill, block)
     return _MASK_BLOCK_RE.sub(fix_block, svg)
 
@@ -290,13 +293,36 @@ PAGE = """<!DOCTYPE html><html><head><meta charset="utf-8">
 </head><body><div id="c"></div></body></html>"""
 
 
-def _ensure_bundle():
-    if BUNDLE.exists():
+VE_PAGE = """<!DOCTYPE html><html><head><meta charset="utf-8">
+<script>window.EXCALIDRAW_ASSET_PATH = '/node_modules/@excalidraw/excalidraw/dist/prod/';</script>
+<link rel="stylesheet" href="/assets/fonts/fonts.css">
+<script type="module" src="/.cache/ve.bundle.js"></script>
+</head><body><div id="c"></div></body></html>"""
+
+
+def _bundle_stale(target=BUNDLE):
+    if not target.exists():
+        return True
+    b_mtime = target.stat().st_mtime
+    for src in (ROOT / 'scripts' / 'excalidraw-bundle.mjs', ROOT / 'package.json'):
+        if src.exists() and src.stat().st_mtime > b_mtime:
+            return True
+    return False
+
+
+def _ensure_bundle(prefer_slim=False):
+    target = VE_BUNDLE if prefer_slim else BUNDLE
+    if not _bundle_stale(target):
         return
-    print('▸ dựng bundle Excalidraw (lần đầu, ~30s)')
+    # If node_modules isn't installed locally (e.g. prebuilt bundle only), keep existing bundle
+    if target.exists() and not (ROOT / 'node_modules').is_dir():
+        return
+    if prefer_slim and not target.exists() and BUNDLE.exists() and not (ROOT / 'node_modules').is_dir():
+        return
+    print('▸ dựng bundle Excalidraw (lần đầu, ~10s)')
     r = subprocess.run(['node', str(ROOT / 'scripts' / 'excalidraw-bundle.mjs')],
                        capture_output=True, text=True)
-    if r.returncode != 0 or not BUNDLE.exists():
+    if r.returncode != 0 or not target.exists():
         raise SystemExit(f'✗ không dựng được bundle Excalidraw:\n{r.stderr[:400]}')
 
 

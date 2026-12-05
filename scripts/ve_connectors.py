@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import copy
 import math
+import zlib
 
 ORTHO_ROUTES = ('hv', 'vh', 'hvh', 'vhv', 'u-top', 'u-bottom', 'u-left', 'u-right')
 U_ROUTES = {'u-top': 'top', 'u-bottom': 'bottom', 'u-left': 'left', 'u-right': 'right'}
@@ -20,17 +21,22 @@ BINDABLE_TYPES = ('rectangle', 'ellipse', 'diamond')
 
 
 # ───────────────────────── geometry helpers ─────────────────────────
-def fillet_corners(pts, radius=10):
+def fillet_corners(pts, radius=10, skip_indices=None):
     """Replace sharp corners in a 3+ point polyline with smooth tangent quadratic-Bezier arcs.
 
     Straight segments stay dead-straight (unlike Excalidraw's spline roundness which bows legs),
     while each turn receives a crisp arc of radius `r = min(radius, 0.42 * min(L1, L2))`.
+    Vertices in `skip_indices` (e.g. jump bridge arcs inserted beforehand) are left untouched.
     """
     if not radius or radius <= 0 or len(pts) < 3:
         return [tuple(p) for p in pts]
+    skip = set(skip_indices) if skip_indices else set()
     out = [tuple(pts[0])]
     for i in range(1, len(pts) - 1):
         p0, pc, p1 = pts[i - 1], pts[i], pts[i + 1]
+        if i in skip:
+            out.append(tuple(pc))
+            continue
         dx1, dy1 = pc[0] - p0[0], pc[1] - p0[1]
         dx2, dy2 = p1[0] - pc[0], p1[1] - pc[1]
         l1, l2 = math.hypot(dx1, dy1), math.hypot(dx2, dy2)
@@ -77,11 +83,18 @@ def _seg_intersect(p1, p2, q1, q2, end_margin=14.0):
     return None
 
 
-def apply_line_jumps(pts, other_segments, radius=6.0):
-    """Insert small semicircular bridge arcs wherever `pts` crosses `other_segments`."""
+def apply_line_jumps(pts, other_segments, radius=6.0, return_meta=False):
+    """Insert small semicircular bridge arcs wherever `pts` crosses `other_segments`.
+
+    Items in `other_segments` may be `(q0, q1)` or `(q0, q1, tag)`.
+    When `return_meta=True`, returns `(new_pts, jump_vertex_indices, hit_tags)`.
+    """
     if not other_segments or len(pts) < 2 or radius <= 0:
-        return [tuple(p) for p in pts]
+        res_pts = [tuple(p) for p in pts]
+        return (res_pts, set(), set()) if return_meta else res_pts
     out = [tuple(pts[0])]
+    jump_indices: set[int] = set()
+    hit_tags: set = set()
     for i in range(len(pts) - 1):
         p0, p1 = pts[i], pts[i + 1]
         dx, dy = p1[0] - p0[0], p1[1] - p0[1]
@@ -90,21 +103,21 @@ def apply_line_jumps(pts, other_segments, radius=6.0):
             out.append(tuple(p1))
             continue
         hits = []
-        for q0, q1 in other_segments:
+        for seg in other_segments:
+            q0, q1 = seg[0], seg[1]
+            tag = seg[2] if len(seg) > 2 else None
             res = _seg_intersect(p0, p1, q0, q1, end_margin=radius + 8.0)
             if res is not None:
-                hits.append(res)
+                hits.append((res[0], res[1], res[2], tag))
         if not hits:
             out.append(tuple(p1))
             continue
         hits.sort(key=lambda h: h[0])
-        # Deduplicate hits too close to each other
         kept = []
         for h in hits:
             if not kept or (h[0] - kept[-1][0]) * L >= radius * 2.6:
                 kept.append(h)
         ux, uy = dx / L, dy / L
-        # Perpendicular normal pointing visually "up" for horizontal or "left" for vertical
         nx, ny = -uy, ux
         if abs(dx) >= abs(dy):
             if ny > 0:
@@ -112,14 +125,17 @@ def apply_line_jumps(pts, other_segments, radius=6.0):
         else:
             if nx > 0:
                 nx, ny = -nx, -ny
-        for _t, ix, iy in kept:
+        for _t, ix, iy, tag in kept:
+            if tag is not None:
+                hit_tags.add(tag)
             for ang in (180, 135, 90, 45, 0):
                 rad = math.radians(ang)
                 ca, sa = math.cos(rad), math.sin(rad)
+                jump_indices.add(len(out))
                 out.append((ix + ux * (ca * radius) + nx * (sa * radius),
                             iy + uy * (ca * radius) + ny * (sa * radius)))
         out.append(tuple(p1))
-    return out
+    return (out, jump_indices, hit_tags) if return_meta else out
 
 
 def offset_polyline(pts, d):
@@ -156,8 +172,22 @@ def path_length(pts):
     return sum(math.hypot(pts[k + 1][0] - pts[k][0], pts[k + 1][1] - pts[k][1]) for k in range(len(pts) - 1))
 
 
-def point_along(pts, at=0.5):
-    """Return `(x, y, is_horizontal)` at fraction (`<= 1`) or distance (`> 1`) along `pts`."""
+def point_along(pts, at=0.5, curved=False):
+    """Return `(x, y, is_horizontal)` at fraction (`<= 1`) or distance (`> 1`) along `pts`.
+
+    When `curved=True` and `len(pts) == 3`, evaluates the quadratic Bezier curve so badges/pills
+    sit directly on Excalidraw's curved spline instead of floating on the unsmoothed control point.
+    """
+    if curved and len(pts) == 3:
+        p0, p1, p2 = pts
+        # Approximate curve arc length via 12 subdivisions
+        samples = []
+        for k in range(13):
+            u = k / 12.0
+            mu = 1.0 - u
+            samples.append((mu * mu * p0[0] + 2 * mu * u * p1[0] + u * u * p2[0],
+                            mu * mu * p0[1] + 2 * mu * u * p1[1] + u * u * p2[1]))
+        return point_along(samples, at, curved=False)
     segs = [(pts[k], pts[k + 1], math.hypot(pts[k + 1][0] - pts[k][0], pts[k + 1][1] - pts[k][1]))
             for k in range(len(pts) - 1)]
     tot = sum(s[2] for s in segs) or 1.0
@@ -177,10 +207,13 @@ def _u_route_pts(e, a, b, mep, lui):
     """Compute U-turn detour points (`u-top`, `u-bottom`, `u-left`, `u-right`)."""
     r = e['route']
     side = U_ROUTES[r]
-    fs = e.get('fromSide', side)
-    ts = e.get('toSide', side)
-    p = mep(a, fs, e.get('fromAt', 0.5))
-    q = mep(b, ts, e.get('toAt', 0.5))
+    # Only honor explicit user-pinned sides; auto-spread sides must never force a U-turn to slide along a border
+    fs = side if (e.get('_spread_from') or not e.get('fromSide')) else e['fromSide']
+    ts = side if (e.get('_spread_to') or not e.get('toSide')) else e['toSide']
+    fa = 0.5 if e.get('_spread_from') else e.get('fromAt', 0.5)
+    ta = 0.5 if e.get('_spread_to') else e.get('toAt', 0.5)
+    p = mep(a, fs, fa)
+    q = mep(b, ts, ta)
     clr = e.get('clearance', 36)
     sh = e.get('shift', 0)
     if r == 'u-top':
@@ -195,8 +228,31 @@ def _u_route_pts(e, a, b, mep, lui):
     else:  # u-right
         mx = max(a['x'] + a['w'] + a.get('padR', 0), b['x'] + b['w'] + b.get('padR', 0), p[0], q[0]) + clr + sh
         mid = [(mx, p[1]), (mx, q[1])]
-    p2, q2 = lui(p, mid[0]), lui(q, mid[-1])
+    p_ref = mid[0] if math.hypot(mid[0][0] - p[0], mid[0][1] - p[1]) > 1e-3 else mid[-1]
+    q_ref = mid[-1] if math.hypot(mid[-1][0] - q[0], mid[-1][1] - q[1]) > 1e-3 else mid[0]
+    p2, q2 = lui(p, p_ref), lui(q, q_ref)
     return [p2] + mid + [q2], True
+
+
+def _slides_along_border(pts, a, b):
+    """Detect orthogonal candidate whose first/last leg slides parallel along a/b's border."""
+    if len(pts) < 3:
+        return False
+
+    def _near_edge(p0, p1, box):
+        dx, dy = p1[0] - p0[0], p1[1] - p0[1]
+        if math.hypot(dx, dy) < 6:
+            return False
+        bx0, by0, bx1, by1 = box['x'], box['y'], box['x'] + box['w'], box['y'] + box['h']
+        if abs(dx) < 2:  # vertical segment near left/right border of box overlapping y range
+            if (abs(p0[0] - bx0) < 9 or abs(p0[0] - bx1) < 9) and min(p0[1], p1[1]) < by1 - 2 and max(p0[1], p1[1]) > by0 + 2:
+                return True
+        elif abs(dy) < 2:  # horizontal segment near top/bottom border of box overlapping x range
+            if (abs(p0[1] - by0) < 9 or abs(p0[1] - by1) < 9) and min(p0[0], p1[0]) < bx1 - 2 and max(p0[0], p1[0]) > bx0 + 2:
+                return True
+        return False
+
+    return _near_edge(pts[0], pts[1], a) or _near_edge(pts[-2], pts[-1], b)
 
 
 def auto_route_arrow(e, a, b, than, base_duong, xuyen_fn):
@@ -206,6 +262,15 @@ def auto_route_arrow(e, a, b, than, base_duong, xuyen_fn):
     p_str, _ = base_duong(base, a, b)
     if xuyen_fn(p_str, a, b, than, co=-8) is None:
         return p_str, False
+
+    # Strip auto-spread synthetic sides when exploring alternate routing families so they never slide along borders
+    alt_base = dict(base)
+    if alt_base.get('_spread_from'):
+        alt_base.pop('fromSide', None)
+        alt_base.pop('fromAt', None)
+    if alt_base.get('_spread_to'):
+        alt_base.pop('toSide', None)
+        alt_base.pop('toAt', None)
 
     ca_x, ca_y = a['x'] + a['w'] / 2, a['y'] + a['h'] / 2
     cb_x, cb_y = b['x'] + b['w'] / 2, b['y'] + b['h'] / 2
@@ -230,10 +295,11 @@ def auto_route_arrow(e, a, b, than, base_duong, xuyen_fn):
     best = None
     best_len = 1e18
     for cand in cands:
-        spec_c = dict(base, **cand)
+        spec_c = dict(alt_base, **cand)
         pts, sharp = base_duong(spec_c, a, b)
+        if _slides_along_border(pts, a, b):
+            continue
         if xuyen_fn(pts, a, b, than, co=-10) is None:
-            # Prefer fewer turns slightly (tie-break by total length + small penalty per segment)
             score = path_length(pts) + (len(pts) - 2) * 14
             if score < best_len:
                 best_len = score
@@ -241,14 +307,21 @@ def auto_route_arrow(e, a, b, than, base_duong, xuyen_fn):
     if best is not None:
         return best
 
-    # Fallback: curved bend detours
-    for bnd in (55, -55, 95, -95, 145, -145):
-        pts, sharp = base_duong(dict(base, bend=bnd), a, b)
-        if xuyen_fn(pts, a, b, than, co=-8) is None:
+    # Fallback: curved bend detours — test sampled quadratic Bezier curve (not just control polygon)
+    for bnd in (55, -55, 95, -95, 145, -145, 200, -200):
+        pts, sharp = base_duong(dict(alt_base, bend=bnd), a, b)
+        if len(pts) == 3:
+            p0, p1, p2 = pts
+            curve_pts = [((1 - u) ** 2 * p0[0] + 2 * (1 - u) * u * p1[0] + u * u * p2[0],
+                          (1 - u) ** 2 * p0[1] + 2 * (1 - u) * u * p1[1] + u * u * p2[1])
+                         for u in (0.0, 0.25, 0.5, 0.75, 1.0)]
+        else:
+            curve_pts = pts
+        if xuyen_fn(curve_pts, a, b, than, co=-8) is None:
             return pts, sharp
 
     # Final fallback: standard orthogonal route
-    return base_duong(dict(base, route='hvh' if horiz else 'vhv'), a, b)
+    return base_duong(dict(alt_base, route='hvh' if horiz else 'vhv'), a, b)
 
 
 # ───────────────────────── auto port spread ─────────────────────────
@@ -263,7 +336,7 @@ def _infer_side(shape, tx, ty):
     return 'bottom' if dy >= 0 else 'top'
 
 
-def spread_arrow_ports(els, hinh):
+def spread_arrow_ports(els, hinh, auto_route=False):
     """Auto-distribute `fromAt`/`toAt` when multiple unpinned arrows share one side of a shape.
 
     Mutates shallow copies of arrow dicts in a returned list so original spec dicts stay intact.
@@ -285,7 +358,7 @@ def spread_arrow_ports(els, hinh):
         ca = (A['x'] + A['w'] / 2, A['y'] + A['h'] / 2)
         cb = (B['x'] + B['w'] / 2, B['y'] + B['h'] / 2)
         r = e.get('route')
-        is_ortho = r in ORTHO_ROUTES or r == 'auto'
+        is_ortho = (r in ORTHO_ROUTES) or (r == 'auto') or (auto_route and r is None)
         # Source end
         if e.get('fromAt') is None:
             fs = e.get('fromSide') or (U_ROUTES[r] if r in U_ROUTES else _infer_side(A, *cb))
@@ -346,23 +419,29 @@ def spread_arrow_ports(els, hinh):
             lo, hi = (0.18, 0.82) if k >= 4 else (0.22, 0.78)
             slots = [round(lo + (hi - lo) * i / (k - 1), 3) for i in range(k)]
 
-        # Gently nudge away from any explicitly pinned port on this side
-        used = pinned.get((sid, side), [])
+        # Gently nudge away from any explicitly pinned port on this side while preserving monotonic spacing
+        used = sorted(pinned.get((sid, side), []))
         if used:
             adj = []
             for s in slots:
                 for u in used:
                     if abs(s - u) < 0.08:
-                        s = min(0.88, s + 0.1) if s >= u else max(0.12, s - 0.1)
+                        s = min(0.88, u + 0.09) if s >= u else max(0.12, u - 0.09)
+                if adj and s < adj[-1] + 0.06:
+                    s = min(0.90, adj[-1] + 0.06)
                 adj.append(round(s, 3))
             slots = adj
 
-        for (idx, role, _oc, _oid, _ex, _or), at in zip(items, slots):
+        for (idx, role, _oc, _oid, has_ex, _or), at in zip(items, slots):
             e_mut = out[idx]
             if role == 'from':
+                if not has_ex:
+                    e_mut['_spread_from'] = True
                 e_mut['fromSide'] = side
                 e_mut['fromAt'] = at
             else:
+                if not has_ex:
+                    e_mut['_spread_to'] = True
                 e_mut['toSide'] = side
                 e_mut['toAt'] = at
     return out
@@ -443,15 +522,27 @@ def _expand_bus(e, hinh, mep, lui, chet, mode='fanout'):
             out.append(trunk)
             if e.get('text'):
                 sz = e.get('size', 15)
-                out.append({'t': 'text', 'x': (hp_c[0] + sx) / 2, 'y': hp[1] - sz * 1.35 - 4,
+                lines_t = str(e['text']).count('\n') + 1
+                out.append({'t': 'text', 'x': (hp_c[0] + sx) / 2 + e.get('labelDx', 0),
+                            'y': hp[1] - lines_t * sz * 1.35 - 4 + e.get('labelDy', 0),
                             'text': str(e['text']), 'size': sz, 'color': e.get('labelColor', c), 'align': 'center'})
             if e.get('step') is not None:
                 out.append({'t': 'badge', 'x': (hp_c[0] + sx) / 2 - 12, 'y': hp[1] - 12, 'd': 24,
                             'n': e['step'], 'size': 14, 'color': e.get('stepColor', c)})
+            if e.get('pill') or e.get('protocol'):
+                ptxt = str(e.get('pill') or e.get('protocol'))
+                psz = e.get('pillSize', 14)
+                pw = max(sum(0.66 if ch.isupper() else 0.54 for ch in l) for l in ptxt.split('\n')) * psz + 20
+                ph = max(24, round((ptxt.count('\n') + 1) * psz * 1.35 + 10))
+                out.append({'t': 'box', 'id': f'fo_{hub_id}~gly~pl',
+                            'x': (hp_c[0] + sx) / 2 - pw / 2 + e.get('pillDx', 0),
+                            'y': hp[1] - ph / 2 + e.get('pillDy', 0), 'w': pw, 'h': ph,
+                            'text': ptxt, 'size': psz, 'color': e.get('pillColor', c),
+                            'fill': e.get('pillFill', 'soft'), 'weight': 1.5, 'rough': 0})
         else:
             trunk_arr = {'t': 'arrow', 'points': [[sx, hp[1]], [hp_c[0], hp_c[1]]],
                          'color': c, 'weight': w, 'dashed': dashed, 'dotted': dotted,
-                         'head': e.get('head', 'arrow'), 'bar': True}
+                         'head': e.get('head', 'arrow'), 'bar': True, '_bind_to': hub_id}
             for k in ('text', 'size', 'labelColor', 'labelAt', 'labelDx', 'labelDy', 'step', 'stepColor', 'pill', 'protocol', 'labelStyle', 'double'):
                 if k in e:
                     trunk_arr[k] = e[k]
@@ -475,6 +566,7 @@ def _expand_bus(e, hinh, mep, lui, chet, mode='fanout'):
             qc = lui(q, (sx, q[1]))
             bc = spec.get('color', c)
             bd = spec.get('dashed', dashed)
+            bdot = spec.get('dotted', dotted)
             if r_top and not used_top and abs(q[1] - p_lo) < 1e-6:
                 used_top = True
                 br_pts = [[sx, sp_lo], [sx, q[1]], [qc[0], qc[1]]]
@@ -488,39 +580,54 @@ def _expand_bus(e, hinh, mep, lui, chet, mode='fanout'):
                 br_cr = 0
             if is_out:
                 br = {'t': 'arrow', 'points': br_pts,
-                      'color': bc, 'weight': spec.get('weight', w), 'dashed': bd, 'dotted': dotted,
+                      'color': bc, 'weight': spec.get('weight', w), 'dashed': bd, 'dotted': bdot,
                       'head': spec.get('head', e.get('head', 'arrow')), 'bar': True,
                       '_bind_to': spec['id']}
                 if br_cr:
                     br['corner'] = br_cr
                 if spec.get('text'):
+                    sz_b = spec.get('size', e.get('size', 15))
+                    lines_b = str(spec['text']).count('\n') + 1
                     br['text'] = spec['text']
-                    br['size'] = spec.get('size', e.get('size', 15))
-                    br.setdefault('labelDy', spec.get('labelDy', -14))
+                    br['size'] = sz_b
+                    br.setdefault('labelDy', spec.get('labelDy', -(round(lines_b * sz_b * 1.35 / 2) + 4)))
                     if 'labelAt' in spec:
                         br['labelAt'] = spec['labelAt']
                     elif br_cr:
-                        # Place label centered over the horizontal leg (not at the corner turn!)
                         horiz_len = abs(qc[0] - sx)
                         tot_len = br_cr + horiz_len
                         br['labelAt'] = round((br_cr + horiz_len * 0.5) / max(tot_len, 1), 3)
-                for k in ('labelColor', 'step', 'stepColor', 'pill', 'protocol', 'labelStyle', 'double'):
+                for k in ('labelColor', 'labelDx', 'step', 'stepColor', 'pill', 'protocol', 'labelStyle', 'double'):
                     if k in spec:
                         br[k] = spec[k]
                 out.append(br)
             else:
                 in_pts = list(reversed(br_pts))
                 br = {'t': 'line', 'points': in_pts,
-                      'color': bc, 'weight': spec.get('weight', w), 'dashed': bd, 'dotted': dotted}
+                      'color': bc, 'weight': spec.get('weight', w), 'dashed': bd, 'dotted': bdot}
                 if br_cr:
                     br['corner'] = br_cr
                 out.append(br)
                 if spec.get('text'):
                     sz = spec.get('size', e.get('size', 15))
-                    out.append({'t': 'text', 'x': (qc[0] + sx) / 2, 'y': q[1] - sz * 1.35 - 4,
+                    lines_b = str(spec['text']).count('\n') + 1
+                    out.append({'t': 'text', 'x': (qc[0] + sx) / 2 + spec.get('labelDx', 0),
+                                'y': q[1] - lines_b * sz * 1.35 - 4 + spec.get('labelDy', 0),
                                 'text': str(spec['text']), 'size': sz, 'color': spec.get('labelColor', bc), 'align': 'center'})
+                if spec.get('step') is not None:
+                    out.append({'t': 'badge', 'x': (qc[0] + sx) / 2 - 11, 'y': q[1] - 11, 'd': 22,
+                                'n': spec['step'], 'size': 13, 'color': spec.get('stepColor', bc)})
+                if spec.get('pill') or spec.get('protocol'):
+                    ptxt = str(spec.get('pill') or spec.get('protocol'))
+                    psz = spec.get('pillSize', 14)
+                    pw = max(sum(0.66 if ch.isupper() else 0.54 for ch in l) for l in ptxt.split('\n')) * psz + 20
+                    ph = max(24, round((ptxt.count('\n') + 1) * psz * 1.35 + 10))
+                    out.append({'t': 'box', 'id': f"fi_{spec['id']}~gly~pl",
+                                'x': (qc[0] + sx) / 2 - pw / 2, 'y': q[1] - ph / 2, 'w': pw, 'h': ph,
+                                'text': ptxt, 'size': psz, 'color': spec.get('pillColor', bc),
+                                'fill': spec.get('pillFill', 'soft'), 'weight': 1.5, 'rough': 0})
     else:
-        # Vertical flow (down/up): horizontal spine at sy
+        # Vertical flow (down/up): horizontal spine at sy (with rounded outermost elbows when corner > 0)
         if hub_side == 'bottom':
             near_y = min(q[1] for q in peer_pts)
         else:
@@ -533,7 +640,9 @@ def _expand_bus(e, hinh, mep, lui, chet, mode='fanout'):
                         'color': c, 'weight': w, 'dashed': dashed, 'dotted': dotted})
             if e.get('text'):
                 sz = e.get('size', 15)
-                out.append({'t': 'text', 'x': hp[0] + 10, 'y': (hp_c[1] + sy) / 2 - sz * 0.65,
+                lines_t = str(e['text']).count('\n') + 1
+                out.append({'t': 'text', 'x': hp[0] + 10 + e.get('labelDx', 0),
+                            'y': (hp_c[1] + sy) / 2 - lines_t * sz * 0.65 + e.get('labelDy', 0),
                             'text': str(e['text']), 'size': sz, 'color': e.get('labelColor', c), 'align': 'left'})
             if e.get('step') is not None:
                 out.append({'t': 'badge', 'x': hp[0] - 11, 'y': (hp_c[1] + sy) / 2 - 11, 'd': 22,
@@ -541,47 +650,89 @@ def _expand_bus(e, hinh, mep, lui, chet, mode='fanout'):
         else:
             trunk_arr = {'t': 'arrow', 'points': [[hp[0], sy], [hp_c[0], hp_c[1]]],
                          'color': c, 'weight': w, 'dashed': dashed, 'dotted': dotted,
-                         'head': e.get('head', 'arrow'), 'bar': True}
+                         'head': e.get('head', 'arrow'), 'bar': True, '_bind_to': hub_id}
             for k in ('text', 'size', 'labelColor', 'labelAt', 'labelDx', 'labelDy', 'step', 'stepColor', 'pill', 'protocol', 'labelStyle', 'double'):
                 if k in e:
                     trunk_arr[k] = e[k]
             out.append(trunk_arr)
         x_lo, x_hi = min(xs), max(xs)
-        if x_hi - x_lo > 2:
-            out.append({'t': 'line', 'points': [[x_lo, sy], [x_hi, sy]],
+        peer_xs = [q[0] for q in peer_pts]
+        p_lo, p_hi = min(peer_xs), max(peer_xs)
+        r_left = min(corner, abs(near_y - sy) * 0.45, (p_hi - p_lo) * 0.3) if (corner > 0 and p_lo == x_lo and hp[0] > p_lo + 4 and len(peers) >= 2) else 0
+        r_right = min(corner, abs(near_y - sy) * 0.45, (p_hi - p_lo) * 0.3) if (corner > 0 and p_hi == x_hi and hp[0] < p_hi - 4 and len(peers) >= 2) else 0
+        if r_left < 3:
+            r_left = 0
+        if r_right < 3:
+            r_right = 0
+        sp_lo, sp_hi = x_lo + r_left, x_hi - r_right
+        if sp_hi - sp_lo > 2:
+            out.append({'t': 'line', 'points': [[sp_lo, sy], [sp_hi, sy]],
                         'color': c, 'weight': w, 'dashed': dashed, 'dotted': dotted})
+        used_l, used_r = False, False
         for spec, q in zip(peers, peer_pts):
             qc = lui(q, (q[0], sy))
             bc = spec.get('color', c)
             bd = spec.get('dashed', dashed)
+            bdot = spec.get('dotted', dotted)
+            if r_left and not used_l and abs(q[0] - p_lo) < 1e-6:
+                used_l = True
+                br_pts = [[sp_lo, sy], [q[0], sy], [qc[0], qc[1]]]
+                br_cr = r_left
+            elif r_right and not used_r and abs(q[0] - p_hi) < 1e-6:
+                used_r = True
+                br_pts = [[sp_hi, sy], [q[0], sy], [qc[0], qc[1]]]
+                br_cr = r_right
+            else:
+                br_pts = [[q[0], sy], [qc[0], qc[1]]]
+                br_cr = 0
             if is_out:
-                br = {'t': 'arrow', 'points': [[q[0], sy], [qc[0], qc[1]]],
-                      'color': bc, 'weight': spec.get('weight', w), 'dashed': bd, 'dotted': dotted,
+                br = {'t': 'arrow', 'points': br_pts,
+                      'color': bc, 'weight': spec.get('weight', w), 'dashed': bd, 'dotted': bdot,
                       'head': spec.get('head', e.get('head', 'arrow')), 'bar': True,
                       '_bind_to': spec['id']}
+                if br_cr:
+                    br['corner'] = br_cr
                 if spec.get('text'):
+                    sz_b = spec.get('size', e.get('size', 15))
+                    tw_b = max((len(l) for l in str(spec['text']).split('\n')), default=1) * sz_b * 0.56
                     br['text'] = spec['text']
-                    br['size'] = spec.get('size', e.get('size', 15))
-                    br.setdefault('labelDx', spec.get('labelDx', 12))
-                for k in ('labelColor', 'step', 'stepColor', 'pill', 'protocol', 'labelStyle', 'double'):
+                    br['size'] = sz_b
+                    br['labelDx'] = spec.get('labelDx', round(tw_b / 2 + 8))
+                    if 'labelAt' in spec:
+                        br['labelAt'] = spec['labelAt']
+                    elif br_cr:
+                        vert_len = abs(qc[1] - sy)
+                        br['labelAt'] = round((br_cr + vert_len * 0.5) / max(br_cr + vert_len, 1), 3)
+                for k in ('labelColor', 'labelDy', 'step', 'stepColor', 'pill', 'protocol', 'labelStyle', 'double'):
                     if k in spec:
                         br[k] = spec[k]
                 out.append(br)
             else:
-                out.append({'t': 'line', 'points': [[qc[0], qc[1]], [q[0], sy]],
-                            'color': bc, 'weight': spec.get('weight', w), 'dashed': bd, 'dotted': dotted})
+                in_pts = list(reversed(br_pts))
+                br = {'t': 'line', 'points': in_pts,
+                      'color': bc, 'weight': spec.get('weight', w), 'dashed': bd, 'dotted': bdot}
+                if br_cr:
+                    br['corner'] = br_cr
+                out.append(br)
                 if spec.get('text'):
                     sz = spec.get('size', e.get('size', 15))
-                    out.append({'t': 'text', 'x': q[0] + 10, 'y': (qc[1] + sy) / 2 - sz * 0.65,
+                    lines_b = str(spec['text']).count('\n') + 1
+                    out.append({'t': 'text', 'x': q[0] + 10 + spec.get('labelDx', 0),
+                                'y': (qc[1] + sy) / 2 - lines_b * sz * 0.65 + spec.get('labelDy', 0),
                                 'text': str(spec['text']), 'size': sz, 'color': spec.get('labelColor', bc), 'align': 'left'})
+                if spec.get('step') is not None:
+                    out.append({'t': 'badge', 'x': q[0] - 11, 'y': (qc[1] + sy) / 2 - 11, 'd': 22,
+                                'n': spec['step'], 'size': 13, 'color': spec.get('stepColor', bc)})
     return out
 
 
 def _expand_pair(e, hinh, chet):
     """Expand `pair`: two parallel (or symmetrically curved) request/reply arrows between `from` and `to`."""
     a_id, b_id = e.get('from'), e.get('to')
-    if a_id not in hinh or b_id not in hinh:
-        chet(f"pair: from='{a_id}' or to='{b_id}' matches no id")
+    if a_id not in hinh:
+        chet(f"pair: from='{a_id}' matches no id")
+    if b_id not in hinh:
+        chet(f"pair: to='{b_id}' matches no id")
     A, B = hinh[a_id], hinh[b_id]
     dx = (B['x'] + B['w'] / 2) - (A['x'] + A['w'] / 2)
     dy = (B['y'] + B['h'] / 2) - (A['y'] + A['h'] / 2)
@@ -600,10 +751,50 @@ def _expand_pair(e, hinh, chet):
     res = {'t': 'arrow', 'from': b_id, 'to': a_id, 'color': c_res, 'weight': e.get('resWeight', w), 'size': sz,
            'dashed': e.get('resDashed', True), '_no_spread': True}
 
+    explicit_fs = e.get('fromSide')
+    explicit_ts = e.get('toSide')
+    same_side = bool(explicit_fs and explicit_ts and explicit_fs == explicit_ts)
+    label_horiz = (explicit_fs in ('top', 'bottom')) if same_side else horiz
+
     if curved:
         bnd = e.get('bend', 24)
         req['bend'] = bnd
         res['bend'] = bnd
+    elif same_side:
+        # Nest parallel same-side U-turns so req & res never cross or overlap each other
+        is_u = e.get('route') in U_ROUTES
+        base_clr = float(e.get('clearance', 36))
+        if explicit_fs in ('top', 'bottom'):
+            a_first = dx >= 0
+            a_in, b_in = (at_b, at_a) if a_first else (at_a, at_b)
+            a_out, b_out = (at_a, at_b) if a_first else (at_b, at_a)
+            req_is_outer = explicit_fs == 'top'
+        else:
+            a_first = dy >= 0
+            a_in, b_in = (at_b, at_a) if a_first else (at_a, at_b)
+            a_out, b_out = (at_a, at_b) if a_first else (at_b, at_a)
+            req_is_outer = explicit_fs == 'left'
+        if req_is_outer:
+            req.update(fromSide=explicit_fs, toSide=explicit_ts, fromAt=a_out, toAt=b_out)
+            res.update(fromSide=explicit_ts, toSide=explicit_fs, fromAt=b_in, toAt=a_in)
+            if is_u or 'clearance' in e:
+                req['clearance'] = round(base_clr + 22.0, 1)
+                res['clearance'] = round(base_clr, 1)
+        else:
+            req.update(fromSide=explicit_fs, toSide=explicit_ts, fromAt=a_in, toAt=b_in)
+            res.update(fromSide=explicit_ts, toSide=explicit_fs, fromAt=b_out, toAt=a_out)
+            if is_u or 'clearance' in e:
+                req['clearance'] = round(base_clr, 1)
+                res['clearance'] = round(base_clr + 22.0, 1)
+    elif explicit_fs or explicit_ts:
+        if horiz:
+            def_fs, def_ts = ('right', 'left') if dx >= 0 else ('left', 'right')
+        else:
+            def_fs, def_ts = ('bottom', 'top') if dy >= 0 else ('top', 'bottom')
+        fs = explicit_fs or def_fs
+        ts = explicit_ts or def_ts
+        req.update(fromSide=fs, toSide=ts, fromAt=at_a, toAt=at_a)
+        res.update(fromSide=ts, toSide=fs, fromAt=at_b, toAt=at_b)
     elif horiz:
         fs, ts = ('right', 'left') if dx >= 0 else ('left', 'right')
         req.update(fromSide=fs, toSide=ts, fromAt=at_a, toAt=at_a)
@@ -617,7 +808,7 @@ def _expand_pair(e, hinh, chet):
         req['text'] = e['req']
         lines_req = str(e['req']).count('\n') + 1
         if not curved:
-            if horiz:
+            if label_horiz:
                 req['labelDy'] = -(round(lines_req * sz * 1.35 / 2) + 6)
             else:
                 req['labelDx'] = -(round(max(len(l) for l in str(e['req']).split('\n')) * sz * 0.52 / 2) + 12)
@@ -625,7 +816,7 @@ def _expand_pair(e, hinh, chet):
         res['text'] = e['res']
         lines_res = str(e['res']).count('\n') + 1
         if not curved:
-            if horiz:
+            if label_horiz:
                 res['labelDy'] = round(lines_res * sz * 1.35 / 2) + 6
             else:
                 res['labelDx'] = round(max(len(l) for l in str(e['res']).split('\n')) * sz * 0.52 / 2) + 12
@@ -636,6 +827,10 @@ def _expand_pair(e, hinh, chet):
     for k, dst_k in (('resStep', 'step'), ('resPill', 'pill'), ('resHead', 'head'), ('labelStyle', 'labelStyle')):
         if k in e:
             res[dst_k] = e[k]
+    for k in ('route', 'elbow', 'corner', 'double', 'jump', 'opacity', 'labelColor', 'clearance'):
+        if k in e:
+            req.setdefault(k, e[k])
+            res.setdefault(k, e[k])
     return [req, res]
 
 
@@ -654,7 +849,7 @@ def expand_high_level_connectors(els, hinh, mep, lui, chet, bung_fn):
 
 
 # ───────────────────────── edge decorations ─────────────────────────
-def build_edge_decorations(e, i, pts, c_hex, mau, nen, rong_chu, tint_fails, accent_tokens):
+def build_edge_decorations(e, i, pts, c_hex, mau, nen, rong_chu, tint_fails, accent_tokens, curved=False):
     """Build optional `step` circular badge and `pill`/`protocol` chip on an arrow.
 
     Returns `(extra_skeleton_elements, suppress_default_label)`.
@@ -678,16 +873,15 @@ def build_edge_decorations(e, i, pts, c_hex, mau, nen, rong_chu, tint_fails, acc
         lines = str(pill_txt).split('\n')
         pw = max((sum(0.66 if ch.isupper() else 0.54 for ch in l) for l in lines), default=1) * sz + 24
         ph = max(26, round(len(lines) * sz * 1.35 + 12))
-        default_at = 0.5 if (suppress_label or not e.get('text')) else 0.28
+        default_at = 0.5 if (suppress_label or not e.get('text')) else 0.24
         at = e.get('pillAt', e.get('labelAt', default_at) if suppress_label else default_at)
-        px, py, _horiz = point_along(pts, at)
+        px, py, _horiz = point_along(pts, at, curved=curved)
         px += e.get('pillDx', e.get('labelDx', 0) if suppress_label else 0)
         py += e.get('pillDy', e.get('labelDy', 0) if suppress_label else 0)
         pfill = e.get('pillFill', 'soft')
         pcol = e.get('pillColor', color_tok)
         p_bg = nen(pfill)
         p_sc = mau(pcol)
-        # Ensure text inside pill has crisp contrast in both themes
         t_sc = mau(e.get('labelColor', pcol))
         if pfill != 'soft' and (p_bg.lower(), t_sc.lower()) in tint_fails:
             t_sc = mau('ink')
@@ -711,11 +905,18 @@ def build_edge_decorations(e, i, pts, c_hex, mau, nen, rong_chu, tint_fails, acc
         s_bg = nen(sf_tok)
         s_sc = mau(sc_tok)
         t_sc = mau('ink') if (sf_tok != 'soft' and (s_bg.lower(), s_sc.lower()) in tint_fails) else s_sc
-        has_mid = bool(e.get('text') or pill_txt)
+        has_text = bool(e.get('text')) and not suppress_label
+        has_mid = bool(has_text or pill_txt)
         p_len = path_length(pts)
-        default_at = 0.18 if (has_mid and p_len >= 95) else 0.5
+        if has_mid and p_len >= 95:
+            default_at = 0.18
+        elif has_text and not pill_txt:
+            # Avoid landing directly on top of the centered bound arrow label on short arrows
+            default_at = 0.22
+        else:
+            default_at = 0.5
         at = e.get('stepAt', e.get('badgeAt', default_at))
-        bx, by, _ = point_along(pts, at)
+        bx, by, _ = point_along(pts, at, curved=curved)
         # If step badge would collide with the pill on the same arrow, dock it cleanly to the pill's left edge
         if pill_box is not None and e.get('stepAt') is None and e.get('badgeAt') is None:
             px0, py0, pw0, ph0 = pill_box
@@ -791,30 +992,34 @@ def attach_excalidraw_editability(rendered_els, hinh, lint_arrows, arrow_id_map)
         if direct and direct.get('type') in BINDABLE_TYPES:
             bind_target_cache[sid] = direct
             return direct
-        # Primary bindable shape inside the component's group covering >= 55% of anchor
+        # Primary bindable shape inside the component's group covering >= 55% of anchor.
+        # Skip multi-compartment entities (`~hdr` + fields) so a full-height hitbox is synthesized instead.
         gid = f'grp_{sid}'
         grp_els = by_group.get(gid, [])
+        is_entity = any(str(g_el.get('id', '')).endswith('~hdr') for g_el in grp_els)
         best = None
         best_area = 0.0
-        for g_el in grp_els:
-            if g_el.get('type') not in BINDABLE_TYPES:
-                continue
-            eid = str(g_el.get('id', ''))
-            if '~ico~' in eid or '~gly~' in eid:
-                continue
-            area = float(g_el.get('width', 0)) * float(g_el.get('height', 0))
-            if (g_el.get('width', 0) >= anchor['w'] * 0.55
-                    and g_el.get('height', 0) >= anchor['h'] * 0.55
-                    and area > best_area):
-                best = g_el
-                best_area = area
+        if not is_entity:
+            for g_el in grp_els:
+                if g_el.get('type') not in BINDABLE_TYPES:
+                    continue
+                eid = str(g_el.get('id', ''))
+                if '~ico~' in eid or '~gly~' in eid:
+                    continue
+                area = float(g_el.get('width', 0)) * float(g_el.get('height', 0))
+                # Use `>=` so back-to-front `m_stack` selects the front-most box (`id~0`)
+                if (g_el.get('width', 0) >= anchor['w'] * 0.55
+                        and g_el.get('height', 0) >= anchor['h'] * 0.55
+                        and area >= best_area):
+                    best = g_el
+                    best_area = area
         if best is not None:
             bind_target_cache[sid] = best
             return best
-        # Pure-line silhouette (db, bucket, queue, pipe, cloud, gateway, etc.):
+        # Pure-line silhouette (db, bucket, queue, pipe, cloud, gateway, entity, etc.):
         # create a transparent bindable rectangle in the same group (ONLY in .excalidraw!)
         hb_id = sid if sid not in by_id else f'{sid}~bind'
-        seed_val = (abs(hash(hb_id)) % 900000) + 1000
+        seed_val = (zlib.crc32(hb_id.encode('utf-8')) % 900000) + 1000
         hb = {
             'id': hb_id, 'type': 'rectangle',
             'x': anchor['x'], 'y': anchor['y'],
@@ -858,11 +1063,29 @@ def attach_excalidraw_editability(rendered_els, hinh, lint_arrows, arrow_id_map)
         ar = by_id.get(ar_id) if ar_id else None
         if not ar or ar.get('type') != 'arrow' or len(pts) < 2:
             continue
-        if a_id and a_id in hinh:
-            t_start = _find_or_make_target(a_id)
-            if t_start is not None:
-                ar['startBinding'] = _make_binding(t_start, pts[0])
-                _add_bound(t_start, ar['id'])
+        is_double = bool(spec.get('double'))
+        if is_double:
+            # Group the two parallel rails with the tip arrow; never bind startBinding onto the 18px end-tip stub!
+            dgid = f'grp_dbl_{idx}'
+            for part_id in (ar_id, f'{ar_id}~gly~d0', f'{ar_id}~gly~d1', f'{ar_id}~gly~tail'):
+                pel = by_id.get(part_id)
+                if pel is not None:
+                    cur = list(pel.get('groupIds') or [])
+                    if dgid not in cur:
+                        cur.append(dgid)
+                    pel['groupIds'] = cur
+            tail_el = by_id.get(f'{ar_id}~gly~tail')
+            if tail_el is not None and a_id and a_id in hinh:
+                t_start = _find_or_make_target(a_id)
+                if t_start is not None:
+                    tail_el['startBinding'] = _make_binding(t_start, pts[0])
+                    _add_bound(t_start, tail_el['id'])
+        else:
+            if a_id and a_id in hinh:
+                t_start = _find_or_make_target(a_id)
+                if t_start is not None:
+                    ar['startBinding'] = _make_binding(t_start, pts[0])
+                    _add_bound(t_start, ar['id'])
         target_b = b_id or spec.get('_bind_to')
         if target_b and target_b in hinh:
             t_end = _find_or_make_target(target_b)
