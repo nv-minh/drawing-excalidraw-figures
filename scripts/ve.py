@@ -3,7 +3,8 @@
 
     python3 scripts/ve.py <spec.json> [spec2.json ...] [--out DIR] [--col N] [--lib file.excalidrawlib] [--open]
     python3 scripts/ve.py --check            check Python, Playwright, Chromium; prints the fix command for each
-    python3 scripts/ve.py --icons            list the available icons
+    python3 scripts/ve.py --icons            list the available brand logos and vector icons
+    python3 scripts/ve.py --presets          list the 10-domain technical presets for `t: "node"`
     python3 scripts/ve.py a.json b.json --page out.html|out.pdf [--title T] [--caption C]
                                              every figure on one page, each under its spec's "caption"
     python3 scripts/ve.py a.json --extract-labels en   write a.en.labels.json (label -> translation)
@@ -28,7 +29,23 @@ ROOT = next((p for p in (SKILL, *SKILL.parents) if (p / 'engine' / 'excalidraw.p
             SKILL.parents[2])
 sys.path.insert(0, str(ROOT / 'engine'))
 import theme as T        # noqa: E402
+import ve_components as VC  # noqa: E402
 X = None                 # engine/excalidraw.py, loaded by _engine(): it imports Playwright at the top
+_ENG_ICONS = None
+ICON_STYLE = 'brand'     # 'brand' | 'vector' | 'none' — spec-level default, overridable per element
+PRESETS = VC.PRESETS
+
+
+def _engine_icons():
+    """Load engine/icons.py lazily for optional local @iconify-json/logos fallback (zero Playwright)."""
+    global _ENG_ICONS
+    if _ENG_ICONS is None:
+        try:
+            import icons as _ic
+            _ENG_ICONS = _ic
+        except Exception:
+            _ENG_ICONS = False
+    return _ENG_ICONS or None
 
 
 # One command, with THIS interpreter: `pip` on PATH often belongs to another Python than `python3`.
@@ -242,10 +259,18 @@ def _khung(e, **kw):
 
 
 def m_frame(e):
-    out = [dict(e, t='box', text=None, sharp=e.get('sharp', False))]
+    b = dict(e, t='box', text=None, sharp=e.get('sharp', False))
+    b.pop('icon', None)
+    b.pop('logo', None)
+    out = [b]
+    has_ic = bool(e.get('icon') or e.get('logo'))
+    if has_ic:
+        out.extend(VC._badge_icon(e.get('id') or f"frame@{e['x']},{e['y']}", e.get('icon') or e.get('logo'),
+                                  e['x'] + 22, e['y'] + 18, 22, e.get('color', 'muted'),
+                                  e.get('iconStyle', ICON_STYLE), mau, nen, _nap_icon, _engine_icons(), chet))
     if e.get('title'):
         s = e.get('size', 16)
-        out.append({'t': 'text', 'x': e['x'] + 12, 'y': e['y'] + 8, 'text': e['title'], 'size': s,
+        out.append({'t': 'text', 'x': e['x'] + (38 if has_ic else 12), 'y': e['y'] + 8, 'text': e['title'], 'size': s,
                     'color': e.get('titleColor', e.get('color', 'muted'))})
     return out
 
@@ -495,17 +520,77 @@ def m_plot(e):
 FRAGS = ('alt', 'opt', 'loop', 'par', 'group', 'break', 'critical')
 
 
+def _seq_actor_spec(a, aw, ah):
+    """Resolve optional `preset`/`kind`/`icon`/`logo` on a sequence actor into compact header geometry."""
+    if not any(a.get(k) for k in ('preset', 'kind', 'icon', 'logo')):
+        return {'mode': 'plain', 'w': aw, 'h': ah, 'total_h': ah}
+    kind = a.get('kind')
+    sub_kind = None
+    ic = a.get('icon') or a.get('logo')
+    if a.get('preset'):
+        _, entry = VC.resolve_preset(a['preset'], chet)
+        t_pre, _dw, _dh, _dl, defaults, _grp = entry
+        kind = kind or t_pre
+        sub_kind = defaults.get('kind')
+        ic = ic or defaults.get('icon')
+    kind = kind or 'service'
+    if kind in ('lb', 'waf', 'dns', 'auth', 'mesh', 'ratelimit', 'breaker'):
+        sub_kind, kind = kind, 'gateway'
+    if kind in ('mobile', 'terminal', 'iot'):
+        sub_kind, kind = kind, 'window'
+    lines = str(a['label']).count('\n') + 1
+    lab_h = round(lines * 15 * 1.35 + 8)
+    rw15 = rong_chu(a['label'], 15)
+    if kind == 'db':
+        return {'mode': 'db', 'sub_kind': sub_kind or 'sql', 'icon': ic, 'w': 68, 'h': 54,
+                'total_h': 54 + lab_h, 'below': True}
+    if kind == 'bucket':
+        return {'mode': 'bucket', 'icon': ic, 'w': 68, 'h': 52, 'total_h': 52 + lab_h, 'below': True}
+    if kind == 'person':
+        return {'mode': 'person', 'icon': ic, 'w': 32, 'h': 48, 'total_h': 48 + lab_h, 'below': True}
+    if kind == 'gateway' and sub_kind in ('lb', 'waf', 'dns', 'auth', 'mesh', 'ratelimit', 'breaker'):
+        return {'mode': 'gateway', 'sub_kind': sub_kind, 'icon': ic, 'w': 68, 'h': 52,
+                'total_h': 52 + lab_h, 'below': True}
+    if kind in ('queue', 'pipe'):
+        return {'mode': kind, 'sub_kind': sub_kind, 'icon': ic, 'w': max(108, round(rw15 + 24)), 'h': 38,
+                'total_h': 38 + lab_h, 'below': True}
+    if kind in ('rack', 'net', 'eip', 'repo', 'lake', 'ledger', 'cluster', 'bus'):
+        if kind == 'bus' and (sub_kind or 'eventbus') == 'eventbus':
+            w_eb = max(aw, round(rw15 + 36))
+            return {'mode': 'bus', 'sub_kind': 'eventbus', 'icon': ic, 'w': w_eb, 'h': 44, 'total_h': 44}
+        w_ex = 96 if kind in ('ledger', 'repo', 'bus') and sub_kind in ('blockchain', 'wal', 'pipeline', 'socket') else 76
+        h_ex = 52 if kind in ('net', 'eip', 'repo', 'bus', 'ledger') else 56
+        return {'mode': kind, 'sub_kind': sub_kind, 'icon': ic, 'w': w_ex, 'h': h_ex,
+                'total_h': h_ex + lab_h, 'below': True}
+    if kind == 'window':
+        w_w = max(84 if sub_kind == 'mobile' else aw, round(rw15 + 26))
+        h_w = max(ah + 18, 62 if sub_kind == 'mobile' else 58)
+        return {'mode': 'window', 'sub_kind': sub_kind or 'browser', 'icon': ic, 'w': w_w, 'h': h_w, 'total_h': h_w}
+    if kind == 'cloud':
+        w_c = max(aw + 16, round(rw15 + 46))
+        h_c = max(ah + 18, 64)
+        return {'mode': 'cloud', 'sub_kind': sub_kind, 'icon': ic, 'w': w_c, 'h': h_c, 'total_h': h_c}
+    # cache / service / gateway / monitor / ai / box with icon
+    extra_w = 34 if kind in ('cache', 'monitor', 'ai') else (22 if ic else 0)
+    w_b = max(aw, round(rong_chu(a['label'], 16) + 34 + extra_w))
+    h_b = max(ah, 48)
+    return {'mode': kind, 'sub_kind': sub_kind, 'icon': ic, 'w': w_b, 'h': h_b, 'total_h': h_b}
+
+
 def m_sequence(e):
     acts, gap, step = e['actors'], e.get('gap', 190), e.get('step', 54)
     aw = max([e.get('aw', 130)] + [rong_chu(a['label'], 17) + 30 for a in acts])
     # A two-line actor label ("Role admin\naccount 123") keeps the column narrow; the box grows to hold it
     # (Excalidraw sets Nunito at 1.35 line height), so a fixed 44 no longer makes it grow (aws1 run).
     ah = max(44, round(max(a['label'].count('\n') + 1 for a in acts) * 17 * 1.35 + 11))
-    gap = max(gap, aw + 30)
-    pos = {a['id']: e['x'] + i * gap + aw / 2 for i, a in enumerate(acts)}
+    ainfos = [_seq_actor_spec(a, aw, ah) for a in acts]
+    max_aw = max([aw] + [ai['w'] for ai in ainfos])
+    head_h = max([ah] + [ai['total_h'] for ai in ainfos])
+    gap = max(gap, max_aw + 30)
+    pos = {a['id']: e['x'] + i * gap + max_aw / 2 for i, a in enumerate(acts)}
     xa, xb = min(pos.values()), max(pos.values())
     sid = e.get('id') or f"seq@{e['x']},{e['y']}"      # ids of labels and lifelines, read by the lifeline lint in soat()
-    out, y, y_bot = [], e['y'] + ah + 34, e['y'] + ah
+    out, y, y_bot = [], e['y'] + head_h + 34, e['y'] + head_h
     stack = []
     ngoai = []          # (frame box index, first separator index, separator element count) of each top-level frame
 
@@ -523,7 +608,7 @@ def m_sequence(e):
         c = m.get('color', 'ink')
         kind = next((k for k in FRAGS if k in m), None)
         prev_kind, open_before = kind, prev_kind
-        if kind and y - 34 < e['y'] + ah + 14:
+        if kind and y - 34 < e['y'] + head_h + 14:
             y += 14
         if kind:                                   # open an alt/opt/loop/par/group frame
             for k in (m.get('over') or ()):
@@ -582,7 +667,7 @@ def m_sequence(e):
             y = max(y + 14, bot + 42)
             y_bot = bot
             continue
-        if ('divider' in m or 'delay' in m) and y - 34 < e['y'] + ah + 14:
+        if ('divider' in m or 'delay' in m) and y - 34 < e['y'] + head_h + 14:
             y += 14
         if 'divider' in m:
             y = max(y, y_bot + 34)
@@ -666,10 +751,49 @@ def m_sequence(e):
                 if out[k]['t'] == 'line':
                     out[k]['points'][1][0] = phai
     life_bot = max(y - 10, y_bot + 16)
-    for a in acts:
-        out.append({'t': 'box', 'id': a['id'], 'x': pos[a['id']] - aw / 2, 'y': e['y'], 'w': aw, 'h': ah,
-                    'text': a['label'], 'size': 17, 'color': a.get('color', 'ink'), 'fill': a.get('fill', 'soft')})
-        out.append({'t': 'line', 'id': f"{sid}~life~{a['id']}", 'points': [[pos[a['id']], e['y'] + ah], [pos[a['id']], life_bot]],
+    for a, ai in zip(acts, ainfos):
+        cx = pos[a['id']]
+        ay = e['y'] + head_h - ai['total_h']
+        ac = a.get('color', 'ink')
+        af = a.get('fill', 'soft')
+        mode = ai['mode']
+        if mode == 'plain':
+            out.append({'t': 'box', 'id': a['id'], 'x': cx - ai['w'] / 2, 'y': ay, 'w': ai['w'], 'h': ai['h'],
+                        'text': a['label'], 'size': 17, 'color': ac, 'fill': af})
+        elif mode == 'person':
+            out.append({'t': 'person', 'id': a['id'], 'x': cx - ai['h'] * 0.25, 'y': ay, 'h': ai['h'],
+                        'text': a['label'], 'size': 15, 'color': ac, 'fill': af})
+        elif mode in ('queue', 'pipe'):
+            el = {'t': mode, 'id': a['id'], 'x': cx - ai['w'] / 2, 'y': ay, 'w': ai['w'], 'h': ai['h'],
+                  'color': ac, 'fill': af, 'iconSize': 22}
+            if mode == 'pipe':
+                el['segments'] = 3
+            else:
+                el['n'] = 3
+                el['mw'] = 14
+                if ai.get('sub_kind'):
+                    el['kind'] = ai['sub_kind']
+            if ai.get('icon'):
+                el['icon'] = ai['icon']
+            if a.get('iconStyle'):
+                el['iconStyle'] = a['iconStyle']
+            out.append(el)
+            out.append({'t': 'text', 'x': cx, 'y': ay + ai['h'] + 4, 'align': 'center',
+                        'text': a['label'], 'size': 15, 'color': ac})
+        else:
+            el = {'t': mode, 'id': a['id'], 'x': cx - ai['w'] / 2, 'y': ay, 'w': ai['w'], 'h': ai['h'],
+                  'text': a['label'], 'size': 15 if ai.get('below') else 16, 'color': ac, 'fill': af,
+                  'iconSize': 24}
+            if ai.get('sub_kind'):
+                el['kind'] = ai['sub_kind']
+            if ai.get('icon'):
+                el['icon'] = ai['icon']
+            if a.get('iconStyle'):
+                el['iconStyle'] = a['iconStyle']
+            if mode == 'cloud' and a.get('dashed') is not None:
+                el['dashed'] = a['dashed']
+            out.append(el)
+        out.append({'t': 'line', 'id': f"{sid}~life~{a['id']}", 'points': [[cx, e['y'] + head_h + 2], [cx, life_bot]],
                     'color': 'line', 'dashed': True, 'weight': 1, 'under': True})
     return out
 
@@ -891,11 +1015,19 @@ def m_swimlane(e):
     return out
 
 
+def _vc_ctx():
+    return {'icon_style': ICON_STYLE, 'mau': mau, 'nen': nen, 'nap_icon': _nap_icon,
+            'engine_icons': _engine_icons(), 'chet': chet, 'khung': _khung,
+            'mau_nhan': _mau_nhan, 'rong_chu': rong_chu, 'accent': ACCENT, 'm_stack': m_stack}
+
+
 def m_stack(e):
     n, out = e.get('n', 3), []
     off = (n - 1) * 8
     for k in range(n - 1, -1, -1):
         b = dict(e, t='box', x=e['x'] + k * 8, y=e['y'] - k * 8)
+        b.pop('icon', None)
+        b.pop('logo', None)
         b.setdefault('fill', 'soft')
         b['id'] = f"{e['id']}~{k}"
         if k:
@@ -905,6 +1037,11 @@ def m_stack(e):
     # while `padR`/`padT` push right/top arrow ends clear of the offset back boxes.
     out.append({'t': 'anchor', 'id': e['id'], 'x': e['x'], 'y': e['y'],
                 'w': e['w'], 'h': e['h'], 'padR': off, 'padT': off})
+    if e.get('icon') or e.get('logo'):
+        d = min(28, max(22, round(e['h'] * 0.44)))
+        # Bottom-right of front box stays clear of offset back layers extending top-right
+        out.extend(VC._place_badge(e, e['id'], e['x'] + e['w'] - 4, e['y'] + e['h'] - 4, d,
+                                   e.get('color', 'ink'), _vc_ctx()))
     return out
 
 
@@ -1036,75 +1173,71 @@ def m_legend(e):
 
 
 def m_db(e):
-    """Cylinder: a data store."""
-    x, y, w, h = e['x'], e['y'], e['w'], e['h']
-    ry = min(h * 0.16, 16)
-    c = e.get('color', 'ink')
-    arc = [[x + w / 2 + (w / 2) * math.cos(math.radians(a)), y + h - ry + ry * math.sin(math.radians(a))]
-           for a in range(0, 181, 15)]
-    than = [[x + w, y + ry]] + arc + [[x, y + ry]]
-    out = [{'t': 'line', 'points': than, 'closed': True, 'fill': e.get('fill', 'soft'), 'color': c,
-            'fillStyle': e.get('fillStyle', 'solid'), 'weight': e.get('weight', 2), 'dashed': e.get('dashed'),
-            'smooth': False},
-           {'t': 'ellipse', 'x': x, 'y': y, 'w': w, 'h': ry * 2, 'color': c, 'fill': e.get('fill', 'soft'),
-            'fillStyle': e.get('fillStyle', 'solid'), 'weight': e.get('weight', 2), 'dashed': e.get('dashed')},
-           {'t': 'anchor', 'id': e['id'], 'x': x, 'y': y, 'w': w, 'h': h}]
-    kind = e.get('kind')
-    by0, bh = y + ry * 2, h - ry * 3          # free area of the body
-    if kind == 'sql':                          # three stacked disks
-        for k in (1, 2):
-            yy = y + ry + (h - 2 * ry) * k / 3
-            out.append({'t': 'line', 'color': c, 'weight': 1, 'smooth': True, 'points': [
-                [x + w / 2 + (w / 2) * math.cos(math.radians(a)), yy + ry * math.sin(math.radians(a))]
-                for a in range(0, 181, 20)]})
-    elif kind == 'col':                        # vertical bars: columnar store
-        for k in range(1, 5):
-            xx = x + w * k / 5
-            out.append({'t': 'line', 'color': c, 'weight': 1, 'points': [[xx, by0 + 4], [xx, by0 + bh - 2]]})
-    elif kind == 'ts':                         # zigzag line: time-series
-        P = [(.15, .7), (.32, .35), (.5, .6), (.68, .2), (.85, .5)]
-        out.append({'t': 'line', 'color': c, 'weight': 2, 'smooth': False,
-                    'points': [[x + w * px, by0 + bh * py] for px, py in P]})
-    elif kind in ('doc', 'kv', 'blob', 'search', 'vector', 'graph'):
-        g = {'doc': '{ }', 'kv': 'k → v', 'blob': '▲ ◆ ●', 'search': 'a-z ?', 'vector': '[.1 .7]', 'graph': 'o-o'}[kind]
-        out.append(_khung({'x': x, 'y': by0, 'w': w, 'h': bh, 'text': g, 'size': 15, 'color': c}))
-    if e.get('text'):
-        s = e.get('size', 17)
-        if kind or e.get('labelPos') == 'below':
-            out.append({'t': 'text', 'x': x + w / 2 - rong_chu(e['text'], s) / 2, 'y': y + h + 6,
-                        'text': e['text'], 'size': s, 'color': c})
-        else:
-            out.append(_khung({'x': x, 'y': by0, 'w': w, 'h': bh, 'text': e['text'], 'size': s,
-                               'color': _mau_nhan(e)}))
-    return out
+    return VC.m_db(e, _vc_ctx())
 
 
 def m_pipe(e):
-    """Horizontal pipe: stream, log, Kafka topic. segments = number of sections (partitions or batches)."""
-    x, y, w, h, c = e['x'], e['y'], e['w'], e['h'], e.get('color', 'ink')
-    rx = min(w * 0.08, 14)
-    f = e.get('fill', 'soft')
+    return VC.m_pipe(e, _vc_ctx())
 
-    def cung(cx, a0, a1):
-        return [[cx + rx * math.cos(math.radians(a)), y + h / 2 + (h / 2) * math.sin(math.radians(a))]
-                for a in range(a0, a1 + 1, 15)]
-    than = [[x + rx, y]] + [[x + w - rx, y]] + cung(x + w - rx, -90, 90) + [[x + rx, y + h]] + cung(x + rx, 90, 270)
-    out = [{'t': 'line', 'points': than, 'closed': True, 'smooth': False, 'color': c, 'fill': f,
-            'dashed': e.get('dashed')},
-           {'t': 'ellipse', 'x': x, 'y': y, 'w': rx * 2, 'h': h, 'color': c, 'fill': f},
-           {'t': 'anchor', 'id': e['id'], 'x': x, 'y': y, 'w': w, 'h': h}]
-    n = e.get('segments', 0)
-    for k in range(1, n):
-        xx = x + rx + (w - 2 * rx) * k / n
-        out.append({'t': 'line', 'color': c, 'weight': 1, 'smooth': True, 'points': cung(xx, -90, 90)})
-    if e.get('text'):
-        s = e.get('size', 16)
-        if n or e.get('labelPos') == 'above':
-            out.append({'t': 'text', 'x': x + 4, 'y': y - 26, 'text': e['text'], 'size': s, 'color': c})
-        else:
-            out.append(_khung({'x': x + rx * 2, 'y': y, 'w': w - rx * 3, 'h': h, 'text': e['text'], 'size': s,
-                               'color': _mau_nhan(e)}))
-    return out
+
+def m_cache(e):
+    return VC.m_cache(e, _vc_ctx())
+
+
+def m_bucket(e):
+    return VC.m_bucket(e, _vc_ctx())
+
+
+def m_gateway(e):
+    return VC.m_gateway(e, _vc_ctx())
+
+
+def m_service(e):
+    return VC.m_service(e, _vc_ctx())
+
+
+def m_monitor(e):
+    return VC.m_monitor(e, _vc_ctx())
+
+
+def m_ai(e):
+    return VC.m_ai(e, _vc_ctx())
+
+
+def m_rack(e):
+    return VC.m_rack(e, _vc_ctx())
+
+
+def m_net(e):
+    return VC.m_net(e, _vc_ctx())
+
+
+def m_eip(e):
+    return VC.m_eip(e, _vc_ctx())
+
+
+def m_repo(e):
+    return VC.m_repo(e, _vc_ctx())
+
+
+def m_lake(e):
+    return VC.m_lake(e, _vc_ctx())
+
+
+def m_ledger(e):
+    return VC.m_ledger(e, _vc_ctx())
+
+
+def m_cluster(e):
+    return VC.m_cluster(e, _vc_ctx())
+
+
+def m_bus(e):
+    return VC.m_bus(e, _vc_ctx())
+
+
+def m_node(e):
+    return VC.m_node(e, _vc_ctx())
 
 
 def m_steps(e):
@@ -1148,29 +1281,7 @@ def m_card(e):
 
 
 def m_queue(e):
-    """Queue: horizontal tube with messages inside."""
-    x, y, w, h = e['x'], e['y'], e['w'], e['h']
-    c = e.get('color', 'ink')
-    out = [{'t': 'box', 'id': e['id'], 'x': x, 'y': y, 'w': w, 'h': h, 'color': c, 'fill': e.get('fill', 'soft')}]
-    items = e.get('items')
-    if items is None:
-        items = [{}] * e.get('n', 4)
-    mw, pad = e.get('mw', 22), 8
-    tot = len(items) * (mw + 6)
-    sx = x + w - pad - tot
-    for i, it in enumerate(items):
-        if it is None:
-            continue
-        ic = it.get('color', c) if isinstance(it, dict) else it
-        out.append({'t': 'box', 'x': sx + i * (mw + 6), 'y': y + 8, 'w': mw, 'h': h - 16, 'color': ic,
-                    'fill': ic if ic in ACCENT else 'soft', 'fillStyle': 'hachure', 'sharp': True, 'weight': 1,
-                    'text': it.get('text') if isinstance(it, dict) else None, 'size': 15})
-    if e.get('text'):
-        if e.get('labelPos') == 'above' or sx - x < rong_chu(e['text'], 16) + 14:
-            out.append({'t': 'text', 'x': x + 4, 'y': y - 26, 'text': e['text'], 'size': 16, 'color': c})
-        else:
-            out.append(_khung({'x': x + 4, 'y': y, 'w': sx - x - 8, 'h': h, 'text': e['text'], 'size': 16, 'color': c}))
-    return out
+    return VC.m_queue(e, _vc_ctx())
 
 
 def m_person(e):
@@ -1192,11 +1303,21 @@ def m_person(e):
 
 def m_cloud(e):
     x, y, w, h, c = e['x'], e['y'], e['w'], e['h'], e.get('color', 'ink')
+    pid = e['id']
     P = [(.18, .82), (.05, .62), (.12, .38), (.28, .32), (.36, .12), (.56, .08), (.68, .26), (.86, .28),
          (.96, .5), (.88, .76), (.7, .84), (.5, .92), (.3, .88)]
-    out = [{'t': 'line', 'points': [[x + px * w, y + py * h] for px, py in P], 'closed': True, 'smooth': True,
-            'color': c, 'fill': e.get('fill', 'soft'), 'dashed': e.get('dashed')},
-           {'t': 'anchor', 'id': e['id'], 'x': x + w * .05, 'y': y + h * .1, 'w': w * .9, 'h': h * .8, 'shape': 'ellipse'}]
+    out = [{'t': 'line', 'id': f'{pid}~gly~cl', 'points': [[x + px * w, y + py * h] for px, py in P],
+            'closed': True, 'smooth': True, 'color': c, 'fill': e.get('fill', 'soft'),
+            'dashed': e.get('dashed'), 'weight': e.get('weight', 2)},
+           {'t': 'anchor', 'id': pid, 'x': x + w * .05, 'y': y + h * .1, 'w': w * .9, 'h': h * .8, 'shape': 'ellipse'}]
+    if e.get('kind') == 'cdn':
+        # Three small edge PoP dots along top/sides distinguish a CDN from a generic external cloud
+        for k, (px, py) in enumerate(((0.22, 0.24), (0.50, 0.14), (0.78, 0.24))):
+            out.append({'t': 'ellipse', 'id': f'{pid}~gly~cdn{k}', 'x': x + px * w - 3, 'y': y + py * h - 3,
+                        'w': 6, 'h': 6, 'color': c, 'fill': c if c in ACCENT else ('soft' if c in ('muted', 'line') else 'l4'), 'weight': 1})
+    if e.get('icon') or e.get('logo'):
+        d = min(28, max(22, round(min(w, h) * 0.34)))
+        out.extend(VC._place_badge(e, pid, x + w * 0.84, y + h * 0.78, d, c, _vc_ctx()))
     if e.get('text'):
         out.append(_khung({'x': x + w * .15, 'y': y + h * .3, 'w': w * .7, 'h': h * .5, 'text': e['text'],
                            'size': e.get('size', 17), 'color': _mau_nhan(e)}))
@@ -1217,19 +1338,7 @@ def m_doc(e):
 
 
 def m_window(e):
-    """Browser window or app screen: a client with a UI."""
-    x, y, w, h, c = e['x'], e['y'], e['w'], e['h'], e.get('color', 'ink')
-    out = [{'t': 'box', 'id': e['id'], 'x': x, 'y': y, 'w': w, 'h': h, 'color': c, 'fill': e.get('fill')},
-           {'t': 'line', 'points': [[x, y + 24], [x + w, y + 24]], 'color': c, 'weight': 1}]
-    for i in range(3):
-        out.append({'t': 'ellipse', 'x': x + 10 + i * 14, 'y': y + 8, 'w': 8, 'h': 8, 'color': c, 'weight': 1})
-    if e.get('title'):
-        out.append({'t': 'text', 'id': f"{e['id']}.title", 'x': x + 60, 'y': y + 3, 'text': e['title'], 'size': 15,
-                    'color': 'muted'})
-    if e.get('text'):
-        out.append(_khung({'x': x, 'y': y + 24, 'w': w, 'h': h - 24, 'text': e['text'], 'size': e.get('size', 16),
-                           'color': c}))
-    return out
+    return VC.m_window_plus(e, _vc_ctx())
 
 
 def m_group(e):
@@ -1251,17 +1360,22 @@ def m_group(e):
                 r['x'], r['y'] = r.get('x', 0) + dx, r.get('y', 0) + dy
                 if e.get('dim') and r.get('strokeColor') not in (None, 'transparent'):
                     r['strokeColor'] = MAU['muted']
+                    r['opacity'] = min(r.get('opacity', 100), 50)
         if e.get('dim'):
-            if c.get('color') == 'code-fg':
+            if c.get('t') == 'image':
+                c['opacity'] = min(c.get('opacity', 100), 45)
+            elif '~ico~bg' in str(c.get('id', '')):
+                c['opacity'] = min(c.get('opacity', 100), 45)
+            elif c.get('color') == 'code-fg':
                 c['opacity'] = min(c.get('opacity', 100), 65)
             else:
                 c['color'] = 'muted'
-            if c.get('textColor'):
-                c['textColor'] = 'muted'
-            if c.get('labelColor'):
-                c['labelColor'] = 'muted'
-            if c.get('fill') and c['fill'] != 'code':
-                c['fill'] = 'soft'
+                if c.get('textColor'):
+                    c['textColor'] = 'muted'
+                if c.get('labelColor'):
+                    c['labelColor'] = 'muted'
+                if c.get('fill') and c['fill'] != 'code':
+                    c['fill'] = 'soft'
         if e.get('prefix'):
             for k in ('id', 'from', 'to'):
                 if c.get(k):
@@ -1276,12 +1390,13 @@ def _co_phan_tu(k):
         return k['w'], k['h']
     tmp = dict(k, x=0, y=0)
     if tmp.get('t') in ('db', 'pipe', 'queue', 'stack', 'person', 'cloud', 'doc', 'window',
+                        'cache', 'bucket', 'gateway', 'lb', 'service', 'monitor', 'ai', 'node',
                         'cells', 'grid', 'table', 'entity', 'code'):
         tmp.setdefault('id', '_m')
     els = bung([tmp])
     xs, ys = [], []
     for c in els:
-        if c.get('t') in SHAPES + ('anchor',):
+        if c.get('t') in SHAPES + ('anchor', 'image'):
             xs += [c['x'], c['x'] + c['w']]
             ys += [c['y'], c['y'] + c['h']]
         elif c.get('points'):
@@ -1333,50 +1448,31 @@ def _nap_icon():
 
 
 def m_icon(e):
-    ic = _nap_icon().get(e['name'].strip().lower())
-    if not ic:
-        chet(f"icon '{e['name']}' does not exist. Run `ve.py --icons` to list icons.")
-    els = [copy.deepcopy(x) for x in ic['elements'] if x.get('type') in ('rectangle', 'ellipse', 'diamond', 'line', 'arrow')
-           or (e.get('keepText') and x.get('type') == 'text')]
-    # A line's extent is its points, not x + width: library lines often run leftward or upward
-    # (negative points), and x + width then overshoots, which shrank the icon and pushed its label off-centre.
-    def _ext(x, i, wh):
-        if x.get('points'):
-            return [x['xy'[i]] + p[i] for p in x['points']]
-        return [x['xy'[i]], x['xy'[i]] + abs(x.get(wh, 0))]
-    x0 = min(min(_ext(x, 0, 'width')) for x in els)
-    y0 = min(min(_ext(x, 1, 'height')) for x in els)
-    x1 = max(max(_ext(x, 0, 'width')) for x in els)
-    y1 = max(max(_ext(x, 1, 'height')) for x in els)
-    w0, h0 = max(x1 - x0, 1), max(y1 - y0, 1)
-    s = e['w'] / w0 if e.get('w') else e.get('h', 56) / h0
-    w, h = w0 * s, h0 * s
+    name = e['name'].strip().lower()
+    vdb = _nap_icon()
     c = e.get('color', 'ink')
-    raw = []
-    for k, x in enumerate(els):
-        x['x'] = e['x'] + (x['x'] - x0) * s
-        x['y'] = e['y'] + (x['y'] - y0) * s
-        x['width'] = x.get('width', 0) * s
-        x['height'] = x.get('height', 0) * s
-        if 'points' in x:
-            x['points'] = [[p[0] * s, p[1] * s] for p in x['points']]
-        if 'fontSize' in x:
-            x['fontSize'] = max(x['fontSize'] * s, 10)
-        if str(x.get('strokeColor')).lower() != 'transparent':
-            x['strokeColor'] = mau(c)
-        bg = str(x.get('backgroundColor', 'transparent')).lower()
-        if bg != 'transparent':
-            x['backgroundColor'] = nen(e.get('fill', 'soft'))
-            x['fillStyle'] = x.get('fillStyle') if x.get('fillStyle') in ('solid', 'hachure', 'cross-hatch') else 'solid'
-        x['strokeWidth'] = min(max(x.get('strokeWidth', 2) * (s ** 0.5), 1), 2)
-        x['roughness'] = 1
-        x['opacity'] = 100
-        x.update(groupIds=[], frameId=None, boundElements=None, link=None, locked=False,
-                 startBinding=None, endBinding=None)
-        x['_k'] = k
-        raw.append(x)
-    out = [{'t': 'raw', 'elements': raw}, {'t': 'anchor', 'id': e.get('id') or f"icon@{e['x']},{e['y']}",
-                                           'x': e['x'], 'y': e['y'], 'w': w, 'h': h}]
+    pid = e.get('id') or f"icon@{e['x']},{e['y']}"
+    # Prefer bundled Excalidraw vector when `name` is an explicit vector key (user, firewall, aws-*, db-*)
+    # unless the author explicitly asks for `iconStyle: "brand"`. Otherwise resolve brand SVG logos too!
+    use_vec = name in vdb and e.get('iconStyle') != 'brand'
+    if use_vec:
+        raw, w, h = VC._scale_vector_icon(vdb[name]['elements'], e['x'], e['y'], e.get('w'), e.get('h', 56),
+                                          c, e.get('fill', 'soft'), mau, nen, keep_text=bool(e.get('keepText')))
+        out = [{'t': 'raw', 'elements': raw}, {'t': 'anchor', 'id': pid, 'x': e['x'], 'y': e['y'], 'w': w, 'h': h}]
+    else:
+        res = VC._giai_icon(name, e.get('iconStyle', ICON_STYLE), _nap_icon, _engine_icons())
+        if not res:
+            chet(f"icon '{e['name']}' does not exist. Run `ve.py --icons` to list icons.")
+        if res['mode'] == 'brand':
+            d = e.get('w') or e.get('h', 52)
+            w = h = d
+            out = VC._badge_icon(pid, name, e['x'] + d / 2, e['y'] + d / 2, d, c, 'brand',
+                                 mau, nen, _nap_icon, _engine_icons(), chet)
+            out.append({'t': 'anchor', 'id': pid, 'x': e['x'], 'y': e['y'], 'w': w, 'h': h})
+        else:
+            raw, w, h = VC._scale_vector_icon(res['elements'], e['x'], e['y'], e.get('w'), e.get('h', 56),
+                                              c, e.get('fill', 'soft'), mau, nen, keep_text=bool(e.get('keepText')))
+            out = [{'t': 'raw', 'elements': raw}, {'t': 'anchor', 'id': pid, 'x': e['x'], 'y': e['y'], 'w': w, 'h': h}]
     if e.get('text'):
         sz = e.get('size', 16)
         # centred per line, so a two-line "service\nrole" label (the AWS icon rule) stays under the icon
@@ -1387,11 +1483,15 @@ def m_icon(e):
 
 MACRO = {'frame': m_frame, 'cells': m_cells, 'grid': m_grid, 'table': m_table, 'entity': m_entity,
          'code': m_code, 'axis': m_axis, 'span': m_span, 'plot': m_plot, 'sequence': m_sequence,
-         'tree': m_tree, 'ring': m_ring, 'lanes': m_lanes, 'swimlane': m_swimlane, 'start': m_start, 'end': m_end, 'stack': m_stack, 'cross': m_cross,
-         'check': m_check, 'badge': m_badge, 'note': m_note, 'legend': m_legend, 'db': m_db,
-         'queue': m_queue, 'pipe': m_pipe, 'steps': m_steps, 'card': m_card, 'person': m_person, 'cloud': m_cloud, 'doc': m_doc, 'window': m_window,
+         'tree': m_tree, 'ring': m_ring, 'lanes': m_lanes, 'swimlane': m_swimlane, 'start': m_start, 'end': m_end,
+         'stack': m_stack, 'cross': m_cross, 'check': m_check, 'badge': m_badge, 'note': m_note, 'legend': m_legend,
+         'db': m_db, 'cache': m_cache, 'bucket': m_bucket, 'queue': m_queue, 'pipe': m_pipe,
+         'gateway': m_gateway, 'lb': m_gateway, 'service': m_service, 'monitor': m_monitor, 'ai': m_ai,
+         'rack': m_rack, 'net': m_net, 'eip': m_eip, 'repo': m_repo, 'lake': m_lake,
+         'ledger': m_ledger, 'cluster': m_cluster, 'bus': m_bus, 'node': m_node,
+         'steps': m_steps, 'card': m_card, 'person': m_person, 'cloud': m_cloud, 'doc': m_doc, 'window': m_window,
          'group': m_group, 'row': m_row, 'col': m_row, 'icon': m_icon, 'flow': m_flow}
-GOC = SHAPES + ('arrow', 'line', 'text', 'anchor', 'raw')
+GOC = SHAPES + ('arrow', 'line', 'text', 'anchor', 'raw', 'image')
 
 
 def _ten(e, i):
@@ -1405,7 +1505,7 @@ def _ten(e, i):
     return f"element {i} ({', '.join(bits)})"
 
 
-CAN = {'box': 'x y w h', 'ellipse': 'x y w h', 'diamond': 'x y w h', 'text': 'x y text'}
+CAN = {'box': 'x y w h', 'ellipse': 'x y w h', 'diamond': 'x y w h', 'text': 'x y text', 'image': 'x y w h fileId'}
 
 
 def _kiem_goc(e, i):
@@ -1427,11 +1527,32 @@ def _kiem_goc(e, i):
             chet(f"{_ten(e, i)}: needs `points`" + ('' if e['t'] == 'line' else ", or both `from` and `to`"))
 
 
+def _box_co_icon(e):
+    """Expand a plain `box` carrying `icon`/`logo` into the box + corner/inline icon badge."""
+    base = {k: v for k, v in e.items() if k not in ('icon', 'logo', 'iconStyle', 'iconPos', 'iconSize')}
+    pid = e.get('id') or f"box@{e['x']},{e['y']}"
+    d = min(28, max(22, round(e['h'] * 0.44)))
+    out = []
+    if e.get('iconPos') == 'left' and e.get('text'):
+        txt = base.pop('text')
+        out.append(base)
+        out.append(_khung({'x': e['x'] + d + 12, 'y': e['y'] + 2, 'w': max(e['w'] - d - 16, e['w'] * 0.6),
+                           'h': e['h'] - 4, 'text': txt, 'size': e.get('size', 18),
+                           'color': e.get('textColor') or _mau_nhan(e, None)}))
+    else:
+        out.append(base)
+    out.extend(VC._place_badge(e, pid, e['x'] + e['w'] - 4, e['y'] + 4, d, e.get('color', 'ink'), _vc_ctx()))
+    return out
+
+
 def bung(els):
     out = []
     for i, e in enumerate(els):
         t = e.get('t') if isinstance(e, dict) else None
-        if t in MACRO:
+        if t == 'box' and (e.get('icon') or e.get('logo')):
+            _kiem_goc(e, i)
+            out.extend(bung(_box_co_icon(e)))
+        elif t in MACRO:
             try:
                 out.extend(bung(MACRO[t](e)))
             except KeyError as k:
@@ -1682,6 +1803,11 @@ def dung(spec_els):
             if e.get('mono'):
                 o['_mono'] = True
             out.append(o)
+        elif t == 'image':
+            out.append({'type': 'image', 'id': e.get('id') or f'_img{i}', 'x': e['x'], 'y': e['y'],
+                        'width': e['w'], 'height': e['h'], 'fileId': e['fileId'],
+                        'status': 'saved', 'scale': [1, 1], 'opacity': e.get('opacity', 100),
+                        '_dataURL': e.get('dataURL', '')})
     # Amber text fails the site gate: --warn on --card is 2.44:1 in the light theme (threshold 3:1,
     # tools/contrast.py). Strokes and fills keep warn; only the glyphs drop to ink.
     for o in out + raw:
@@ -1698,6 +1824,19 @@ def dung(spec_els):
             if k:
                 lab['strokeColor'] = MAU['ink']
     return out, raw, hinh, lint_arrows, els
+
+
+def _tach_files(sk):
+    """Pop `_dataURL` off `image` skeleton elements into an Excalidraw v2 `files` dictionary."""
+    files = {}
+    for o in sk:
+        if o.get('type') == 'image' and '_dataURL' in o:
+            url = o.pop('_dataURL')
+            fid = o['fileId']
+            if url and fid not in files:
+                files[fid] = {'id': fid, 'mimeType': 'image/svg+xml', 'dataURL': url,
+                              'created': 1, 'lastRetrieved': 1}
+    return files
 
 
 # ───────────────────────── lint ─────────────────────────
@@ -2017,7 +2156,7 @@ def _trong_da_giac(px, py, pts):
     return inside
 
 
-def soat(conv, hinh, lint_arrows, goc, sk=(), strat=None):
+def soat(conv, hinh, lint_arrows, goc, sk=(), strat=None, spec_raw=None):
     cung, nhac = [], []
     conv = [_mono_that(e) for e in conv]
     by = {e['id']: e for e in conv}
@@ -2296,7 +2435,8 @@ def soat(conv, hinh, lint_arrows, goc, sk=(), strat=None):
                 nhac.append(f"text “{f['text'][:22]}” overlaps text “{o['text'][:22]}”: move it to y≈{f['y'] + xuong:.0f} "
                             f"(down {xuong:.0f}) or y≈{f['y'] - len_:.0f} (up {len_:.0f})")
         for s in conv:
-            if s['type'] != 'rectangle' or s.get('strokeColor') == 'transparent':   # ellipse/diamond: the bounding box is not the real border
+            if s['type'] != 'rectangle' or s.get('strokeColor') == 'transparent' \
+                    or '~ico~' in str(s.get('id', '')) or '~gly~' in str(s.get('id', '')):   # ellipse/diamond/macro glyphs: not a real text-border obstacle
                 continue
             g, dt = giao(f_ve, s), max(f_ve['width'] * f_ve['height'], 1e-9)
             if 0.12 * dt < g < 0.88 * dt:
@@ -2408,7 +2548,8 @@ def soat(conv, hinh, lint_arrows, goc, sk=(), strat=None):
         xs = [p[0] for p in e['points']]; ys = [p[1] for p in e['points']]
         return max(xs) - min(xs) <= 30 and max(ys) - min(ys) <= 30
     for ar in (e for e in conv if len(e.get('points', [])) >= 2 and (e['type'] == 'arrow' or
-               (e['type'] == 'line' and '~life~' not in str(e.get('id', '')) and not _la_dau_nho(e)))):
+               (e['type'] == 'line' and '~life~' not in str(e.get('id', '')) and '~gly~' not in str(e.get('id', ''))
+                and not _la_dau_nho(e)))):
         P = [(ar['x'] + p[0], ar['y'] + p[1]) for p in ar['points']]
         for f in (free if ar['type'] == 'arrow' else [g for g in alltext if not _che(g, ar)]):
             r = {'x': f['x'], 'y': f['y'], 'w': f['width'], 'h': f['height']}
@@ -2501,10 +2642,11 @@ def soat(conv, hinh, lint_arrows, goc, sk=(), strat=None):
         nhac.append('figure is only rounded boxes joined by arrows: check references/figure-types.md for a figure type '
                     'that SHOWS the mechanism better')
     c2, n2 = duong_doc(conv, goc, lint_arrows, strat)
-    return cung + c2, list(dict.fromkeys(nhac + n2))
+    n3 = VC.lint_semantic_shapes(spec_raw, goc, strat) if spec_raw is not None else []
+    return cung + c2, list(dict.fromkeys(nhac + n2 + n3))
 
 
-JS = """async ([sk, raw]) => {
+JS = """async ([sk, raw, files]) => {
   await document.fonts.load("400 16px Nunito", 'Ăâề đư 100'); await document.fonts.ready;
   const F = window.__FF.Nunito, M = window.__FF.Cascadia;
   for (const e of sk) {
@@ -2522,7 +2664,8 @@ JS = """async ([sk, raw]) => {
       o.endArrowhead = o.type === 'arrow' ? (o.endArrowhead || 'arrow') : null; }
     els.push(o); });
   els.forEach((e, i) => { e.seed = 1000 + i * 37; e.versionNonce = 1; e.updated = 1; });
-  const svg = await window.__toSvg({elements: els, appState: {exportBackground: false, exportPadding: 16}, files: null});
+  const hasFiles = files && Object.keys(files).length > 0;
+  const svg = await window.__toSvg({elements: els, appState: {exportBackground: false, exportPadding: 16}, files: hasFiles ? files : null});
   return {els, svg: svg.outerHTML};
 }"""
 
@@ -2690,8 +2833,9 @@ def kich_thuoc(conv, w, h, cot):
 
 def ve(pg, base, ten, els, ra, strat=None, nguon=None, them_nhac=()):
     sk, raw, hinh, lint_arrows, goc = dung(els)
+    files = _tach_files(sk)
     sk0 = copy.deepcopy(sk)
-    r = pg.evaluate(JS, [sk, raw])
+    r = pg.evaluate(JS, [sk, raw, files])
     svg = re.sub(r'<style.*?</style>', '', r['svg'], flags=re.S)
     vb = re.search(r'viewBox="0 0 ([\d.]+) ([\d.]+)"', svg)
     w, h = float(vb.group(1)), float(vb.group(2))
@@ -2707,7 +2851,7 @@ def ve(pg, base, ten, els, ra, strat=None, nguon=None, them_nhac=()):
     sot = T.audit(svg)
     (ra / f'{ten}.excalidraw').write_text(json.dumps(
         {'type': 'excalidraw', 'version': 2, 'source': 'drawing-excalidraw-figures', 'elements': r['els'],
-         'appState': {'viewBackgroundColor': '#ffffff', 'gridSize': None}, 'files': {}},
+         'appState': {'viewBackgroundColor': '#ffffff', 'gridSize': None}, 'files': files},
         ensure_ascii=False, indent=1).replace(CANH_NEN, MAU['ink']).replace(CANH_CHU, '#DCE6F5'), encoding='utf-8')
     (ra / f'{ten}.svg').write_text(svg, encoding='utf-8')
     pg.route('**/__xem.html*', lambda rt: rt.fulfill(body=XEM % (COT, int(w), ''), content_type='text/html'))
@@ -2725,7 +2869,7 @@ def ve(pg, base, ten, els, ra, strat=None, nguon=None, them_nhac=()):
         if th == 'light':
             do = pg.evaluate(DO)
     pg.unroute('**/__xem.html*')
-    cung, nhac = soat(r['els'], hinh, lint_arrows, goc, sk0, strat)
+    cung, nhac = soat(r['els'], hinh, lint_arrows, goc, sk0, strat, spec_raw=els)
     cung += [f'text “{b}” overflows the figure frame' for b in do['bad']]
     ty = min(COT / w, 1.0)
     if do['nho'] < CHU_MIN:
@@ -2758,7 +2902,8 @@ def ve(pg, base, ten, els, ra, strat=None, nguon=None, them_nhac=()):
 # Keys whose string value is structure (an id, a token, a side), never words the reader sees.
 CAU_TRUC = {'t', 'id', 'from', 'to', 'color', 'fill', 'fillStyle', 'titleColor', 'textColor', 'numColor', 'edgeColor', 'labelColor', 'badgeColor',
             'kind', 'shape', 'lane', 'over', 'extends', 'remove', 'route', 'align', 'valign', 'dir', 'fromSide', 'toSide',
-            'tail', 'labelPos', 'prefix', 'side', '_'}
+            'tail', 'labelPos', 'prefix', 'side', '_',
+            'preset', 'icon', 'logo', 'iconStyle', 'iconPos', 'iconSize', 'replicas', 'bolt', 'tiers', 'fileId', 'dataURL'}
 
 
 def _chu(v, f, key=None, owner=None):
@@ -2934,7 +3079,7 @@ def kiem_tra():
 # ───────────────────────── command line ─────────────────────────
 CO = {'--out': 1, '--col': 1, '--lib': 1, '--lang': 1, '--extract-labels': 1, '--page': 1, '--title': 1, '--caption': 1,
       '--source': 1,
-      '--icons': 0, '--check': 0, '--open': 0}
+      '--icons': 0, '--presets': 0, '--check': 0, '--open': 0}
 
 
 def doc_co(args):
@@ -2974,15 +3119,22 @@ def main():
 
 
 def chay(co, specs):
-    global COT
+    global COT, ICON_STYLE
     if co.get('--col'):
         if not co['--col'].isdigit():
             chet(f"--col takes a width in px, got '{co['--col']}'")
         COT = int(co['--col'])
     LIBS.extend(co['--lib'])
+    if co.get('--presets'):
+        print(VC.format_presets_cli())
+        return 0
     if co.get('--icons'):
+        lg = VC._nap_logos().get('icons', {})
         ic = _nap_icon()
-        print(f'{len(ic)} icons:\n' + '\n'.join(f"  {k:28} {v.get('src', '')}" for k, v in sorted(ic.items())))
+        print(f'{len(lg)} brand SVG logos (assets/tech-logos.json):\n'
+              + '\n'.join(f"  {k:28} {v.get('src', '')}" for k, v in sorted(lg.items())))
+        print(f'\n{len(ic)} hand-drawn vector icons (assets/icons.json):\n'
+              + '\n'.join(f"  {k:28} {v.get('src', '')}" for k, v in sorted(ic.items())))
         return 0
     if co.get('--check'):
         return kiem_tra()
@@ -3024,6 +3176,10 @@ def chay(co, specs):
                 if not isinstance(spec, dict) or not ('elements' in spec or 'extends' in spec):
                     chet('not a spec: it has no "elements" (a *.labels.json file goes to --lang, not to the renderer)')
                 els, cap = nap(src), spec.get('caption')
+                ic_style = spec.get('iconStyle', 'brand')
+                if ic_style not in ('brand', 'vector', 'none'):
+                    chet(f"iconStyle '{ic_style}' is not valid. Use: brand vector none")
+                ICON_STYLE = ic_style
                 strat = spec.get('strategy')
                 if strat is not None and strat not in STRATEGIES:
                     chet(f"strategy '{strat}' is not known. Use one of: {' '.join(STRATEGIES)} (references/strategies.md)")
