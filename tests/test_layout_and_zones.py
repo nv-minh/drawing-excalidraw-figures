@@ -146,3 +146,23 @@ class TestSequenceActivationsAndSwimlanePresets:
         assert 'Mạng riêng' in extracted and 'Dịch vụ' in extracted and 'CHÍNH' in extracted and 'Ranh giới tin cậy' in extracted
         for skip in ('vpc', 'a', 'b', 'x'):
             assert skip not in extracted
+
+    def test_multi_tags_clear_top_right_icon_and_do_not_stack_on_br(self):
+        import ve_layout as VL
+        # Narrow node (w=96) with top-right icon + two `tl` tags lifts the row clear above y
+        tags_tl = VL.build_component_tags(
+            {'t': 'node', 'id': 'edge', 'preset': 'nginx', 'tags': [{'text': ':80', 'pos': 'tl'}, {'text': ':443', 'pos': 'tl'}]},
+            (100, 100, 96, 76), ve.ACCENT,
+        )
+        assert len(tags_tl) == 2
+        assert tags_tl[0]['y'] + tags_tl[0]['h'] <= 96
+        assert tags_tl[1]['y'] + tags_tl[1]['h'] <= 96
+        assert tags_tl[0]['x'] + tags_tl[0]['w'] < tags_tl[1]['x']
+
+        # Two `br` tags flow right-to-left without overlapping each other
+        tags_br = VL.build_component_tags(
+            {'t': 'box', 'id': 'api', 'tags': [{'text': ':8000', 'pos': 'br'}, {'text': ':9000', 'pos': 'br'}]},
+            (100, 100, 160, 64), ve.ACCENT,
+        )
+        assert len(tags_br) == 2
+        assert tags_br[1]['x'] + tags_br[1]['w'] < tags_br[0]['x']

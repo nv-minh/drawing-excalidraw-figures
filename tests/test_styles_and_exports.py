@@ -63,8 +63,11 @@ class TestTargetsAndCli:
     def test_standalone_svg_embeds_light_and_dark_css_tokens(self):
         sample = '<svg viewBox="0 0 100 100" xmlns="http://www.w3.org/2000/svg"><path stroke="var(--ink)"/></svg>'
         out = ve.embed_standalone_tokens(sample)
-        assert '<style>:root{' in out
-        assert '@media (prefers-color-scheme:dark){:root{' in out
+        assert 'data-ve-fig="1"' in out
+        assert '<style>svg[data-ve-fig]{' in out
+        assert ':root{' not in out
+        assert '@media (prefers-color-scheme:dark){svg[data-ve-fig]{' in out
+        assert '[data-theme="dark"] svg[data-ve-fig]' in out
         assert f'--ink:{T.TOKENS["ink"][0]}' in out
         assert f'--ink:{T.TOKENS["ink"][1]}' in out
         assert f'--fill-l4:{T.FILL_TOKENS["fill-l4"][1]}' in out
