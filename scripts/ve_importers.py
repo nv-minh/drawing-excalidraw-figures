@@ -1,5 +1,6 @@
-"""Zero-dependency smart importers converting Mermaid, Docker Compose, and SQL DDL
-into idiomatic, schema-valid Excalidraw diagram specs.
+"""Zero-dependency smart importers converting Mermaid, Docker Compose, SQL DDL,
+Kubernetes YAML, GitHub Actions workflows, Prisma schemas, OpenAPI/Swagger specs,
+and Terraform (HCL or `show -json`) into idiomatic, schema-valid Excalidraw diagram specs.
 
 Supported inputs:
   - Mermaid flowcharts (`flowchart LR|RL|TB|TD|BT` / `graph ...`) with shapes,
@@ -11,19 +12,42 @@ Supported inputs:
     and custom network frames.
   - SQL DDL (`CREATE TABLE`, `ALTER TABLE ... FOREIGN KEY`) across Postgres/MySQL/SQLite
     -> `entity` macros with PK/FK/UQ flags and crow's-foot relationship arrows.
+  - Kubernetes / Helm YAML (`k8s`) -> `k8s` macros, namespace `cloudzone`s, and inferred
+    Ingress -> Service -> Workload -> PVC/ConfigMap/Secret + HPA edges.
+  - GitHub Actions (`gha`) -> trigger(s) -> job DAG with runner/matrix/environment tags
+    and dashed artifact flow arrows.
+  - Prisma schema (`prisma`) -> `entity` ERD with PK/FK/UQ indicators, enums, and
+    1:1 / 1:N / implicit M:N crow's-foot arrows.
+  - OpenAPI 3.x / Swagger 2.0 (`openapi`, JSON or YAML) -> Client -> API GW (+ Auth) ->
+    Tag endpoint cards -> Data Schema entities.
+  - Terraform (`terraform`, `.tf` HCL or `terraform show -json`) -> cloud presets,
+    VPC/Subnet `cloudzone` nesting, and inferred dependency edges.
 
-100% Python 3 stdlib — no PyYAML, sqlparse, or third-party parsers.
+100% Python 3 stdlib — no PyYAML, sqlparse, hcl2, or third-party parsers.
 """
 from __future__ import annotations
 
+import json
 import pathlib
 import re
 from collections import OrderedDict
 
 import ve_components as VC
 import ve_core as _vc
+from ve_importers_infra import (
+    import_gha,
+    import_k8s,
+    import_openapi,
+    import_prisma,
+    import_terraform,
+)
 
-VALID_IMPORT_FORMATS = ('mermaid', 'compose', 'sql', 'auto')
+VALID_IMPORT_FORMATS = (
+    'mermaid', 'compose', 'sql',
+    'k8s', 'gha', 'prisma', 'openapi', 'terraform',
+    'auto',
+)
+SUPPORTED_FORMATS = VALID_IMPORT_FORMATS
 
 _FORMAT_ALIASES = {
     'mmd': 'mermaid',
@@ -35,6 +59,21 @@ _FORMAT_ALIASES = {
     'yml': 'compose',
     'sql': 'sql',
     'ddl': 'sql',
+    'k8s': 'k8s',
+    'kubernetes': 'k8s',
+    'helm': 'k8s',
+    'gha': 'gha',
+    'github-actions': 'gha',
+    'github_actions': 'gha',
+    'actions': 'gha',
+    'workflow': 'gha',
+    'prisma': 'prisma',
+    'openapi': 'openapi',
+    'swagger': 'openapi',
+    'oas': 'openapi',
+    'terraform': 'terraform',
+    'tf': 'terraform',
+    'hcl': 'terraform',
     'auto': 'auto',
 }
 
@@ -1951,56 +1990,173 @@ def import_sql(text: str, *, title: str | None = None) -> dict:
 
 # ═══════════════════════════ 4. UNIFIED DISPATCHER ═══════════════════════════
 
-def detect_format(text: str, *, filename: str | None = None) -> str:
-    """Auto-detect source format (`'mermaid'`, `'compose'`, `'sql'`) from filename or content."""
+def detect_format(text: str, filename: str | None = None) -> str:
+    """Auto-detect source format from filename and content.
+
+    Distinguishes `'mermaid'`, `'compose'`, `'sql'`, `'k8s'`, `'gha'`, `'prisma'`,
+    `'openapi'`, and `'terraform'` cleanly (including multi-format YAML and JSON inputs).
+    """
+    ext = ''
+    name_low = ''
+    norm_path = ''
     if filename:
         p = pathlib.Path(filename)
         ext = p.suffix.lower()
         name_low = p.name.lower()
+        norm_path = str(filename).replace('\\', '/').lower()
+        # Unambiguous single-format file extensions
         if ext in ('.mmd', '.mermaid'):
             return 'mermaid'
         if ext in ('.sql', '.ddl'):
             return 'sql'
-        if ext in ('.yml', '.yaml') or 'compose' in name_low:
-            return 'compose'
+        if ext == '.prisma':
+            return 'prisma'
+        if ext in ('.tf', '.hcl', '.tfvars'):
+            return 'terraform'
 
-    stripped = _strip_code_fence(text).strip()
-    # Skip leading %% comments for Mermaid check
+    stripped = _strip_code_fence(text or '').strip()
+
+    # 1. JSON content inspection (`openapi` vs `terraform show -json` vs `k8s`)
+    if stripped.startswith('{'):
+        try:
+            obj = json.loads(stripped)
+        except json.JSONDecodeError:
+            obj = None
+        if isinstance(obj, dict):
+            if 'openapi' in obj or 'swagger' in obj:
+                return 'openapi'
+            if (
+                ('terraform_version' in obj or 'format_version' in obj)
+                and any(k in obj for k in ('values', 'planned_values', 'prior_state', 'configuration', 'resource_changes'))
+            ):
+                return 'terraform'
+            if (
+                isinstance(obj.get('values'), dict) and 'root_module' in obj['values']
+            ) or (
+                isinstance(obj.get('planned_values'), dict) and 'root_module' in obj['planned_values']
+            ):
+                return 'terraform'
+            if 'apiVersion' in obj and 'kind' in obj:
+                return 'k8s'
+            if isinstance(obj.get('paths'), dict) and any(k in obj for k in ('info', 'components', 'definitions')):
+                return 'openapi'
+
+    # 2. Prisma schema (`model`/`enum` blocks + Prisma datasource/generator/attributes/scalar types)
+    if re.search(r'(?m)^\s*(?:model|enum)\s+[A-Za-z_][A-Za-z0-9_]*\s*\{', stripped) and (
+        re.search(r'(?m)^\s*(?:datasource|generator)\s+[A-Za-z_][A-Za-z0-9_]*\s*\{', stripped)
+        or re.search(r'@@?(?:id|unique|relation|default|map|index)\b', stripped)
+        or re.search(r'\b(?:String|Int|BigInt|Float|Decimal|Boolean|DateTime|Json|Bytes)(?:\?|\[\])?\b', stripped)
+    ):
+        return 'prisma'
+
+    # 3. Terraform HCL (`resource "type" "name" {`, `data "type" "name" {`, `module "name" {`)
+    if re.search(r'(?m)^\s*(?:resource|data)\s+"[A-Za-z0-9_-]+"\s+"[A-Za-z0-9_-]+"\s*\{', stripped) or (
+        re.search(r'(?m)^\s*module\s+"[A-Za-z0-9_-]+"\s*\{', stripped)
+        and re.search(r'(?m)^\s*(?:source\s*=|terraform\s*\{|provider\s+")', stripped)
+    ):
+        return 'terraform'
+
+    # 4. Kubernetes YAML (`apiVersion:` + `kind:`) — checked BEFORE Compose/GHA/OpenAPI
+    if re.search(r'(?m)^\s*apiVersion\s*:', stripped) and re.search(r'(?m)^\s*kind\s*:', stripped):
+        return 'k8s'
+
+    # 5. OpenAPI 3.x / Swagger 2.0 YAML — checked BEFORE GHA/Compose
+    if re.search(r'(?m)^\s*(?:openapi|swagger)\s*:\s*[\'"]?\d+\.\d+', stripped) or (
+        re.search(r'(?m)^\s*paths\s*:', stripped)
+        and re.search(r'(?m)^\s*(?:info|components|definitions|servers)\s*:', stripped)
+    ):
+        return 'openapi'
+
+    # 6. GitHub Actions YAML (`jobs:` + `on:` or `runs-on:`) — checked BEFORE Compose (GHA jobs can have `services:`)
+    if re.search(r'(?m)^\s*jobs\s*:', stripped) and (
+        re.search(r'(?m)^\s*(?:on|[\'"]on[\'"])\s*:', stripped)
+        or re.search(r'(?m)^\s+runs-on\s*:', stripped)
+    ):
+        return 'gha'
+
+    # 7. Mermaid header (skip leading %% comments)
     first_lines = [ln.strip() for ln in stripped.splitlines() if ln.strip() and not ln.strip().startswith('%%')]
     head = first_lines[0] if first_lines else ''
     if re.match(r'^(?:flowchart|graph|sequenceDiagram)\b', head, re.I):
         return 'mermaid'
+
+    # 8. SQL DDL
     if re.search(r'\bCREATE\s+(?:(?:GLOBAL|LOCAL)\s+)?(?:TEMP(?:ORARY)?\s+|UNLOGGED\s+)?TABLE\b', stripped, re.I):
         return 'sql'
-    if re.search(r'(?m)^\s*services\s*:', stripped) or (
-        re.search(r'(?m)^\s+image\s*:', stripped) and re.search(r'(?m)^\s+(?:ports|depends_on|networks|volumes)\s*:', stripped)
+
+    # 9. Docker Compose YAML
+    if re.search(r'(?m)^services\s*:', stripped) or (
+        re.search(r'(?m)^\s*services\s*:', stripped)
+        and re.search(r'(?m)^\s+(?:image|build|ports|depends_on)\s*:', stripped)
+    ) or (
+        re.search(r'(?m)^\s+image\s*:', stripped)
+        and re.search(r'(?m)^\s+(?:ports|depends_on|networks|volumes)\s*:', stripped)
     ):
         return 'compose'
+
+    # 10. Mermaid arrow fallback
     if re.search(r'-->|-\.->|==>|->>|-->>', stripped):
         return 'mermaid'
-    _vc.chet("could not auto-detect input format; specify --from mermaid|compose|sql explicitly")
+
+    # 11. Filename fallback hints for ambiguous `.yml`/`.yaml`/`.json` files
+    if filename:
+        if '.github/workflows/' in norm_path or norm_path.startswith('workflows/'):
+            return 'gha'
+        if 'openapi' in name_low or 'swagger' in name_low:
+            return 'openapi'
+        if any(tok in name_low for tok in ('k8s', 'kube', 'deployment', 'ingress', 'statefulset')):
+            return 'k8s'
+        if 'compose' in name_low or ext in ('.yml', '.yaml'):
+            return 'compose'
+
+    _vc.chet(
+        'could not auto-detect input format; specify --from '
+        'mermaid|compose|sql|k8s|gha|prisma|openapi|terraform explicitly'
+    )
 
 
 def import_source(
     kind: str,
-    text: str,
+    text: str | None = None,
     *,
+    fmt: str | None = None,
     filename: str | None = None,
+    name: str | None = None,
     title: str | None = None,
 ) -> dict:
-    """Import external diagram/schema source text into a validated Excalidraw spec dict.
+    """Import external diagram/schema/infra source text into a validated Excalidraw spec dict.
 
-    `kind` must be one of `'mermaid'`, `'compose'`, `'sql'`, or `'auto'`.
+    Supports both calling conventions:
+      - `import_source(kind, text, *, filename=None, name=None, title=None)`
+      - `import_source(text, fmt='auto', *, filename=None, name=None, title=None)`
+
+    `kind` / `fmt` must be one of `SUPPORTED_FORMATS` (or a format alias).
     """
+    if text is None:
+        text = kind
+        kind = fmt if fmt is not None else 'auto'
+    elif fmt is not None:
+        kind = fmt
+
     raw_kind = str(kind or 'auto').strip().lower()
     norm_kind = _FORMAT_ALIASES.get(raw_kind)
     if norm_kind is None:
         _vc.chet(f"unsupported import format '{kind}'. Use: {' '.join(VALID_IMPORT_FORMATS)}")
     eff_kind = detect_format(text, filename=filename) if norm_kind == 'auto' else norm_kind
     if eff_kind == 'mermaid':
-        return import_mermaid(text, title=title)
+        return import_mermaid(text, title=title or name)
     if eff_kind == 'compose':
-        return import_compose(text, title=title)
+        return import_compose(text, title=title or name)
     if eff_kind == 'sql':
-        return import_sql(text, title=title)
+        return import_sql(text, title=title or name)
+    if eff_kind == 'k8s':
+        return import_k8s(text, name=name, title=title)
+    if eff_kind == 'gha':
+        return import_gha(text, name=name, title=title)
+    if eff_kind == 'prisma':
+        return import_prisma(text, name=name, title=title)
+    if eff_kind == 'openapi':
+        return import_openapi(text, name=name, title=title)
+    if eff_kind == 'terraform':
+        return import_terraform(text, name=name, title=title)
     _vc.chet(f"unsupported import format '{eff_kind}'. Use: {' '.join(VALID_IMPORT_FORMATS)}")
