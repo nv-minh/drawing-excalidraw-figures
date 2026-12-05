@@ -2,9 +2,11 @@
 """Draw REAL Excalidraw figures from a short JSON spec file.
 
     python3 scripts/ve.py <spec.json> [spec2.json ...] [--out DIR] [--col N] [--lib file.excalidrawlib] [--open]
+    python3 scripts/ve.py <spec.json> [--style sketch|clean|blueprint] [--target article|docs|slide|wide]
+    python3 scripts/ve.py <spec.json> [--transparent] [--frameless] [--standalone-svg]
     python3 scripts/ve.py --check            check Python, Playwright, Chromium; prints the fix command for each
     python3 scripts/ve.py --icons            list the available brand logos and vector icons
-    python3 scripts/ve.py --presets          list the 10-domain technical presets for `t: "node"`
+    python3 scripts/ve.py --presets          list the 15-domain technical presets for `t: "node"`
     python3 scripts/ve.py a.json b.json --page out.html|out.pdf [--title T] [--caption C]
                                              every figure on one page, each under its spec's "caption"
     python3 scripts/ve.py a.json --extract-labels en   write a.en.labels.json (label -> translation)
@@ -30,9 +32,26 @@ ROOT = next((p for p in (SKILL, *SKILL.parents) if (p / 'engine' / 'excalidraw.p
 sys.path.insert(0, str(ROOT / 'engine'))
 import theme as T        # noqa: E402
 import ve_components as VC  # noqa: E402
+import ve_connectors as VCONN  # noqa: E402
+import ve_layout as VLAY  # noqa: E402
 X = None                 # engine/excalidraw.py, loaded by _engine(): it imports Playwright at the top
 _ENG_ICONS = None
 ICON_STYLE = 'brand'     # 'brand' | 'vector' | 'none' — spec-level default, overridable per element
+STYLE = 'sketch'         # 'sketch' (hand-drawn Patrick Hand) | 'clean' (crisp Nunito, rough 0, elbow) | 'blueprint' (crisp CAD, sharp)
+ELBOW_RADIUS = 0         # spec-level rounded corner radius for orthogonal routes (`elbow: true` -> 10, `corner: N`)
+AUTO_ROUTE = False       # spec-level obstacle-avoiding routing for unobstructed `from`/`to` arrows
+AUTO_SPREAD = True       # auto-spread multiple unpinned arrows sharing one side of a shape
+LINE_JUMPS = False       # spec-level bridge hops where orthogonal arrows cross
+TRANSPARENT_PNG = False  # `--transparent` / spec `"transparent": true`: alpha-transparent PNG with no outer frame
+FRAMELESS_PNG = False    # `--frameless` / spec `"frameless": true`: solid paper PNG with no outer card border
+STANDALONE_SVG = False   # `--standalone-svg` / spec `"standaloneSvg": true`: inline light/dark CSS tokens inside .svg
+TARGETS = {
+    'article': {'col': 666,  'max_w': 888,  'max_h': 900},
+    'docs':    {'col': 1040, 'max_w': 1280, 'max_h': 960},
+    'slide':   {'col': 1180, 'max_w': 1280, 'max_h': 680},
+    'wide':    {'col': 1200, 'max_w': 1440, 'max_h': 960},
+}
+STYLES = ('sketch', 'clean', 'blueprint')
 PRESETS = VC.PRESETS
 
 
@@ -259,19 +278,27 @@ def _khung(e, **kw):
 
 
 def m_frame(e):
-    b = dict(e, t='box', text=None, sharp=e.get('sharp', False))
-    b.pop('icon', None)
-    b.pop('logo', None)
+    zone_def = VLAY.ZONE_STYLES.get(e.get('zone'), {})
+    b = dict(e, t='box', text=None)
+    for k, v in zone_def.items():
+        b.setdefault(k, v)
+    for drop_k in ('icon', 'logo', 'sub', 'subColor', 'tag', 'tags', 'zone'):
+        b.pop(drop_k, None)
     out = [b]
+    col = b.get('color', 'muted')
     has_ic = bool(e.get('icon') or e.get('logo'))
     if has_ic:
         out.extend(VC._badge_icon(e.get('id') or f"frame@{e['x']},{e['y']}", e.get('icon') or e.get('logo'),
-                                  e['x'] + 22, e['y'] + 18, 22, e.get('color', 'muted'),
+                                  e['x'] + 22, e['y'] + 18, 22, col,
                                   e.get('iconStyle', ICON_STYLE), mau, nen, _nap_icon, _engine_icons(), chet))
     if e.get('title'):
         s = e.get('size', 16)
         out.append({'t': 'text', 'x': e['x'] + (38 if has_ic else 12), 'y': e['y'] + 8, 'text': e['title'], 'size': s,
-                    'color': e.get('titleColor', e.get('color', 'muted'))})
+                    'color': e.get('titleColor', col)})
+    zone_sub = e.get('sub') or (e['tag'] if isinstance(e.get('tag'), str) else None)
+    if zone_sub:
+        out.append({'t': 'text', 'x': e['x'] + e['w'] - 12, 'y': e['y'] + 9, 'text': str(zone_sub), 'size': 14,
+                    'color': e.get('subColor', 'muted'), 'align': 'right'})
     return out
 
 
@@ -593,6 +620,8 @@ def m_sequence(e):
     out, y, y_bot = [], e['y'] + head_h + 34, e['y'] + head_h
     stack = []
     ngoai = []          # (frame box index, first separator index, separator element count) of each top-level frame
+    act_open: dict[str, list] = {}   # actor_id -> [(y_start, color)]
+    act_done: list = []              # (actor_id, y_start, y_end, color)
 
     def _act(k, role):
         if k not in pos:
@@ -606,6 +635,18 @@ def m_sequence(e):
     prev_kind = None
     for m in e['messages']:
         c = m.get('color', 'ink')
+        if 'activate' in m and 'from' not in m and 'to' not in m:
+            aid_a = m['activate']
+            _act(aid_a, 'activate')
+            act_open.setdefault(aid_a, []).append((max(y - 16, y_bot + 2), m.get('color', 'l4')))
+            continue
+        if 'deactivate' in m and 'from' not in m and 'to' not in m:
+            aid_d = m['deactivate']
+            _act(aid_d, 'deactivate')
+            if act_open.get(aid_d):
+                ys0, acol = act_open[aid_d].pop()
+                act_done.append((aid_d, ys0, max(y - 16, ys0 + 18), acol))
+            continue
         kind = next((k for k in FRAGS if k in m), None)
         prev_kind, open_before = kind, prev_kind
         if kind and y - 34 < e['y'] + head_h + 14:
@@ -710,9 +751,15 @@ def m_sequence(e):
             # loop against 26 below it, so the loop now moves up 12 there too.
             y = max(y - (20 if open_before in FRAGS else 12), y_bot + 8)
             x = _act(m['from'], 'from')
-            out.append({'t': 'arrow', 'points': [[x, y], [x + 46, y], [x + 46, y + 26], [x + 4, y + 26]],
+            if m.get('activate'):
+                act_open.setdefault(m['from'], []).append((y - 4, m.get('activateColor', c if c in ACCENT else 'l4')))
+            x_off = 6 if act_open.get(m['from']) else 0
+            out.append({'t': 'arrow', 'points': [[x + x_off, y], [x + 46, y], [x + 46, y + 26], [x + x_off + 4, y + 26]],
                         'color': c, 'dashed': m.get('dashed'), 'sharp': True})
             out.append({'t': 'text', 'id': f"{sid}~lab~{len(out)}", 'x': x + 56, 'y': y, 'text': nhan, 'size': 15, 'color': c})
+            if m.get('deactivate') and act_open.get(m['from']):
+                ys0, acol = act_open[m['from']].pop()
+                act_done.append((m['from'], ys0, max(y + 28, ys0 + 18), acol))
             cham(x, x + 30 + rong_chu(nhan, 15))
             y_bot = y + 26
             y = max(y + step + 12, y_bot + 34)
@@ -721,11 +768,26 @@ def m_sequence(e):
         if nhan:
             y = max(y, y_bot + 30)
         d = 1 if x2 > x1 else -1
+        if m.get('activate'):
+            target_act = m['activate'] if isinstance(m['activate'], str) else m['to']
+            _act(target_act, 'activate')
+            act_open.setdefault(target_act, []).append((y - 4, m.get('activateColor', c if c in ACCENT else 'l4')))
+        x1_pad = 7 if act_open.get(m['from']) else 3
+        x2_pad = 8 if act_open.get(m['to']) else 4
         if m.get('lost'):                          # request that never gets an answer: stops short, X at the tip
             x2 = x1 + (x2 - x1) * 0.72
             out.append({'t': 'cross', 'x': x2 + 2 * d - 8, 'y': y - 8, 'size': 16})
-        out.append({'t': 'arrow', 'points': [[x1 + 3 * d, y], [x2 - 4 * d, y]], 'color': c, 'dashed': m.get('dashed'),
-                    'weight': m.get('weight', 2), 'head': m.get('head', 'arrow')})
+        is_async = bool(m.get('async'))
+        is_sync = bool(m.get('sync'))
+        m_head = m.get('head', 'triangle' if is_sync else 'arrow')
+        m_dashed = m.get('dashed', True if is_async else None)
+        out.append({'t': 'arrow', 'points': [[x1 + x1_pad * d, y], [x2 - x2_pad * d, y]], 'color': c, 'dashed': m_dashed,
+                    'weight': m.get('weight', 2), 'head': m_head})
+        if m.get('deactivate'):
+            src_act = m['deactivate'] if isinstance(m['deactivate'], str) else m['from']
+            if act_open.get(src_act):
+                ys0, acol = act_open[src_act].pop()
+                act_done.append((src_act, ys0, max(y + 4, ys0 + 18), acol))
         # Centred label, anchored at its centre: Excalidraw measures Nunito and the SVG swaps in the narrower
         # Patrick Hand, so a left-anchored label placed with rong_chu drifted ~40 units toward the left lifeline.
         # A message that crosses lifelines gets its label over the first gap (lessons rule 17).
@@ -751,6 +813,19 @@ def m_sequence(e):
                 if out[k]['t'] == 'line':
                     out[k]['points'][1][0] = phai
     life_bot = max(y - 10, y_bot + 16)
+    # Close any still-open activation bars right above life_bot and prepend bars before messages (over lifelines)
+    for aid_rem, st_list in act_open.items():
+        for ys0, acol in st_list:
+            act_done.append((aid_rem, ys0, max(life_bot - 8, ys0 + 18), acol))
+    if act_done:
+        bar_els = []
+        for k_bar, (aid_b, ys0, ye0, acol) in enumerate(act_done):
+            bx = pos[aid_b]
+            bfill = acol if acol in ACCENT else 'soft'
+            bar_els.append({'t': 'box', 'id': f"{sid}~gly~act{k_bar}", 'x': bx - 6, 'y': ys0,
+                            'w': 12, 'h': max(16, ye0 - ys0), 'sharp': True, 'rough': 0,
+                            'color': acol, 'fill': bfill, 'weight': 1.5})
+        out = bar_els + out
     for a, ai in zip(acts, ainfos):
         cx = pos[a['id']]
         ay = e['y'] + head_h - ai['total_h']
@@ -837,7 +912,7 @@ def m_tree(e):
             s += la(c) * ô
             a = {'t': 'arrow', 'from': nid, 'to': cid, 'color': c.get('edgeColor', e.get('edgeColor', 'ink')),
                  'fromSide': 'right' if ngang else 'bottom', 'toSide': 'left' if ngang else 'top',
-                 'head': 'none' if e.get('lines') else 'arrow', 'dashed': c.get('edgeDashed')}
+                 'head': 'none' if e.get('lines') else 'arrow', 'dashed': c.get('edgeDashed'), '_no_spread': True}
             if c.get('edge'):
                 a['text'] = c['edge']
             out.append(a)
@@ -917,8 +992,15 @@ def m_end(e):
              'fill': 'ink', 'rough': 0}]
 
 
+SEMANTIC_SWIM_KINDS = frozenset({
+    'db', 'cache', 'bucket', 'queue', 'pipe', 'gateway', 'lb', 'service', 'stack', 'window',
+    'cloud', 'monitor', 'ai', 'rack', 'net', 'eip', 'repo', 'lake', 'ledger', 'cluster', 'bus', 'doc',
+})
+
+
 def m_swimlane(e):
-    """Business flow: one column per role, nodes placed by (lane, row), edges route orthogonally."""
+    """Business flow: one column per role, nodes placed by (lane, row), edges route orthogonally.
+    Also supports semantic `preset`, `icon`, `tag`, and semantic component `kind` on any node."""
     lanes, nodes = e['lanes'], e['nodes']
     rh = e.get('rowH', 110)
     hh = max(e.get('headH', 40), round(max(ln['label'].count('\n') + 1 for ln in lanes) * 17 * 1.35 + 14))
@@ -928,7 +1010,13 @@ def m_swimlane(e):
     def _w_txt(s, sz):
         return max((sum(0.65 if ch.isupper() else 0.52 for ch in l) for l in str(s).split('\n')), default=0) * sz
 
-    def co(n):                                     # node size: explicit w/h win, else fit the text
+    def co(n):                                     # node size: explicit w/h win, else fit the text or preset
+        if n.get('preset'):
+            _, entry = VC.resolve_preset(n['preset'], chet)
+            t_pre, dw, dh, _dl, _defs, _grp = entry
+            w = n.get('w', dw)
+            h = n.get('h', dh)
+            return w, h
         k, sz, tx = n.get('kind', 'step'), n.get('size', size), n.get('text', '')
         if k in ('start', 'end', 'merge'):
             return 26, 26
@@ -938,13 +1026,24 @@ def m_swimlane(e):
             w = n.get('w', max(nw * 1.1, _w_txt(tx, sz) * 2 + 44))
             dong = sum(max(1, math.ceil((_w_txt(l, sz) + 8) / max(w / 2 - 8, 1))) for l in str(tx).split('\n'))
             return w, n.get('h', max(nh * 1.5, dong * sz * 1.35 * 2 + 34))
+        if k in SEMANTIC_SWIM_KINDS:
+            w = n.get('w', max(nw, _w_txt(tx, sz) + 36))
+            h = n.get('h', max(nh, 60))
+            return w, h
         lines = str(tx).count('\n') + 1
         return n.get('w', max(nw, _w_txt(tx, sz) + 30)), n.get('h', max(nh, round(lines * sz * 1.35 + 22)))
+
+    def _below_pad(n):
+        t_eff = n.get('kind', 'step')
+        if n.get('preset'):
+            _, entry = VC.resolve_preset(n['preset'], chet)
+            t_eff = entry[0]
+        return 22 if t_eff in ('db', 'bucket', 'gateway', 'lb', 'rack', 'net', 'eip', 'repo', 'lake', 'ledger', 'cluster') else 0
 
     day = e['y'] + hh
     for n in nodes:                                # lanes end just below the lowest node
         h = co(n)[1]
-        day = max(day, e['y'] + hh + 8 + n.get('row', 0) * rh + rh / 2 + n.get('dy', 0) + h / 2)
+        day = max(day, e['y'] + hh + 8 + n.get('row', 0) * rh + rh / 2 + n.get('dy', 0) + h / 2 + _below_pad(n))
     H = day - e['y'] + 26
     for k, ln in enumerate(lanes):
         w = ln.get('w', e.get('laneW', 190))
@@ -967,23 +1066,38 @@ def m_swimlane(e):
         kind = n.get('kind', 'step')
         mx = cx[n['lane']] + n.get('dx', 0)
         my = e['y'] + hh + 8 + n.get('row', 0) * rh + rh / 2 + n.get('dy', 0)
-        info[n['id']] = (li[n['lane']], n.get('row', 0), kind, mx, co(n)[0])
-        if kind in ('start', 'end'):
+        w, h = co(n)
+        info[n['id']] = (li[n['lane']], n.get('row', 0), kind, mx, w)
+        if kind in ('start', 'end') and not n.get('preset'):
             d = 22 if kind == 'start' else 26
             out.append({'t': kind, 'id': n['id'], 'x': mx - d / 2, 'y': my - d / 2, 'd': d,
                         'color': n.get('color', 'ink')})
             continue
-        w, h = co(n)
-        if kind == 'bar':                          # fork/join bar: solid, no text, edges attach to its top and bottom
+        if kind == 'bar' and not n.get('preset'):  # fork/join bar: solid, no text, edges attach to its top and bottom
             out.append({'t': 'box', 'id': n['id'], 'x': mx - w / 2, 'y': my - h / 2, 'w': w, 'h': h, 'sharp': True,
                         'color': n.get('color', 'ink'), 'fill': n.get('color', 'ink'), 'fillStyle': 'solid'})
             continue
-        b = {'t': 'diamond' if kind in ('decision', 'merge') else 'box', 'id': n['id'], 'x': mx - w / 2, 'y': my - h / 2,
-             'w': w, 'h': h, 'text': n.get('text'), 'size': n.get('size', size),
-             'color': n.get('color', 'ink')}
-        for k in ('fill', 'fillStyle', 'dashed', 'weight', 'textColor'):
-            if k in n:
-                b[k] = n[k]
+        if n.get('preset'):
+            b = {'t': 'node', 'preset': n['preset'], 'id': n['id'], 'x': mx - w / 2, 'y': my - h / 2, 'w': w, 'h': h}
+            for k in ('text', 'sub', 'size', 'color', 'fill', 'fillStyle', 'dashed', 'weight', 'textColor',
+                      'icon', 'logo', 'iconStyle', 'iconPos', 'iconSize', 'replicas', 'tag', 'tags', 'kind'):
+                if k in n:
+                    b[k] = n[k]
+        elif kind in SEMANTIC_SWIM_KINDS:
+            b = {'t': kind, 'id': n['id'], 'x': mx - w / 2, 'y': my - h / 2, 'w': w, 'h': h,
+                 'size': n.get('size', size), 'color': n.get('color', 'ink')}
+            for k in ('text', 'sub', 'fill', 'fillStyle', 'dashed', 'weight', 'textColor',
+                      'icon', 'logo', 'iconStyle', 'iconPos', 'iconSize', 'replicas', 'tag', 'tags', 'segments', 'items', 'n'):
+                if k in n and k != 'n':
+                    b[k] = n[k]
+        else:
+            b = {'t': 'diamond' if kind in ('decision', 'merge') else 'box', 'id': n['id'], 'x': mx - w / 2, 'y': my - h / 2,
+                 'w': w, 'h': h, 'text': n.get('text'), 'size': n.get('size', size),
+                 'color': n.get('color', 'ink')}
+            for k in ('fill', 'fillStyle', 'dashed', 'weight', 'textColor',
+                      'icon', 'logo', 'iconStyle', 'iconPos', 'iconSize', 'tag', 'tags'):
+                if k in n:
+                    b[k] = n[k]
         out.append(b)
         if n.get('n') is not None:     # step number: a badge on the node's top-left corner (strategy process-flow)
             out.append({'t': 'badge', 'x': b['x'] - 13, 'y': b['y'] - 13, 'd': 26, 'n': n['n'], 'size': n.get('badgeSize', 15),
@@ -1327,10 +1441,14 @@ def m_cloud(e):
 def m_doc(e):
     x, y, w, h, c = e['x'], e['y'], e['w'], e['h'], e.get('color', 'ink')
     k = min(w, h) * 0.26
-    out = [{'t': 'line', 'points': [[x, y], [x + w - k, y], [x + w, y + k], [x + w, y + h], [x, y + h]],
+    pid = e['id']
+    out = [{'t': 'line', 'id': f'{pid}~gly~doc', 'points': [[x, y], [x + w - k, y], [x + w, y + k], [x + w, y + h], [x, y + h]],
             'closed': True, 'color': c, 'fill': e.get('fill', 'soft')},
-           {'t': 'line', 'points': [[x + w - k, y], [x + w - k, y + k], [x + w, y + k]], 'color': c},
-           {'t': 'anchor', 'id': e['id'], 'x': x, 'y': y, 'w': w, 'h': h}]
+           {'t': 'line', 'id': f'{pid}~gly~fold', 'points': [[x + w - k, y], [x + w - k, y + k], [x + w, y + k]], 'color': c},
+           {'t': 'anchor', 'id': pid, 'x': x, 'y': y, 'w': w, 'h': h}]
+    if e.get('icon') or e.get('logo'):
+        d = min(28, max(20, round(min(w, h) * 0.34)))
+        out.extend(VC._place_badge(e, pid, x + w - 4, y + h - 4, d, c, _vc_ctx()))
     if e.get('text'):
         out.append(_khung({'x': x, 'y': y + k * 0.6, 'w': w, 'h': h - k * 0.6, 'text': e['text'],
                            'size': e.get('size', 16), 'color': _mau_nhan(e)}))
@@ -1377,9 +1495,15 @@ def m_group(e):
                 if c.get('fill') and c['fill'] != 'code':
                     c['fill'] = 'soft'
         if e.get('prefix'):
+            pref = e['prefix']
             for k in ('id', 'from', 'to'):
                 if c.get(k):
-                    c[k] = e['prefix'] + c[k]
+                    if isinstance(c[k], list):
+                        c[k] = [pref + x if isinstance(x, str) else dict(x, id=pref + x['id']) if isinstance(x, dict) and x.get('id') else x for x in c[k]]
+                    else:
+                        c[k] = pref + c[k]
+            if c.get('_groups'):
+                c['_groups'] = [f'grp_{pref}{g[4:]}' if g.startswith('grp_') else pref + g for g in c['_groups']]
         out.append(c)
     return out
 
@@ -1391,6 +1515,7 @@ def _co_phan_tu(k):
     tmp = dict(k, x=0, y=0)
     if tmp.get('t') in ('db', 'pipe', 'queue', 'stack', 'person', 'cloud', 'doc', 'window',
                         'cache', 'bucket', 'gateway', 'lb', 'service', 'monitor', 'ai', 'node',
+                        'rack', 'net', 'eip', 'repo', 'lake', 'ledger', 'cluster', 'bus',
                         'cells', 'grid', 'table', 'entity', 'code'):
         tmp.setdefault('id', '_m')
     els = bung([tmp])
@@ -1481,6 +1606,10 @@ def m_icon(e):
     return out
 
 
+def m_boundary(e):
+    return VLAY.m_boundary(e, _vc_ctx())
+
+
 MACRO = {'frame': m_frame, 'cells': m_cells, 'grid': m_grid, 'table': m_table, 'entity': m_entity,
          'code': m_code, 'axis': m_axis, 'span': m_span, 'plot': m_plot, 'sequence': m_sequence,
          'tree': m_tree, 'ring': m_ring, 'lanes': m_lanes, 'swimlane': m_swimlane, 'start': m_start, 'end': m_end,
@@ -1488,10 +1617,15 @@ MACRO = {'frame': m_frame, 'cells': m_cells, 'grid': m_grid, 'table': m_table, '
          'db': m_db, 'cache': m_cache, 'bucket': m_bucket, 'queue': m_queue, 'pipe': m_pipe,
          'gateway': m_gateway, 'lb': m_gateway, 'service': m_service, 'monitor': m_monitor, 'ai': m_ai,
          'rack': m_rack, 'net': m_net, 'eip': m_eip, 'repo': m_repo, 'lake': m_lake,
-         'ledger': m_ledger, 'cluster': m_cluster, 'bus': m_bus, 'node': m_node,
+         'ledger': m_ledger, 'cluster': m_cluster, 'bus': m_bus, 'node': m_node, 'boundary': m_boundary,
          'steps': m_steps, 'card': m_card, 'person': m_person, 'cloud': m_cloud, 'doc': m_doc, 'window': m_window,
          'group': m_group, 'row': m_row, 'col': m_row, 'icon': m_icon, 'flow': m_flow}
-GOC = SHAPES + ('arrow', 'line', 'text', 'anchor', 'raw', 'image')
+GOC = SHAPES + ('arrow', 'line', 'text', 'anchor', 'raw', 'image', 'fanout', 'fanin', 'pair', 'callout')
+GROUPED_MACROS = frozenset({
+    'db', 'cache', 'bucket', 'queue', 'pipe', 'gateway', 'lb', 'service', 'stack', 'window',
+    'cloud', 'monitor', 'ai', 'rack', 'net', 'eip', 'repo', 'lake', 'ledger', 'cluster', 'bus',
+    'node', 'doc', 'person', 'entity', 'code', 'card', 'badge', 'start', 'end', 'icon',
+})
 
 
 def _ten(e, i):
@@ -1505,7 +1639,8 @@ def _ten(e, i):
     return f"element {i} ({', '.join(bits)})"
 
 
-CAN = {'box': 'x y w h', 'ellipse': 'x y w h', 'diamond': 'x y w h', 'text': 'x y text', 'image': 'x y w h fileId'}
+CAN = {'box': 'x y w h', 'ellipse': 'x y w h', 'diamond': 'x y w h', 'text': 'x y text', 'image': 'x y w h fileId',
+       'fanout': 'from to', 'fanin': 'from to', 'pair': 'from to', 'callout': 'from to'}
 
 
 def _kiem_goc(e, i):
@@ -1545,16 +1680,60 @@ def _box_co_icon(e):
     return out
 
 
+def _tag_group(items, gid):
+    """Attach Excalidraw group id `gid` to every visible child element of a composite component."""
+    for c in items:
+        if not isinstance(c, dict) or c.get('t') in ('anchor', 'arrow', 'fanout', 'fanin', 'pair', 'callout'):
+            continue
+        grps = list(c.get('_groups') or [])
+        if gid not in grps:
+            grps.append(gid)
+        c['_groups'] = grps
+        if c.get('t') == 'raw':
+            for r in c.get('elements', []):
+                rgrps = list(r.get('groupIds') or [])
+                if gid not in rgrps:
+                    rgrps.append(gid)
+                r['groupIds'] = rgrps
+    return items
+
+
+def _body_box_of(kids, fallback_e):
+    """Extract `(x, y, w, h)` anchor/primary box from expanded component elements for tag anchoring."""
+    eid = fallback_e.get('id')
+    for c in kids:
+        if c.get('t') == 'anchor' and (not eid or c.get('id') == eid):
+            return (c['x'], c['y'], c['w'], c['h'])
+    for c in kids:
+        if c.get('t') in SHAPES and not c.get('ghost') and '~' not in str(c.get('id', '')):
+            return (c['x'], c['y'], c['w'], c['h'])
+    return (fallback_e.get('x', 0), fallback_e.get('y', 0), fallback_e.get('w', 100), fallback_e.get('h', 56))
+
+
 def bung(els):
+    els = VLAY.resolve_layout(els, bung, SHAPES, chet)
     out = []
     for i, e in enumerate(els):
         t = e.get('t') if isinstance(e, dict) else None
+        has_tags = isinstance(e, dict) and t != 'frame' and (e.get('tag') is not None or bool(e.get('tags')))
         if t == 'box' and (e.get('icon') or e.get('logo')):
             _kiem_goc(e, i)
-            out.extend(bung(_box_co_icon(e)))
+            e_clean = {k: v for k, v in e.items() if k not in ('tag', 'tags')} if has_tags else e
+            kids = bung(_box_co_icon(e_clean))
+            if has_tags:
+                kids.extend(VLAY.build_component_tags(e, _body_box_of(kids, e), ACCENT))
+            if e.get('id'):
+                _tag_group(kids, f"grp_{e['id']}")
+            out.extend(kids)
         elif t in MACRO:
             try:
-                out.extend(bung(MACRO[t](e)))
+                e_clean = {k: v for k, v in e.items() if k not in ('tag', 'tags')} if has_tags else e
+                kids = bung(MACRO[t](e_clean))
+                if has_tags:
+                    kids.extend(VLAY.build_component_tags(e, _body_box_of(kids, e), ACCENT))
+                if t in GROUPED_MACROS and e.get('id'):
+                    _tag_group(kids, f"grp_{e['id']}")
+                out.extend(kids)
             except KeyError as k:
                 chet(f"{_ten(e, i)}: missing property {k}. See references/spec.md")
             except (TypeError, ValueError, AttributeError, IndexError, ZeroDivisionError) as x:
@@ -1562,7 +1741,14 @@ def bung(els):
                      f"Compare it with references/spec.md")
         elif t in GOC:
             _kiem_goc(e, i)
-            out.append(e)
+            if has_tags and t in SHAPES:
+                e_clean = {k: v for k, v in e.items() if k not in ('tag', 'tags')}
+                kids = [e_clean] + VLAY.build_component_tags(e, (e['x'], e['y'], e['w'], e['h']), ACCENT)
+                if e.get('id'):
+                    _tag_group(kids, f"grp_{e['id']}")
+                out.extend(kids)
+            else:
+                out.append(e)
         else:
             chet(f"{_ten(e, i)}: t='{t}' is not supported. Available: {' '.join(GOC[:6])} {' '.join(MACRO)}")
     return out
@@ -1619,12 +1805,17 @@ def _hachure_ro(e, o):
     return None
 
 
-def _duong(e, a, b):
+def _duong(e, a, b, than=None):
     """Points of a `from`/`to` arrow between shapes a and b, and whether its corners must stay sharp."""
     if e['from'] == e['to']:                       # self-loop: loop at the top-right corner
         x, y, w = a['x'], a['y'], a['w']
         return [(x + w * .62, y - 4), (x + w * .7, y - 34), (x + w + 30, y - 30), (x + w + 34, y + 6),
                 (x + w + 6, y + a['h'] * .3)], False
+    r = e.get('route')
+    if r == 'auto' and than is not None:
+        return VCONN.auto_route_arrow(e, a, b, than, _duong, _xuyen)
+    if r in VCONN.U_ROUTES:
+        return VCONN._u_route_pts(e, a, b, mep, lui)
     ca, cb = tam(a), tam(b)
     # a pinned end (side + At) is what the free end aims at, not the other shape's centre:
     # aiming at the centre turned a row-level arrow into a slope toward a tall target
@@ -1634,7 +1825,6 @@ def _duong(e, a, b):
         p = cat(a, *(q or cb))
     if q is None:
         q = cat(b, *p) if e.get('fromSide') else cat(b, *ca)
-    r = e.get('route')
     if r in ('hv', 'vh', 'hvh', 'vhv'):
         if r == 'hv':
             mid = [(q[0], p[1])]
@@ -1656,6 +1846,19 @@ def _duong(e, a, b):
     return [p, q], False
 
 
+def _obstacles(hinh):
+    """All solid shape & semantic-component bounding boxes that `route: "auto"` should steer around."""
+    out = []
+    for hid, h in hinh.items():
+        if h.get('ghost') or h.get('under') or '~' in str(hid):
+            continue
+        if h['t'] in SHAPES:
+            out.append(h)
+        elif h['t'] == 'anchor' and not str(hid).startswith('note@') and h.get('w', 0) >= 24 and h.get('h', 0) >= 24:
+            out.append(h)
+    return out
+
+
 def dung(spec_els):
     els = bung(spec_els)
     hinh = {}
@@ -1664,7 +1867,21 @@ def dung(spec_els):
             if e['id'] in hinh and e['t'] != 'anchor':
                 chet(f"duplicate id '{e['id']}'")
             hinh.setdefault(e['id'], e)
-    out, raw, lint_arrows = [], [], []
+    # Expand high-level connector shorthands (`fanout`, `fanin`, `pair`, `callout`) once all shape anchors exist
+    if any(isinstance(e, dict) and e.get('t') in ('fanout', 'fanin', 'pair', 'callout') for e in els):
+        els = VCONN.expand_high_level_connectors(els, hinh, mep, lui, chet, bung)
+        if any(isinstance(e, dict) and e.get('t') == 'callout' for e in els):
+            tmp_els = []
+            for e in els:
+                if isinstance(e, dict) and e.get('t') == 'callout':
+                    tmp_els.extend(VLAY.expand_callout(e, hinh, chet))
+                else:
+                    tmp_els.append(e)
+            els = tmp_els
+    if AUTO_SPREAD:
+        els = VCONN.spread_arrow_ports(els, hinh)
+    than_auto = _obstacles(hinh)
+    out, raw, lint_arrows, arrow_draw_meta = [], [], [], []
     duoi = [e for e in els if e.get('under')]
     for i, e in enumerate(duoi + [e for e in els if not e.get('under')]):
         t = e['t']
@@ -1674,15 +1891,20 @@ def dung(spec_els):
             raw.extend(e['elements'])
             continue
         c = mau(e.get('color', 'ink'))
+        default_rough = 1 if STYLE == 'sketch' else 0
         chung = {'strokeColor': 'transparent' if e.get('ghost') else c, 'strokeWidth': e.get('weight', 2),
-                 'roughness': e.get('rough', 1), 'opacity': e.get('opacity', 100),
+                 'roughness': e.get('rough', default_rough), 'opacity': e.get('opacity', 100),
                  'strokeStyle': 'dashed' if e.get('dashed') else ('dotted' if e.get('dotted') else 'solid')}
+        grps = list(e['_groups']) if e.get('_groups') else None
         if t in SHAPES:
             o = {'type': {'box': 'rectangle'}.get(t, t), 'id': e.get('id') or f'_s{i}', 'x': e['x'], 'y': e['y'],
                  'width': e['w'], 'height': e['h'], 'backgroundColor': nen(e.get('fill')),
                  'fillStyle': e.get('fillStyle', 'solid'), **chung}
+            if grps:
+                o['groupIds'] = grps
             if t == 'box':
-                o['roundness'] = None if e.get('sharp') else {'type': 3}
+                is_sharp = e.get('sharp', True if STYLE == 'blueprint' else False)
+                o['roundness'] = None if is_sharp else {'type': 3}
             if e.get('text'):
                 # `textColor`: the text can differ from the border (an accent border on a tinted answer box drew
                 # accent text that was hard to read in the dark theme)
@@ -1692,13 +1914,17 @@ def dung(spec_els):
             if o['fillStyle'] in ('hachure', 'cross-hatch') and e.get('fill') and not e.get('ghost'):
                 u = _hachure_ro(e, o)
                 if u:
+                    if grps:
+                        u['groupIds'] = grps
                     out.append(u)
             out.append(o)
         elif t in ('arrow', 'line'):
+            sharp = False
+            el_id = e.get('id') or f'_{t}{i}'
             if 'points' in e:
                 pts = [tuple(p) for p in e['points']]
                 if t == 'arrow':                           # free-routed arrows get the same crossing check
-                    lint_arrows.append((None, None, pts, _dau(e), e))
+                    lint_arrows.append((None, None, pts, _dau(e), dict(e, _el_id=el_id)))
             else:
                 for k in ('from', 'to'):
                     if e.get(k) not in hinh:
@@ -1706,36 +1932,97 @@ def dung(spec_els):
                             chet(f"{_ten(e, i)}: {k}='{e.get(k)}' is a free `text`, which is not an arrow target: "
                                  f"draw the arrow with `points` ending about 6 units short of the text, or make it a box")
                         chet(f"{_ten(e, i)}: {k}='{e.get(k)}' matches no id. Existing ids: {' '.join(sorted(hinh))[:300]}")
-                pts, sharp = _duong(e, hinh[e['from']], hinh[e['to']])
+                e_rt = e
+                if (AUTO_ROUTE and 'route' not in e and 'bend' not in e and e['from'] != e['to']
+                        and not e.get('bar') and not e.get('note_ptr') and not e.get('axis')):
+                    e_rt = dict(e, route='auto')
+                pts, sharp = _duong(e_rt, hinh[e['from']], hinh[e['to']], than=than_auto)
                 if sharp:
                     e = dict(e, sharp=True)
-                lint_arrows.append((e.get('from'), e.get('to'), pts, _dau(e), e))
+                lint_arrows.append((e.get('from'), e.get('to'), pts, _dau(e), dict(e, _el_id=el_id)))
             if e.get('id') and t == 'arrow':            # arrow with an id: a note can point at its middle
                 mx, my = pts[len(pts) // 2] if len(pts) > 2 else ((pts[0][0] + pts[1][0]) / 2, (pts[0][1] + pts[1][1]) / 2)
                 hinh[e['id']] = {'t': 'anchor', 'id': e['id'], 'x': mx - 8, 'y': my - 8, 'w': 16, 'h': 16}
-            x0, y0 = pts[0]
-            o = {'type': t, 'id': e.get('id') or f'_{t}{i}', 'x': x0, 'y': y0,
-                 'points': [[px - x0, py - y0] for px, py in pts], **chung}
             # A `points` path is straight between its points unless it asks for `smooth`: an author who lists
             # corners means corners, and a 3-point flow arrow drawn as a curve needed `sharp` to read as a flow.
             # A `from`/`to` arrow with 3+ points comes from `bend` or a self-loop, which are curves by design.
             cong = e.get('smooth', 'points' not in e and len(pts) > 2 and not e.get('sharp'))
+            corner_r = e.get('corner')
+            if corner_r is None:
+                if e.get('elbow'):
+                    corner_r = 10
+                elif sharp and ELBOW_RADIUS > 0:
+                    corner_r = ELBOW_RADIUS
+                else:
+                    corner_r = 0
+            draw_pts = VCONN.fillet_corners(pts, corner_r) if (corner_r and len(pts) >= 3 and not cong) else pts
+            x0, y0 = draw_pts[0]
+            o = {'type': t, 'id': el_id, 'x': x0, 'y': y0,
+                 'points': [[px - x0, py - y0] for px, py in draw_pts], **chung}
+            if grps:
+                o['groupIds'] = grps
             o['roundness'] = {'type': 2} if cong else None
             if t == 'line' and e.get('closed'):
                 o['points'].append([0, 0])
                 o['backgroundColor'] = nen(e.get('fill'))
                 o['fillStyle'] = e.get('fillStyle', 'solid')
+            deco_els, suppress_label = [], False
+            tu_do = any(k in e for k in ('labelAt', 'labelDx', 'labelDy'))
             if t == 'arrow':
                 for k in ('head', 'tail'):
                     if e.get(k) is not None and e[k] not in HEAD:
                         chet(f"{_ten(e, i)}: {k}='{e[k]}' is not a head name. Use: {' '.join(HEAD)}")
                 o['endArrowhead'] = HEAD.get(e.get('head', 'arrow'), 'arrow')
                 o['startArrowhead'] = HEAD.get(e.get('tail', 'arrow' if e.get('both') else 'none'))
-                tu_do = any(k in e for k in ('labelAt', 'labelDx', 'labelDy'))
-                if e.get('text') and not tu_do:
+                if any(e.get(k) is not None for k in ('step', 'edgeBadge', 'pill', 'protocol')) or e.get('labelStyle') == 'pill':
+                    deco_els, suppress_label = VCONN.build_edge_decorations(
+                        e, i, pts, c, mau, nen, rong_chu, TINT_TEXT_FAILS, ACCENT)
+                if e.get('double') and e.get('text') and not suppress_label:
+                    tu_do = True
+                if e.get('text') and not tu_do and not suppress_label:
                     o['label'] = {'text': str(e['text']), 'fontSize': e.get('size', 16),
                                   'strokeColor': mau(e['labelColor']) if e.get('labelColor') else c}
-            out.append(o)
+            if t == 'arrow' and e.get('double') and len(draw_pts) >= 2:
+                # Double-line channel (replication / mTLS / high-bandwidth bus): two parallel rails + crisp tip head(s)
+                rail_w = max(1.2, chung['strokeWidth'] * 0.75)
+                rail_chung = dict(chung, strokeWidth=rail_w)
+                for rk, off_d in enumerate((-2.2, 2.2)):
+                    rpts = VCONN.offset_polyline(draw_pts, off_d)
+                    if o.get('endArrowhead') and len(rpts) >= 2:
+                        rpts[-1] = lui(rpts[-1], rpts[-2], 6)
+                    if o.get('startArrowhead') and len(rpts) >= 2:
+                        rpts[0] = lui(rpts[0], rpts[1], 6)
+                    rx0, ry0 = rpts[0]
+                    out.append({'type': 'line', 'id': f'{el_id}~gly~d{rk}', 'x': rx0, 'y': ry0,
+                                'points': [[px - rx0, py - ry0] for px, py in rpts],
+                                'roundness': o['roundness'], **rail_chung})
+                # Keep `o` as a compact tip arrowhead (or both ends) so the arrowhead sits centered on the pair
+                if o.get('endArrowhead'):
+                    tip, prev = draw_pts[-1], draw_pts[-2]
+                    t0 = lui(tip, prev, min(18, math.hypot(tip[0] - prev[0], tip[1] - prev[1]) * 0.5))
+                    o['x'], o['y'] = t0[0], t0[1]
+                    o['points'] = [[0, 0], [tip[0] - t0[0], tip[1] - t0[1]]]
+                    o['roundness'] = None
+                    if o.get('startArrowhead'):
+                        st_tip, st_nxt = draw_pts[0], draw_pts[1]
+                        s1 = lui(st_tip, st_nxt, min(18, math.hypot(st_nxt[0] - st_tip[0], st_nxt[1] - st_tip[1]) * 0.5))
+                        out.append({'type': 'arrow', 'id': f'{el_id}~gly~dt', 'x': st_tip[0], 'y': st_tip[1],
+                                    'points': [[0, 0], [s1[0] - st_tip[0], s1[1] - st_tip[1]]], 'roundness': None,
+                                    'startArrowhead': o['startArrowhead'], 'endArrowhead': None, **chung})
+                        o['startArrowhead'] = None
+                    out.append(o)
+                elif o.get('startArrowhead'):
+                    st_tip, st_nxt = draw_pts[0], draw_pts[1]
+                    s1 = lui(st_tip, st_nxt, min(18, math.hypot(st_nxt[0] - st_tip[0], st_nxt[1] - st_tip[1]) * 0.5))
+                    o['x'], o['y'] = st_tip[0], st_tip[1]
+                    o['points'] = [[0, 0], [s1[0] - st_tip[0], s1[1] - st_tip[1]]]
+                    o['roundness'] = None
+                    out.append(o)
+            else:
+                out_idx = len(out)
+                out.append(o)
+                if t == 'arrow' and not cong:
+                    arrow_draw_meta.append((out_idx, draw_pts, e.get('from'), e.get('to'), e))
             # Excalidraw dashes the arrowheads of a dashed arrow too, which cuts an ER bar or crow into stubs
             # (a FK-less column drawn dashed). Keep the line dashed but
             # draw each ER end on its own short solid segment laid over the last 40 units.
@@ -1774,7 +2061,9 @@ def dung(spec_els):
                     out.append({'type': 'line', 'id': f'_bar{i}{k}', 'x': bx + uy * 8, 'y': by - ux * 8,
                                 'points': [[0, 0], [-uy * 16, ux * 16]], 'roundness': None,
                                 **dict(chung, strokeStyle='solid')})
-            if t == 'arrow' and e.get('text') and tu_do:      # detached label: placed by distance along the arrow
+            if deco_els:
+                out.extend(deco_els)
+            if t == 'arrow' and e.get('text') and tu_do and not suppress_label:  # detached label: placed by distance along the arrow
                 segs = [(pts[k], pts[k + 1], math.hypot(pts[k + 1][0] - pts[k][0], pts[k + 1][1] - pts[k][1]))
                         for k in range(len(pts) - 1)]
                 tong = sum(sg[2] for sg in segs) or 1
@@ -1800,14 +2089,43 @@ def dung(spec_els):
             o = {'type': 'text', 'id': e.get('id') or f'_text{i}', 'x': e['x'], 'y': e['y'], 'text': str(e['text']),
                  'fontSize': e.get('size', 20), 'strokeColor': c, 'textAlign': e.get('align', 'left'),
                  'opacity': e.get('opacity', 100)}
+            if grps:
+                o['groupIds'] = grps
             if e.get('mono'):
                 o['_mono'] = True
             out.append(o)
         elif t == 'image':
-            out.append({'type': 'image', 'id': e.get('id') or f'_img{i}', 'x': e['x'], 'y': e['y'],
-                        'width': e['w'], 'height': e['h'], 'fileId': e['fileId'],
-                        'status': 'saved', 'scale': [1, 1], 'opacity': e.get('opacity', 100),
-                        '_dataURL': e.get('dataURL', '')})
+            o = {'type': 'image', 'id': e.get('id') or f'_img{i}', 'x': e['x'], 'y': e['y'],
+                 'width': e['w'], 'height': e['h'], 'fileId': e['fileId'],
+                 'status': 'saved', 'scale': [1, 1], 'opacity': e.get('opacity', 100),
+                 '_dataURL': e.get('dataURL', '')}
+            if grps:
+                o['groupIds'] = grps
+            out.append(o)
+    # Line-jump bridge hops when `jumps: true` at spec level or `jump: true` on an arrow
+    if arrow_draw_meta and (LINE_JUMPS or any(m[4].get('jump') for m in arrow_draw_meta)):
+        for k, (out_idx, dpts, a1, b1, sp1) in enumerate(arrow_draw_meta):
+            if sp1.get('axis') or sp1.get('legend') or sp1.get('bar'):
+                continue
+            explicit = bool(sp1.get('jump'))
+            if not explicit and not LINE_JUMPS:
+                continue
+            under_segs = []
+            for j, (_oid2, dpts2, a2, b2, sp2) in enumerate(arrow_draw_meta):
+                if j == k or sp2.get('axis') or sp2.get('legend') or sp2.get('bar'):
+                    continue
+                if not explicit and j > k:   # spec-level jumps: only later arrow hops over earlier arrow
+                    continue
+                if a1 is not None and (a1 == a2 or b1 == b2):
+                    continue
+                for s_idx in range(len(dpts2) - 1):
+                    under_segs.append((dpts2[s_idx], dpts2[s_idx + 1]))
+            if under_segs:
+                jpts = VCONN.apply_line_jumps(dpts, under_segs, radius=sp1.get('jumpRadius', 6))
+                if len(jpts) != len(dpts):
+                    jx0, jy0 = jpts[0]
+                    out[out_idx]['x'], out[out_idx]['y'] = jx0, jy0
+                    out[out_idx]['points'] = [[px - jx0, py - jy0] for px, py in jpts]
     # Amber text fails the site gate: --warn on --card is 2.44:1 in the light theme (threshold 3:1,
     # tools/contrast.py). Strokes and fills keep warn; only the glyphs drop to ink.
     for o in out + raw:
@@ -1878,10 +2196,11 @@ def _xuyen(pts, A, B, than, co=6):
 def _goi_y_duong(e, A, B, than):
     """Try the usual detours on a crossing `from`/`to` arrow and name the first one that crosses nothing,
     as the exact spec text to add, so the nudge says where the fix is instead of only that there is a problem."""
-    goc = {k: v for k, v in e.items() if k not in ('route', 'shift', 'bend')}
+    goc = {k: v for k, v in e.items() if k not in ('route', 'shift', 'bend', 'clearance')}
     thu = [{'route': r} for r in ('hvh', 'vhv', 'hv', 'vh')]
     thu += [{'bend': d} for d in (40, -40, 80, -80, 140, -140)]
     thu += [{'route': r, 'shift': d} for r in ('hvh', 'vhv') for d in (-60, 60, -120, 120)]
+    thu += [{'route': r} for r in ('u-top', 'u-bottom', 'u-left', 'u-right')]
     for t in thu:
         pts, _ = _duong(dict(goc, **t), A, B)
         if not _xuyen(pts, A, B, than, co=-10):     # a detour must clear the border, not graze it
@@ -2338,6 +2657,8 @@ def soat(conv, hinh, lint_arrows, goc, sk=(), strat=None, spec_raw=None):
         for a2, b2, p2, _d2, sp2 in ra[i + 1:]:
             if a1 is not None and a1 == a2 or a1 is not None and b1 == b2:
                 continue
+            if LINE_JUMPS or sp1.get('jump') or sp2.get('jump'):
+                continue
             for k in range(len(p1) - 1):
                 for m in range(len(p2) - 1):
                     xy = _cat_nhau(p1[k], p1[k + 1], p2[m], p2[m + 1])
@@ -2539,10 +2860,20 @@ def soat(conv, hinh, lint_arrows, goc, sk=(), strat=None, spec_raw=None):
     _thu_tu = {id(e): i for i, e in enumerate(conv)}
     _theo_id = {e.get('id'): e for e in conv}
 
+    _che_hinh = [e for e in conv if e['type'] in ('rectangle', 'ellipse')
+                 and e.get('backgroundColor') not in (None, 'transparent')
+                 and e.get('fillStyle', 'solid') == 'solid']
+
     def _che(f, ln):
         c = _theo_id.get(f.get('containerId')) if f.get('containerId') else None
-        return (c is not None and c['type'] != 'arrow' and _thu_tu[id(c)] > _thu_tu[id(ln)]
-                and c.get('backgroundColor') not in (None, 'transparent'))
+        if (c is not None and c['type'] != 'arrow' and _thu_tu[id(c)] > _thu_tu[id(ln)]
+                and c.get('backgroundColor') not in (None, 'transparent')):
+            return True
+        # Also covered if text sits inside a filled badge disc/pill drawn after the line
+        fx, fy = f['x'] + f['width'] / 2, f['y'] + f['height'] / 2
+        li = _thu_tu[id(ln)]
+        return any(_thu_tu[id(s)] > li and s['x'] <= fx <= s['x'] + s['width'] and s['y'] <= fy <= s['y'] + s['height']
+                   for s in _che_hinh)
 
     def _la_dau_nho(e):
         xs = [p[0] for p in e['points']]; ys = [p[1] for p in e['points']]
@@ -2649,12 +2980,17 @@ def soat(conv, hinh, lint_arrows, goc, sk=(), strat=None, spec_raw=None):
 JS = """async ([sk, raw, files]) => {
   await document.fonts.load("400 16px Nunito", 'Ăâề đư 100'); await document.fonts.ready;
   const F = window.__FF.Nunito, M = window.__FF.Cascadia;
+  const skGroups = {};
   for (const e of sk) {
     if (e.type === 'text') e.fontFamily = e._mono ? M : F;
     if (e.label) e.label.fontFamily = F;
+    if (e.id && e.groupIds && e.groupIds.length) skGroups[e.id] = e.groupIds;
     delete e._mono;
   }
   const els = window.__conv(sk, {regenerateIds: false});
+  for (const e of els) {
+    if ((!e.groupIds || !e.groupIds.length) && e.id && skGroups[e.id]) e.groupIds = [...skGroups[e.id]];
+  }
   const base = {angle: 0, groupIds: [], frameId: null, boundElements: null, link: null, locked: false,
                 isDeleted: false, version: 1, fillStyle: 'solid', strokeStyle: 'solid', opacity: 100,
                 backgroundColor: 'transparent', roundness: null};
@@ -2674,6 +3010,24 @@ XEM = """<!doctype html><html data-theme="light"><meta charset="utf-8">
 <style>body{margin:0;background:var(--bg)}#k{width:%dpx;margin:16px;padding:16px;background:var(--paper);
 border:1px solid var(--line);border-radius:12px}#k svg{display:block;width:100%%;height:auto;max-width:%dpx;margin:0 auto}</style>
 <div id="k">%s</div></html>"""
+
+XEM_FRAMELESS = """<!doctype html><html data-theme="light"><meta charset="utf-8">
+<link rel="stylesheet" href="/dist/assets/tokens.css"><link rel="stylesheet" href="/assets/fonts/fonts.css">
+<style>body{margin:0;background:%s}#k{width:%dpx;margin:0;padding:12px;background:%s;
+border:none;border-radius:0}#k svg{display:block;width:100%%;height:auto;max-width:%dpx;margin:0 auto}</style>
+<div id="k">%s</div></html>"""
+
+
+def embed_standalone_tokens(svg):
+    """Inline light + dark CSS custom properties (`@media (prefers-color-scheme: dark)`) into an SVG so it
+    renders self-contained with auto theme switching on GitHub, Notion, Finder, and browsers without `tokens.css`."""
+    def _vars(idx):
+        parts = [f'--{k}:{v[idx]}' for k, v in T.TOKENS.items()]
+        parts += [f'--{k}:{v[idx]}' for k, v in T.UI_TOKENS.items() if k in ('pre-bg', 'pre-fg', 'lit-dark', 'lit-light', 'line-strong')]
+        parts += [f'--{k}:{v[idx]}' for k, v in T.FILL_TOKENS.items()]
+        return ';'.join(parts)
+    css = f':root{{{_vars(0)}}}@media (prefers-color-scheme:dark){{:root{{{_vars(1)}}}}}'
+    return re.sub(r'(<svg\b[^>]*>)', rf'\1<style>{css}</style>', svg, count=1)
 
 DO = """() => {
   const s = document.querySelector('#k svg'), k = s.getBoundingClientRect(), bad = [];
@@ -2802,11 +3156,13 @@ def _cat(conv, truc):
     return sorted(bang, key=lambda t: abs(t[0] - giua))      # nearest the middle: two halves of similar size
 
 
-def kich_thuoc(conv, w, h, cot):
+def kich_thuoc(conv, w, h, cot, max_w=None, max_h=None):
     """• nudges for a figure taller than one screen or too wide for the column, each saying WHERE it can split."""
+    lim_h = MAN_CAO if max_h is None else max_h
+    lim_w = MAN_RONG if max_w is None else max_w
     nhac, ty = [], min(cot / w, 1.0)
     chu = [e for e in conv if e['type'] == 'text' and not e.get('isDeleted')]
-    if h * ty > MAN_CAO:
+    if h * ty > lim_h:
         cuts = _cat(conv, 'y')
         seq = any('~life~' in str(e.get('id')) for e in conv)
         if cuts:
@@ -2821,9 +3177,9 @@ def kich_thuoc(conv, w, h, cot):
                 o += "; repeat the actor row at the top of the second figure"
         else:
             o = ": no empty band crosses its middle, so regroup it (progressive series, or overview plus zoom)"
-        nhac.append(f"figure shows {h * ty:.0f}px tall in the {cot}px column, more than one screen ({MAN_CAO}px): "
-                    f"split it into {math.ceil(h * ty / 800)} figures{o}")
-    if w > MAN_RONG:
+        nhac.append(f"figure shows {h * ty:.0f}px tall in the {cot}px column, more than one screen ({lim_h}px): "
+                    f"split it into {math.ceil(h * ty / max(lim_h - 100, 400))} figures{o}")
+    if w > lim_w:
         cuts = _cat(conv, 'x')
         o = (f": an empty band runs down at x≈{cuts[0][0]:.0f}, so the two halves can stack or become two figures"
              if cuts else ": stack its parts vertically, or split it")
@@ -2840,32 +3196,45 @@ def ve(pg, base, ten, els, ra, strat=None, nguon=None, them_nhac=()):
     vb = re.search(r'viewBox="0 0 ([\d.]+) ([\d.]+)"', svg)
     w, h = float(vb.group(1)), float(vb.group(2))
     svg = re.sub(r'<svg\b[^>]*>', f'<svg viewBox="0 0 {w:g} {h:g}" xmlns="http://www.w3.org/2000/svg" class="dg">', svg, count=1)
-    svg = svg.replace('font-family="Nunito,', "font-family=\"'Patrick Hand', Nunito,")
+    if STYLE == 'sketch':
+        svg = svg.replace('font-family="Nunito,', "font-family=\"'Patrick Hand', Nunito,")
+    else:
+        svg = svg.replace('font-family="Nunito,', 'font-family="Nunito, system-ui,')
     svg = re.sub(r'font-family="Cascadia[^"]*"', "font-family=\"'IBM Plex Mono', monospace\"", svg)
     svg = re.sub(re.escape(CANH_NEN), 'var(--pre-bg)', svg, flags=re.I)
     svg = re.sub(re.escape(CANH_CHU), 'var(--pre-fg)', svg, flags=re.I)
     for k, hx in LIT.items():
         svg = re.sub(re.escape(hx), f'var(--{k})', svg, flags=re.I)
     svg = _engine()._fix_mask_luminance(T.tokenize(svg))      # same as the engine's PATCH 8 (VÁ 8): masks do not flip with the theme
-    svg = digits_to_tspans(code_bg_rects(mask_rects_to_paths(svg)))
+    svg = code_bg_rects(mask_rects_to_paths(svg))
+    if STYLE == 'sketch':
+        svg = digits_to_tspans(svg)
     sot = T.audit(svg)
+    svg_out = embed_standalone_tokens(svg) if STANDALONE_SVG else svg
+    arrow_id_map = {idx: item[4].get('_el_id') for idx, item in enumerate(lint_arrows)}
+    exca_els = VCONN.attach_excalidraw_editability(r['els'], hinh, lint_arrows, arrow_id_map)
     (ra / f'{ten}.excalidraw').write_text(json.dumps(
-        {'type': 'excalidraw', 'version': 2, 'source': 'drawing-excalidraw-figures', 'elements': r['els'],
+        {'type': 'excalidraw', 'version': 2, 'source': 'drawing-excalidraw-figures', 'elements': exca_els,
          'appState': {'viewBackgroundColor': '#ffffff', 'gridSize': None}, 'files': files},
         ensure_ascii=False, indent=1).replace(CANH_NEN, MAU['ink']).replace(CANH_CHU, '#DCE6F5'), encoding='utf-8')
-    (ra / f'{ten}.svg').write_text(svg, encoding='utf-8')
-    pg.route('**/__xem.html*', lambda rt: rt.fulfill(body=XEM % (COT, int(w), ''), content_type='text/html'))
+    (ra / f'{ten}.svg').write_text(svg_out, encoding='utf-8')
+    if TRANSPARENT_PNG or FRAMELESS_PNG:
+        bg_val = 'transparent' if TRANSPARENT_PNG else 'var(--paper)'
+        xem_html = XEM_FRAMELESS % (bg_val, COT, bg_val, int(w), '')
+    else:
+        xem_html = XEM % (COT, int(w), '')
+    pg.route('**/__xem.html*', lambda rt: rt.fulfill(body=xem_html, content_type='text/html'))
     pg.set_viewport_size({'width': COT + 66, 'height': 400})
     pg.goto(f'{base}/__xem.html?{ten}')
     pg.evaluate("s => { document.getElementById('k').innerHTML = s }", svg)
     pg.evaluate("Promise.all([document.fonts.load(\"16px 'Patrick Hand'\"), document.fonts.load(\"15px 'IBM Plex Mono'\"), "
-                "document.fonts.load('600 16px Nunito', '0123456789')])"
+                "document.fonts.load('400 16px Nunito', 'Ăâề đư'), document.fonts.load('600 16px Nunito', '0123456789')])"
                 ".then(() => document.fonts.ready).then(() => true)")
     do = None
     for th in ('light', 'dark'):
         pg.evaluate("v => { document.documentElement.dataset.theme = v }", th)   # same as tools/shot.py
         pg.wait_for_timeout(200)
-        pg.locator('#k').screenshot(path=str(ra / f'{ten}-{th}.png'))
+        pg.locator('#k').screenshot(path=str(ra / f'{ten}-{th}.png'), omit_background=TRANSPARENT_PNG)
         if th == 'light':
             do = pg.evaluate(DO)
     pg.unroute('**/__xem.html*')
@@ -2903,7 +3272,15 @@ def ve(pg, base, ten, els, ra, strat=None, nguon=None, them_nhac=()):
 CAU_TRUC = {'t', 'id', 'from', 'to', 'color', 'fill', 'fillStyle', 'titleColor', 'textColor', 'numColor', 'edgeColor', 'labelColor', 'badgeColor',
             'kind', 'shape', 'lane', 'over', 'extends', 'remove', 'route', 'align', 'valign', 'dir', 'fromSide', 'toSide',
             'tail', 'labelPos', 'prefix', 'side', '_',
-            'preset', 'icon', 'logo', 'iconStyle', 'iconPos', 'iconSize', 'replicas', 'bolt', 'tiers', 'fileId', 'dataURL'}
+            'preset', 'icon', 'logo', 'iconStyle', 'iconPos', 'iconSize', 'replicas', 'bolt', 'tiers', 'fileId', 'dataURL',
+            'corner', 'elbow', 'clearance', 'jumps', 'jump', 'jumpRadius', 'double', 'step', 'edgeBadge', 'stepAt', 'badgeAt',
+            'stepColor', 'stepSize', 'labelStyle', 'pillFill', 'pillColor', 'pillAt', 'pillDx', 'pillDy', 'pillSize',
+            'autoRoute', 'autoSpread', 'reqColor', 'resColor', 'reqDashed', 'resDashed', 'resWeight', 'reqHead', 'resHead',
+            'reqStep', 'resStep', 'curved', 'spread',
+            'rightOf', 'leftOf', 'below', 'above', 'alignX', 'alignY', 'alignLeft', 'alignRight', 'alignTop', 'alignBottom',
+            'centerX', 'centerY', 'contains', 'padding', 'padX', 'padY', 'padTop', 'padBottom', 'padLeft', 'padRight',
+            'zone', 'subColor', 'between', 'extend', 'pos', 'activate', 'deactivate', 'activateColor', 'sync', 'async',
+            'style', 'target', 'transparent', 'frameless', 'standaloneSvg'}
 
 
 def _chu(v, f, key=None, owner=None):
@@ -3078,8 +3455,9 @@ def kiem_tra():
 
 # ───────────────────────── command line ─────────────────────────
 CO = {'--out': 1, '--col': 1, '--lib': 1, '--lang': 1, '--extract-labels': 1, '--page': 1, '--title': 1, '--caption': 1,
-      '--source': 1,
-      '--icons': 0, '--presets': 0, '--check': 0, '--open': 0}
+      '--source': 1, '--style': 1, '--target': 1,
+      '--icons': 0, '--presets': 0, '--check': 0, '--open': 0,
+      '--transparent': 0, '--frameless': 0, '--standalone-svg': 0}
 
 
 def doc_co(args):
@@ -3119,11 +3497,18 @@ def main():
 
 
 def chay(co, specs):
-    global COT, ICON_STYLE
+    global COT, MAN_CAO, MAN_RONG, ICON_STYLE, STYLE, ELBOW_RADIUS, AUTO_ROUTE, AUTO_SPREAD, LINE_JUMPS
+    global TRANSPARENT_PNG, FRAMELESS_PNG, STANDALONE_SVG
+    cli_col = None
     if co.get('--col'):
         if not co['--col'].isdigit():
             chet(f"--col takes a width in px, got '{co['--col']}'")
-        COT = int(co['--col'])
+        cli_col = int(co['--col'])
+        COT = cli_col
+    if co.get('--style') and co['--style'] not in STYLES:
+        chet(f"--style '{co['--style']}' is not valid. Use: {' '.join(STYLES)}")
+    if co.get('--target') and co['--target'] not in TARGETS:
+        chet(f"--target '{co['--target']}' is not valid. Use: {' '.join(TARGETS)}")
     LIBS.extend(co['--lib'])
     if co.get('--presets'):
         print(VC.format_presets_cli())
@@ -3180,6 +3565,30 @@ def chay(co, specs):
                 if ic_style not in ('brand', 'vector', 'none'):
                     chet(f"iconStyle '{ic_style}' is not valid. Use: brand vector none")
                 ICON_STYLE = ic_style
+                st = co.get('--style') or spec.get('style', 'sketch')
+                if st not in STYLES:
+                    chet(f"style '{st}' is not valid. Use: {' '.join(STYLES)}")
+                STYLE = st
+                tgt = co.get('--target') or spec.get('target', 'article')
+                if tgt not in TARGETS:
+                    chet(f"target '{tgt}' is not valid. Use: {' '.join(TARGETS)}")
+                tcfg = TARGETS[tgt]
+                COT = cli_col if cli_col is not None else tcfg['col']
+                MAN_RONG = tcfg['max_w']
+                MAN_CAO = tcfg['max_h']
+                TRANSPARENT_PNG = bool(co.get('--transparent') or spec.get('transparent', False))
+                FRAMELESS_PNG = bool(co.get('--frameless') or spec.get('frameless', False))
+                STANDALONE_SVG = bool(co.get('--standalone-svg') or spec.get('standaloneSvg', False))
+                default_elbow = 10 if STYLE == 'clean' else (4 if STYLE == 'blueprint' else 0)
+                if spec.get('corner') is not None:
+                    ELBOW_RADIUS = int(spec['corner'])
+                elif 'elbow' in spec:
+                    ELBOW_RADIUS = 10 if spec['elbow'] else 0
+                else:
+                    ELBOW_RADIUS = default_elbow
+                AUTO_ROUTE = bool(spec.get('autoRoute', False))
+                AUTO_SPREAD = bool(spec.get('autoSpread', True))
+                LINE_JUMPS = bool(spec.get('jumps', False))
                 strat = spec.get('strategy')
                 if strat is not None and strat not in STRATEGIES:
                     chet(f"strategy '{strat}' is not known. Use one of: {' '.join(STRATEGIES)} (references/strategies.md)")
