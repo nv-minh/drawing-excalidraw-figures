@@ -18,7 +18,8 @@ fig-dark.png     preview, dark theme
 
 - **Keeps editing** - `.excalidraw` opens on excalidraw.com, drag and tweak like any hand-drawn scene
 - **Two correct themes** - SVG colored by tokens, never wrong in dark mode
-- **Fully offline after setup** - engine and fonts live in the repo; build the Excalidraw bundle once with Node, then rendering needs no API and no network
+- **20 semantic technical shape families & 194 offline brand logos** - databases draw as 3-disc cylinders (`db`), caches as layered RAM slabs (`cache`), object stores as buckets (`bucket`), queues as EIP open-ended channels (`queue`), streams as partitioned pipes (`pipe`), load balancers as fan-out hexagons (`gateway`), plus hardware/GPU racks (`rack`), Cisco L2/L3 network symbols (`net`), EIP routers/splitters/filters/webhooks (`eip`), DevOps Git/CI-CD/registry/flags (`repo`), data warehouse/lakehouse/BI (`lake`), blockchain/WAL/Merkle (`ledger`), CNCF pods/fleets (`cluster`), and event buses/WebSockets/ring buffers (`bus`) — with 258 one-line `node` presets and typed sequence actors
+- **Fully offline after setup** - engine, fonts, 194 brand SVG logos, and 188 vector icons live in the repo; build the Excalidraw bundle once with Node, then rendering needs no API and no network
 - **A gatekeeping tool** - blocks overflowing text, arrows through boxes and off-token colors at render time; the rest is your eye's call
 
 See what the skill draws when four AI models race on the same brief: [32 figures, eight cases](https://drawing-excalidraw-figures.vercel.app/#so-sanh).
@@ -136,6 +137,8 @@ Full syntax of every element: `references/spec.md`.
 A few utilities come with it:
 
 ```bash
+python3 scripts/ve.py --presets                              # list 258 technical presets across 15 domains
+python3 scripts/ve.py --icons                                # list 194 offline brand SVG logos + 188 vector icons
 python3 scripts/ve.py spec.json --open                       # render, then open both PNGs
 python3 scripts/ve.py a.json b.json --page post.html \
     --title "Base64 for newcomers" --caption "Two figures, read in order"   # several figures on one page; .pdf works too
@@ -145,6 +148,27 @@ python3 scripts/ve.py spec.json --source post.md             # list numbers in t
 ```
 
 A spec's `"caption"` (the step 1 sentence) is printed under its figure on the `--page` page and is translated with the labels.
+
+## 20 semantic technical shape families & 194 offline brand logos
+
+In technical and system-design figures, databases, caches, object buckets, queues, streams, load balancers, routers, CI/CD pipelines, lakehouses, and Kubernetes pods should never collapse into identical rectangles.
+Every component maps to one of **20 unmistakable hand-drawn shape families** (~65 visual silhouettes across 15 domains) paired with **194 offline brand SVG logos** (`assets/tech-logos.json`) rendered on dark-mode-safe pills — plus typed `sequence` actors (`preset`/`kind`/`icon`) and `"iconStyle": "brand" | "vector" | "none"`.
+
+<table>
+<tr>
+<td width="50%" valign="top"><a href="references/component-catalog.md"><img src="docs/images/components/core-12-light.png" alt="12 core technical shape families: clients, edge/LB, services, 3-disc SQL DB, RAM cache, S3 bucket, EIP queue, partitioned stream, observability, AI" width="380"></a><br><b>12 core families (domains 1–10)</b><br><code>window</code> · <code>gateway</code> · <code>service</code> · <code>stack</code> · <code>db</code> (3-disc SQL, search, graph, vector, disk) · <code>cache</code> · <code>bucket</code> · <code>queue</code> · <code>pipe</code> · <code>cloud</code> · <code>monitor</code> · <code>ai</code></td>
+<td width="50%" valign="top"><a href="references/component-catalog.md"><img src="docs/images/components/extended-8-light.png" alt="8 extended technical shape families: hardware/GPU rack, Cisco router/switch/firewall/VPN, EIP patterns, DevOps Git/CI-CD/registry/flag, data warehouse/lakehouse/BI, blockchain/WAL/Merkle, K8s pod/fleet, event bus/WebSocket/ring buffer" width="380"></a><br><b>8 extended families (domains 11–15)</b><br><code>rack</code> (server, GPU, VM, bastion) · <code>net</code> (router, switch, firewall, VPN, NAT) · <code>eip</code> (splitter, filter, wiretap, webhook) · <code>repo</code> (Git, CI/CD, registry, flag) · <code>lake</code> (warehouse, lakehouse, BI) · <code>ledger</code> (blockchain, WAL, Merkle) · <code>cluster</code> (pod, control plane, ASG) · <code>bus</code> (event bus, WebSocket, ring buffer)</td>
+</tr>
+</table>
+
+Use `{"t": "node", "preset": "..."}` to emit the right shape, subtype mark, and brand logo in one line (`python3 scripts/ve.py --presets` lists all **258 presets**; full guide in [references/component-catalog.md](references/component-catalog.md)):
+
+```json
+{"t":"node","preset":"nginx","id":"lb","x":0,"y":20}
+{"t":"node","preset":"nestjs","id":"api","x":160,"y":24,"replicas":3,"color":"l4"}
+{"t":"node","preset":"redis","id":"rd","x":360,"y":0,"sub":"TTL 60s"}
+{"t":"node","preset":"postgres","id":"pg","x":360,"y":100,"text":"orders"}
+```
 
 ## Thirty figure types with ready templates
 
@@ -183,7 +207,7 @@ Colors accept token names only - the tool refuses hex codes - so a figure can ne
 ## What the tool checks by itself
 
 Hard errors (`✗`): a box expanded by Excalidraw because its text did not fit, text overflowing its frame, text under 8px on screen, colors that are not tokens, spec errors (naming the element: index, `t`, `id`, start of its text).
-Soft reminders (`•`): an arrow crossing a box, a label as long as its arrow, an arrowhead landing on another arrow's start point, more than three accents, a figure that is only boxes and arrows, a figure taller than one screen or wider than the column.
+Soft reminders (`•`): an arrow crossing a box, a label as long as its arrow, an arrowhead landing on another arrow's start point, more than three accents, a figure that is only boxes and arrows, a technical component drawn as a generic plain box (or untyped `db` / untyped technical `sequence` actors), a figure taller than one screen or wider than the column.
 Many reminders carry the fix: a crossing arrow gets a `route`/`bend` already tested to clear it, overlapping text gets a new `y`, a too-tall figure gets the place where it splits.
 The reading path is checked too: a side panel not joined to what it explains, badge numbers that skip, a multi-part figure with no numbers (for ordered strategies), unlabelled arrows (for knowledge summaries, life problems, ideas), and text that looks like an attack payload (a hard error under `vulnerability`).
 Text in a figure such as `lỗi #1480` is never mistaken for a color code.
@@ -198,11 +222,11 @@ See all 32 figures on the [comparison page](https://drawing-excalidraw-figures.v
 
 ```
 SKILL.md            the full skill brief - the agent reads this file
-scripts/ve.py       renderer: spec JSON -> 4 files
+scripts/ve.py       renderer: spec JSON -> 4 files (plus scripts/ve_components.py semantic shapes & presets)
 engine/             the real render engine (Excalidraw + Playwright Chromium)
 .cache/             local Excalidraw bundle built via `npm install && npm run bundle` (`scripts/excalidraw-bundle.mjs`)
-assets/             icons.json 188 icons + Nunito, Patrick Hand, IBM Plex Mono fonts
-references/         figure-type rules, spec syntax, visual language, review checklist
+assets/             tech-logos.json (194 brand SVG logos) + icons.json (188 vector icons) + Nunito, Patrick Hand, IBM Plex Mono fonts
+references/         figure-type rules, component catalog (15 domains / 20 families), spec syntax, visual language, review checklist
 examples/           30 template spec JSONs
 evals/              evaluation briefs
 tests/              unit tests for theme/renderer + a golden render of all 30 examples
@@ -212,7 +236,7 @@ docs/               landing page + the four-model comparison
 ## Tests
 
 Setup: `npm install && npm run bundle` and `pip install -r requirements.txt pytest` (the golden render additionally needs `playwright install chromium`).
-`python3 -m pytest` runs 147 tests: units for the color system (`engine/theme.py`), the token gate and spec compiler (`scripts/ve.py`), element-naming spec errors, fix suggestions, dark-mode contrast checks, untranslated-label detection, the flow macro, label translation, the multi-figure page, icon building (`scripts/build_icons.py`), and a golden render that runs the real `ve.py` over all 30 examples, then checks for off-token colors, raw lit hexes and valid `.excalidraw` scenes.
+`python3 -m pytest` runs 239 tests: units for the color system (`engine/theme.py`), the token gate and spec compiler (`scripts/ve.py`), semantic shapes/presets/logos/typed sequence actors/lints (`scripts/ve_components.py`, `scripts/build_logos.py`), element-naming spec errors, fix suggestions, dark-mode contrast checks, untranslated-label detection, the flow macro, label translation, the multi-figure page, icon building (`scripts/build_icons.py`), and a golden render that runs the real `ve.py` over all 30 examples, then checks for off-token colors, raw lit hexes, valid `.excalidraw` scenes, and embedded SVG logo files.
 Skip the render (~80 seconds): `python3 -m pytest -m "not slow"`.
 GitHub Actions runs the whole suite in `.github/workflows/tests.yml` (building the bundle with Node before running pytest).
 

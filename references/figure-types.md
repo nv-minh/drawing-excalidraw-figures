@@ -10,10 +10,10 @@ Copy that file, then edit it.
 **Use when** the point is who calls whom and in what order.
 **Template:** `01-request-flow.json`.
 
-- Left to right: client, gateway (tall narrow box), service, store.
+- Left to right: client (`window`), edge/gateway (`gateway` or `node` preset like `nginx`/`apigw`), service (`service`/`stack`), store (`db` `kind: "sql"`, `cache`, `bucket`), async broker (`queue`/`pipe`). Prefer `{"t":"node","preset":"..."}` whenever a concrete tech stack is named (`postgres`, `redis`, `rabbitmq`, `kafka`, `s3`).
 - One request colored `hot` along its whole path, labels numbered `1.` `2.` `3.`.
 - Dashed line for an async step, plus a `note` explaining the dashed line.
-- Stores use `db`, queues use `queue`, clients with a UI use `window`.
+- Every distinct role gets its own silhouette + icon badge so the diagram reads even with the text erased (see `references/component-catalog.md`).
 
 **Common failure:** drawing every component of the system instead of only the ones this request passes through.
 More than half of the source figures are this type, and most teach nothing beyond the box names.
@@ -185,8 +185,8 @@ Only the problem bar gets a color.
 **Use when** the lesson lies in exactly one change.
 **Template:** `06-before-after.json`.
 
-- Draw the frame once, then use `group` with `dx` and `prefix` to draw the second copy.
-- The "after" copy uses `dim: true` for the unchanged part, and colors the changed part `l4`.
+- Draw the frame once (using semantic shapes like `window`, `service`, `bucket` / `node` `s3`), then use `group` with `dx` and `prefix` to draw the second copy.
+- The "after" copy uses `dim: true` for the unchanged part (strokes, fills, and embedded icon badges dim together), and colors the changed part `l4`.
 - A thin dashed `line` splits the two halves, each half titled with bare text.
 - Only one thing changes. Two changes means two figure pairs.
 
@@ -311,6 +311,7 @@ Set `nh` to the diamond height, and give leaves their own smaller `h`.
 **Template:** `11-sequence.json`.
 
 - At most four parties in the site column. More than that overflows the width: split by scenario, or see section 21 for the off-site case.
+- Give technical actors typed silhouettes + icons on the actor entry (`preset: "alb"`, `preset: "nestjs"`, `preset: "postgres"`, `kind: "window"`, or `kind: "cloud", icon: "stripe"`): the macro bottom-aligns every actor head so all lifelines start at the same y, and keeps plain boxes only for abstract roles.
 - Branches (`alt`), optional parts (`opt`), retries (`loop`): section 21.
 - Solid line is a call, dashed line is a reply.
 - A full-width `note` states the condition that causes the incident, colored `err`.
@@ -440,7 +441,7 @@ Run that taught it: a database-internals hero figure.
 **Use when** a system grows across several sections of the lesson.
 **Template:** `17a-progressive-1.json` then `17b-progressive-2.json`.
 
-- The later figure `extends` the earlier one. Old parts drop to `muted` automatically, new parts are colored `l4`.
+- The later figure `extends` the earlier one. Old parts (including semantic shapes and their logo pills) drop to `muted` automatically, new parts (e.g., adding a `node` `redis` cache beside `postgres`) are colored `l4`.
 - Each step adds one to three things.
 - Do not move old things.
 - This is Hello Interview's main teaching technique, but they do not mark what is new, so the reader has to hunt for it. `extends` fixes exactly that weakness.
@@ -479,11 +480,10 @@ Hand-drawn figures are for the SHAPE of the curve.
 **Use when** a familiar shape reads faster than text: user, firewall, key, clock, mail.
 **Template:** `20-icon.json`.
 
-- `python3 scripts/ve.py --icons` lists them.
-- At most 4 to 5 icon kinds per figure.
-- An icon always has a text label below it.
-- Main system components (store, queue, service) use the tool's `db` `queue` `pipe` `box`, not icons: they are bigger, clearer, and bind to arrows better.
-- **Cloud deployment figures** are the exception: when the lesson is about which cloud service does what, use the `aws-`, `azure-` or `gcp-` icons (`ve.py --icons` lists them all; `db-` and `tech-` hold engine logos such as `db-postgres`, `db-mysql`, `tech-redis`, `tech-kubernetes`). The AWS set: (39 services: `aws-ec2` `aws-lambda` `aws-s3` `aws-rds` `aws-dynamodb` `aws-sqs` `aws-sns` `aws-msk` `aws-alb` `aws-cloudfront` `aws-api-gateway` `aws-vpc` and more).
+- `python3 scripts/ve.py --icons` lists both the **144 offline brand SVG logos** (`assets/tech-logos.json`, rendered crisp on a dark-mode-safe pill) and the **188 hand-drawn vector icons** (`assets/icons.json`, recolored to the active token). `python3 scripts/ve.py --presets` lists the **168 technical component presets**.
+- **Hybrid rule (system components):** Main system components (databases, caches, object buckets, queues, streams, load balancers, gateways, services, browsers, monitoring, AI/LLM) MUST use semantic macros (`db`, `cache`, `bucket`, `queue`, `pipe`, `gateway`, `service`, `stack`, `window`, `cloud`, `monitor`, `ai`, or `{"t":"node","preset":"..."}`) **with an integrated tech logo badge** (`icon`/`logo`) — never plain generic boxes, and rarely bare floating icons — because semantic macros bind cleanly to arrows, carry consistent proportions, and communicate both **role** (via shape) and **product** (via logo).
+- **When to use standalone `{"t":"icon"}`:** Use standalone icons for conceptual/human/security symbols (`user`, `firewall`, `key`, `clock`, `mail`), small corner markers on `frame`s, or **cloud deployment topology figures** where the lesson is specifically about which cloud service does what (`aws-*`, `azure-*`, `gcp-*`, or brand logos). Keep standalone icons to at most 4–5 distinct kinds per figure and always place a label below.
+- **Cloud deployment figures:** When using `aws-`, `azure-` or `gcp-` icons (39 AWS services: `aws-ec2` `aws-lambda` `aws-s3` `aws-rds` `aws-dynamodb` `aws-sqs` `aws-sns` `aws-msk` `aws-alb` `aws-cloudfront` `aws-api-gateway` `aws-vpc` and more):
   Label each with the service name and its role in this design ("S3 · ảnh gốc"), because recolored AWS icons look alike.
   `aws-auto-scaling-group` is a dashed group outline with a corner badge, not a node: for a VPC or subnet boundary draw a dashed `frame` and put `aws-vpc` small on its corner.
   Write the label as `"ALB\nnhận request vào"`: the tool centres each line under the icon.
@@ -497,7 +497,7 @@ Hand-drawn figures are for the SHAPE of the curve.
 **Use when** a flow between parties has a branch that matters: success and failure of a payment, cache hit and miss, retry, an optional step.
 **Template:** `21-sequence-frames.json`.
 
-- Write the fact list first: the actors, the main steps in order, then every alternative and error branch with an id (A1 declined, A2 timeout). Each branch becomes one `alt`/`else` or `opt`.
+- Write the fact list first: the actors (give each technical actor its `preset`/`kind`/`icon`, e.g. `window`, `service`, `cloud` + `stripe`, `postgres`), the main steps in order, then every alternative and error branch with an id (A1 declined, A2 timeout). Each branch becomes one `alt`/`else` or `opt`.
 - Happy path and failure share one `alt` frame, so the reader sees where they split.
 - `alt` for two or more exclusive branches, `opt` for one step that may happen, `loop` only around real messages (a loop holding only a note says nothing), `par` only for truly independent work.
 - Rules that apply to the whole flow (idempotency, retry three times) go in one `note` at the top, not in a frame.
@@ -594,7 +594,7 @@ Put the main path down the middle, failures to the right, cancellations to the l
 - Number the first flow `1.` `2.` `3.`, letter the second `A.` `B.` `C.`. Parallel branches take a suffix: `7a` `7b`.
 - One color per flow, on its arrows and labels only.
 - Component labels carry the design decision: `(base62, 7 ký tự)`, `PK=conversation, CK=seq`, `TTL 1h`, `(sticky WebSocket)`.
-- Compute is a `box`, a store is a `db`, a stream is a `pipe`, a third party is a `cloud`. Shared stores sit outside the frames.
+- Use semantic component shapes — or `{"t":"node","preset":"..."}` — so each role has its own silhouette and logo: client is `window`, LB/gateway is `gateway`, compute is `service` or `stack`, SQL/NoSQL store is `db` (`kind: "sql"` etc.), cache is `cache`, object storage is `bucket`, message queue is `queue`, event stream is `pipe`, third party is `cloud`. Shared stores sit outside the frames.
 - An arrow that leaves a frame runs in the gap between frames, not across a title.
 - Mark what is not strongly consistent on the arrow: `eventually consistent`, `async`.
 - Nested boundaries (VPC around cluster around service) are nested `frame`s, solid for real containment.

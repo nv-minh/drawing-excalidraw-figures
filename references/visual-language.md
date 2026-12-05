@@ -12,18 +12,30 @@ The source figure sets fail here most often: a diamond is a load balancer in one
 
 | Thing to draw | Use | Why |
 |---|---|---|
-| Service, process, processing step | rounded `box` | The default shape, needs no explanation |
-| Place that holds data | `db` (cylinder) | Recognized as a "store" without reading the label. The Hello Interview source uses a circle for DB, cache, queue, CDN and lock alike, so you must read the label to tell them apart |
-| Specific store kind | `db` with `kind` | One silhouette for the whole family, told apart by a mark inside: three disks is SQL, `{ }` is document, `k → v` is key-value |
-| Queue | `queue` (flat box with messages) | Shows what the queue holds, and whether it is full or nearly empty |
-| Stream, log, topic | `pipe` (horizontal tube) | A standing cylinder is a store, a lying cylinder is a flow: told apart by orientation |
-| Gateway, load balancer, proxy | tall narrow `box` | A wall every request must pass through |
-| Many identical instances | `stack` | Do not draw three separate boxes, and do not draw replicas for every store: write `×3` |
-| Client with a UI | `window` | Separates end users from services calling each other |
+| Named tech component (fastest) | `node` with `preset` (`postgres`, `redis`, `kafka`, `rabbitmq`, `nginx`, `s3`, `nvidia`, `cisco`, `wireguard`, `argocd`, `databricks`, `pod`, `openai`...) | Automatically picks the exact silhouette, subtype glyph, and offline brand logo badge across 15 domains / 20 shape families (see `references/component-catalog.md`, `ve.py --presets`) |
+| Service, API, worker, serverless, container, lock, ETL | `service` (`api` `fn` `worker` `cron` `container` `cdc` `lock` `vault` `etl` `tool`) + `icon` | Rounded compute box (or chamfered octagon for serverless `fn`, chevron for `etl`) with clear role glyph & tech logo |
+| Place that holds persistent data (SQL, NoSQL, search, graph, vector, TSDB) | `db` with `kind` + `icon` | Upright cylinder: `sql` draws **3 stacked circular discs**; `search` draws a magnifying glass, `graph` 3 connected nodes, `vector` vector axes, `col` vertical bars, `ts` sparkline, `doc` `{ }`, `kv` `k → v`, `disk` shallow drive |
+| In-memory cache (Redis, Memcached, Valkey) | `cache` + `icon` | Layered RAM slab with a lightning bolt: visually distinct from durable disk `db` cylinders even with text erased |
+| Object / blob storage (S3, GCS, MinIO) | `bucket` + `icon` | Tapered trapezoid bucket: instantly recognized as object storage, never confused with a SQL cylinder |
+| Message queue, Pub/Sub, DLQ | `queue` (`fifo` `pubsub` `dlq`) + `icon` | Open-ended horizontal EIP channel with queued hachure messages (not a closed box); `pubsub` adds 1→3 fan-out, `dlq` adds dashed `err` rails + `×` |
+| Event stream, partitioned log, topic | `pipe` (`segments`) + `icon` | A standing cylinder is a store, a lying partitioned cylinder is a flow: told apart by orientation |
+| Load balancer, API gateway, WAF, DNS, rate limiter, circuit breaker, IdP | `gateway` (`lb` `gateway` `waf` `dns` `mesh` `ratelimit` `breaker` `auth`) + `icon` | Distinct edge/routing/security/resilience silhouettes: hexagon w/ 1→3 fan-out (`lb`), vertical portal (`gateway`), shield crest (`waf`/`auth`), globe (`dns`), throttle bars (`ratelimit`), switch (`breaker`) |
+| Many identical instances / replicas | `stack` (or `service` with `replicas: N`) + `icon` | Do not draw three separate boxes; write `×3` with a bottom-right logo badge clear of offset back layers |
+| Client UI / device | `window` (`browser` `mobile` `terminal` `iot`) + `icon` | Separates end-user surfaces (3-dot browser, phone bezel, `>_` CLI, 12-pin IoT chip) from backend services |
 | Human | `person` or the `user` icon | |
-| Thing outside the system | `cloud`, or a `box` with a `dashed` border | Dashed means "not ours" or "does not exist yet" |
-| Boundary, group | `frame` | Solid border is real containment (process, machine), dashed border is a logical group |
-| Inner component | small `box` inside a large `box` or a `frame` | |
+| External SaaS, third party, CDN | `cloud` (`kind: "cdn"` for CDN edge dots) + `icon` (`dashed` when outside our system) | Dashed means "not ours" or "does not exist yet" |
+| Observability (metrics, logs, traces, alerts) | `monitor` (`metrics` `logs` `trace` `alert`) + `icon` | Telemetry screen with mini chart bars, log lines, waterfall spans, or alert triangle |
+| AI / LLM / RAG / Agent | `ai` (`llm` `agent` `embed` `guardrail`) + `icon` | Sparkle `✦` / agent loop / vector strip / guardrail shield — visually separates AI inference from CRUD services |
+| Hardware, bare-metal, VM, GPU, Bastion | `rack` (`server` `gpu` `vm` `bastion`) + `icon` | 3-bay 1U rack tower, 3×2 tensor-core GPU chip with pins, hypervisor VM slices, hardened rack + shield |
+| Network topology (Router, Switch, Firewall, VPN, NAT) | `net` (`router` `switch` `firewall` `vpn` `nat`) + `icon` | Cisco 4-arrow disc (`router`), opposing arrows + ports (`switch`), brick wall (`firewall`), locked cylinder (`vpn`), IP translator (`nat`) |
+| EIP messaging mechanics & Webhook | `eip` (`router` `splitter` `aggregator` `filter` `wiretap` `webhook`) + `icon` | Hohpe & Woolf integration symbols: 1→3 router, splitter/aggregator cards, horizontal funnel filter, T-branch wiretap, 3-node webhook |
+| DevOps, Git, CI/CD, Registry, Feature Flag | `repo` (`git` `pipeline` `registry` `flag`) + `icon` | Branch folder (`git`), 3 interlocked chevrons (`pipeline`), 3D cube (`registry`), ON/OFF pill toggle (`flag`) |
+| Data Warehouse, Lakehouse, BI, Feature Store | `lake` (`warehouse` `lakehouse` `bi` `featurestore`) + `icon` | Pitched-roof warehouse / wave lakehouse, pie+bar+sparkline BI dashboard, lightning + matrix feature store |
+| Immutable Ledger, WAL, Consensus, Merkle | `ledger` (`blockchain` `wal` `merkle`) + `icon` | 3 chained blocks (`blockchain`), open-right append tape (`wal`), binary hash tree (`merkle`) |
+| Cloud-Native / CNCF Orchestration | `cluster` (`pod` `controlplane` `nodegroup`) + `icon` | CNCF hexagon pod with containers, 6-spoke control plane hub, dashed elastic auto-scaling group (`↔`) |
+| Event Bus, WebSocket / Bi-Di Channel, Ring Buffer | `bus` (`eventbus` `socket` `ipc`) + `icon` | Double-railed backbone bus with tap stubs, full-duplex `⇄` pill conduit, 6-slot circular ring buffer |
+| Boundary, VPC, subnet, group | `frame` (optional `icon`) | Solid border is real containment (process, VPC, machine), dashed border is a logical group |
+| Sequence actors | `sequence` actor `preset` / `kind` / `icon` | Clients, gateways, services, caches, queues, and DBs keep their recognizable shapes at the top of each lifeline |
 | Array, log, disk page, row | square-cornered `cells` | Square corners are for data, rounded corners are for things that run |
 | Decision point | `diamond` | ONLY decision points |
 | State | filled rounded `box` | |
@@ -145,4 +157,4 @@ The "what is learned" test: does the reader learn one concrete thing from the fi
 - When short on room, stack vertically (height does not shrink text) or split into two figures.
 - Colors come only from token names. Tokens invert their values in the dark theme, so the figure fits both themes automatically.
 - Text renders in Patrick Hand (handwritten, full Vietnamese diacritics), code blocks in IBM Plex Mono.
-- The output page loads nothing from the network: no external images, no raster vendor logos.
+- The output page loads nothing from the network: no external images, no raster vendor logos. Bundled SVG brand logos (`assets/tech-logos.json`) are embedded offline as base64 `image/svg+xml` dataURLs over a theme-safe `lit-light` circular pill (and can be switched to pure monochrome hand-drawn vectors via `"iconStyle": "vector"`).

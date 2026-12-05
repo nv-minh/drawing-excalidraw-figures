@@ -52,7 +52,7 @@ One actor with one yes/no detour (no insurance card: pay first, then rejoin) is 
 **Reader question:** who sends what to whom, in what order, and what happens when an answer does not come?
 **Figure set:** one sequence; a second for the failure path when it needs more than one `alt`.
 **Types:** sequence (`11`), sequence with fragments (`21`).
-**Mandatory:** real message names (`POST /token`, `302 Location`), numbered messages when the text refers to them.
+**Mandatory:** real message names (`POST /token`, `302 Location`), numbered messages when the text refers to them; give technical actors their matching `preset`/`kind`/`icon` (`window`, `alb`, `postgres`, `redis`, `kafka`, `cloud`) instead of leaving every actor as an identical plain box.
 **Optional:** a `code` block with one real payload or header beside the message that carries it, joined by a dashed arrow.
 **Pitfall:** more than about 12 messages. Before splitting, try a smaller `step` (40 instead of 54); if it is still over one screen, the tool's height nudge names where to split; repeat the actor row in the second figure.
 **Pitfall:** dropping a reply whose value a later message uses. A held-out run left out the gateway's answer to `POST /payments`, and two reviewers asked where `payUrl` came from. Drop a reply only when nothing after it uses what it returns.
@@ -85,6 +85,7 @@ One actor with one yes/no detour (no insurance card: pay first, then rejoin) is 
 **Figure set:** one overview; one zoom per path that the text discusses.
 **Types:** system with two flows (`25`), layer stack (`18`), layer lanes (`16`), icons (`20`).
 **Mandatory:** at most 7 clusters; the path under discussion in `hot` or numbered; everything off the path `muted`.
+**Mandatory:** map every technical component to its domain shape and tech icon (`node` presets or `db` 3-disc cylinder, `cache`, `bucket`, `queue`, `pipe`, `gateway`/`lb`, `service`/`stack`, `window`, `cloud`, `monitor`, `ai` — see `references/component-catalog.md`). Never draw DB, cache, queue, gateway, and services as identical rounded boxes.
 **Mandatory:** the real data on the path, not a placeholder: `aZ3k9Qx → https://shop.vn/ao-thun-...` in the cache, not `k → v`; `302 Location: URL gốc`, not `302 Location`. A held-out reviewer could not tell what a URL shortener stores because no URL appeared anywhere.
 **Pitfall:** every component the company runs. Draw only what the current point needs.
 
@@ -190,6 +191,7 @@ Every strategy gets the general checks (overflow, crossings, size, colors) and t
 | An arrow without a label (key samples and note pointers, thin or `muted` dashed, excepted; a full-weight dashed arrow is a relation and is checked) | `knowledge-summary`, `life-problem`, `idea` |
 | More than 9 main shapes | `knowledge-summary`, `note` |
 | Numbers in the figure that the source does not contain | Any strategy with `--source` or `"source"`; `incident` and `vulnerability` nudge you to give one |
+| Technical component drawn as a generic `box` (DB, cache, queue, stream, LB/gateway, bucket, monitor, AI), untyped `db` without `kind`/`icon`, or technical `sequence` with all identical box actors | `architecture`, `interaction`, and technical figures (always for named brands; generic roles outside kernel/mechanism lanes) |
 
 The tool still cannot tell whether the figure is right for its reader.
 That is the fresh-eyes check in `references/review.md`.

@@ -1,7 +1,11 @@
-{"_": "Message order between parties: sequence. Solid line = call, dashed line = reply; the failure is marked right on the message.",
+{"_": "Message order between parties: sequence with typed actors. Solid line = call, dashed line = reply; the failure is marked right on the message.",
  "strategy": "interaction",
  "elements": [
- {"t":"sequence","x":0,"y":0,"gap":220,"actors":[{"id":"c","label":"Client"},{"id":"lb","label":"ALB","color":"l4"},{"id":"s","label":"NestJS"}],
+ {"t":"sequence","x":0,"y":0,"gap":220,
+  "actors":[
+   {"id":"c","label":"Client","kind":"window"},
+   {"id":"lb","label":"ALB","preset":"alb","color":"l4"},
+   {"id":"s","label":"NestJS","preset":"nestjs"}],
   "messages":[
    {"from":"c","to":"lb","text":"GET /orders","n":1},
    {"from":"lb","to":"s","text":"dùng lại socket cũ","n":2},

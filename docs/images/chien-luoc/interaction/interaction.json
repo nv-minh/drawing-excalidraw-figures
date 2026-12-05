@@ -9,19 +9,23 @@
    "x": 0,
    "y": 0,
    "gap": 214,
-   "step": 34,
+   "step": 32,
    "actors": [
     {
      "id": "td",
-     "label": "Trình duyệt"
+     "label": "Trình duyệt",
+     "kind": "window"
     },
     {
      "id": "be",
-     "label": "Backend\nshop.example"
+     "label": "Backend\nshop.example",
+     "kind": "service"
     },
     {
      "id": "gg",
-     "label": "Google"
+     "label": "Google",
+     "kind": "cloud",
+     "icon": "google"
     }
    ],
    "messages": [
@@ -163,7 +167,7 @@
    "t": "code",
    "id": "qa",
    "x": 552,
-   "y": 218,
+   "y": 232,
    "title": "bước 3: query",
    "text": "response_type=code\nclient_id\nredirect_uri\nscope=openid email\nstate\ncode_challenge\ncode_challenge_method\n  =S256",
    "color": "l4"
@@ -173,15 +177,15 @@
    "points": [
     [
      550,
-     294
+     308
     ],
     [
      400,
-     294
+     308
     ],
     [
      400,
-     313
+     329
     ]
    ],
    "color": "muted",
@@ -192,7 +196,7 @@
    "t": "code",
    "id": "qb",
    "x": 552,
-   "y": 438,
+   "y": 450,
    "title": "bước 6: body",
    "text": "grant_type=\n  authorization_code\ncode\ncode_verifier\nclient_id\nclient_secret\nredirect_uri",
    "color": "l4"
@@ -202,15 +206,15 @@
    "points": [
     [
      550,
-     492
+     504
     ],
     [
-     444,
-     492
+     456,
+     504
     ],
     [
-     444,
-     518
+     456,
+     534
     ]
    ],
    "color": "muted",
@@ -220,14 +224,14 @@
   {
    "t": "text",
    "x": 552,
-   "y": 632,
+   "y": 640,
    "size": 15,
    "text": "client_id / client_secret:\nmã app đăng ký với Google\n(client_secret giữ ở server)\n\nVì sao có state (chống CSRF):\ntrả lời khớp yêu cầu vừa gửi;\nlệch = có người ép trình duyệt.\n\nVì sao có code_verifier (PKCE):\ngắn code với đúng phiên bước 3;\nchộp được code cũng không đổi ra."
   },
   {
    "t": "legend",
    "x": 552,
-   "y": 882,
+   "y": 886,
    "items": [
     {
      "color": "ink",
@@ -256,7 +260,7 @@
   {
    "t": "text",
    "x": 552,
-   "y": 1002,
+   "y": 1004,
    "text": "alt: chỉ 1 nhánh xảy ra\nnét đứt: trả lời / chuyển hướng",
    "size": 15,
    "color": "muted"

@@ -92,6 +92,7 @@ A rough idea uses the idea list after it.
 Read the source and write a short fact list in your working notes, not in a file:
 
 - **Things**: every actor, component, state or table that must appear.
+  For technical / system figures, tag each component with its **shape family and tech preset/icon** right in your notes (`Orders DB → preset: postgres (3-disc cylinder + Postgres logo)`, `Feed Cache → preset: redis (cache slab + Redis logo)`, `orders.events → preset: kafka (partitioned pipe + Kafka logo)`, `Nginx → preset: nginx (LB hexagon)`, `Invoices → preset: s3 (trapezoid bucket)`), so no two different infrastructure roles collapse into identical plain boxes.
 - **Main steps** in order, each with its real name: endpoint, command, event, status code.
 - **Branches**: every alternative, error, timeout and cancel path, each with an id (A1, A2).
   "Has an error branch" is not a fact; "A2: payment times out after 30s, order goes to FAILED" is.
@@ -204,8 +205,9 @@ A spec is short JSON: coordinates, text, colors by token name.
 Full syntax of every element: `references/spec.md`.
 Conventions for shapes, color, layout, arrows: `references/visual-language.md`.
 
-Four things to remember even before opening those files:
+Five things to remember even before opening those files:
 
+- **Shape & icon match the component.** Never draw a database, cache, queue, stream, load balancer, gateway, object bucket, network appliance, CI/CD pipeline, data lakehouse, or client as identical rounded boxes. Use `{"t": "node", "preset": "..."}` (258 presets across 15 domains) or the 20 dedicated component macros (`db`, `cache`, `bucket`, `queue`, `pipe`, `gateway`, `service`, `stack`, `window`, `cloud`, `monitor`, `ai`, `rack`, `net`, `eip`, `repo`, `lake`, `ledger`, `cluster`, `bus`) with matching tech logos (`icon`/`logo`) — and type `sequence` actors (`preset`/`kind`/`icon`) too. Full table: `references/component-catalog.md` (`ve.py --presets`).
 - **Real values beat generic names.** `user:1`, `1 023`, `429`, `POST /orders` instead of "key", "n", "error", "request".
   A figure with real values teaches; a figure of generic labels only names things.
 - **Color is meaning.** Default is `ink` stroke, no fill.
@@ -301,6 +303,7 @@ The skill stops at producing correct files; it does not edit the site's engine o
 | `references/figure-types.md` | After picking the type, before writing the spec |
 | `references/spec.md` | You need the exact syntax of an element |
 | `references/visual-language.md` | Unsure which shape for what, color, layout, arrow labels |
+| `references/component-catalog.md` | Drawing any technical/architecture/sequence figure: 15-domain / 20-family shape & preset catalog |
 | `references/lessons-from-runs.md` | Before the first render (checklist), and when a figure needs more than three rounds |
 | `references/review.md` | After every render, starting with the reader check |
 | `references/sources.md` | You need to know where a rule comes from, or an icon's license |

@@ -18,7 +18,8 @@ fig-dark.png     bản xem trước, chế độ tối
 
 - **Sửa tiếp được** - `.excalidraw` mở trên excalidraw.com, kéo thả chỉnh như bản vẽ tay thật
 - **Hai chế độ màu chuẩn** - SVG tô bằng token, không bao giờ lệch ở dark mode
-- **Offline hoàn toàn sau khi cài** - engine và font nằm sẵn trong repo; dựng bundle Excalidraw một lần bằng Node rồi render không cần mạng, không API
+- **20 nhóm hình khối kỹ thuật theo vai trò & 194 logo công nghệ offline** - database vẽ hình trụ 3 đĩa (`db`), cache là thanh RAM kèm tia sét (`cache`), object storage là xô hình thang (`bucket`), queue là kênh mở hai đầu (`queue`), stream là ống chia partition (`pipe`), load balancer là lục giác chia tải (`gateway`), cùng tủ rack/GPU (`rack`), router/switch/tường gạch firewall/VPN (`net`), bộ tách/gom/lọc/webhook EIP (`eip`), Git/CI-CD/registry/feature flag (`repo`), data warehouse/lakehouse/BI (`lake`), blockchain/WAL/Merkle (`ledger`), K8s pod/fleet (`cluster`), event bus/WebSocket/ring buffer (`bus`) — với 258 preset `node` và sequence actor có hình dạng riêng
+- **Offline hoàn toàn sau khi cài** - engine, font, 194 logo SVG thương hiệu và 188 icon nét vẽ tay nằm sẵn trong repo; dựng bundle Excalidraw một lần bằng Node rồi render không cần mạng, không API
 - **Tool gác cổng** - chặn chữ tràn, mũi tên xuyên hộp, màu sai token ngay lúc render; phần còn lại mắt bạn quyết định
 
 Xem skill vẽ ra gì khi bốn model AI thi nhau vẽ: [32 hình, tám đề](https://drawing-excalidraw-figures.vercel.app/#so-sanh).
@@ -136,6 +137,8 @@ Cú pháp đầy đủ của mọi phần tử: `references/spec.md`.
 Vài tiện ích đi kèm:
 
 ```bash
+python3 scripts/ve.py --presets                              # xem 258 preset kỹ thuật qua 15 miền
+python3 scripts/ve.py --icons                                # xem 194 logo công nghệ SVG + 188 icon nét vẽ tay
 python3 scripts/ve.py spec.json --open                       # render xong mở luôn hai PNG
 python3 scripts/ve.py a.json b.json --page bai.html \
     --title "Base64 cho người mới" --caption "Hai hình đọc liền nhau"   # nhiều hình một trang, .pdf cũng được
@@ -145,6 +148,27 @@ python3 scripts/ve.py spec.json --source bai.md              # liệt kê số t
 ```
 
 `"caption"` trong spec (câu của bước 1) được in dưới mỗi hình trên trang `--page` và được dịch cùng nhãn.
+
+## 20 nhóm hình khối kỹ thuật & 194 logo công nghệ offline
+
+Trong sơ đồ kiến trúc và system design, database, cache, object storage, message queue, stream, load balancer, router, CI/CD pipeline, data lakehouse hay Kubernetes pod không thể vẽ chung thành một hàng hộp chữ nhật giống hệt nhau.
+Mọi thành phần giờ ánh xạ trực tiếp sang **20 nhóm hình khối vẽ tay phân biệt rõ ràng** (~65 biến thể hình dạng qua 15 miền) kèm **194 logo thương hiệu SVG offline** (`assets/tech-logos.json`) hiển thị sắc nét ở cả chế độ sáng và tối — hỗ trợ luôn typed `sequence` actors (`preset`/`kind`/`icon`) và 3 chế độ `"iconStyle": "brand" | "vector" | "none"`.
+
+<table>
+<tr>
+<td width="50%" valign="top"><a href="references/component-catalog.md"><img src="docs/images/components/core-12-light.png" alt="12 nhóm hình khối kỹ thuật cốt lõi: client, edge/LB, service, DB 3 tầng, RAM cache, S3 bucket, EIP queue, stream pipe, observability, AI" width="380"></a><br><b>12 nhóm cốt lõi (miền 1–10)</b><br><code>window</code> · <code>gateway</code> · <code>service</code> · <code>stack</code> · <code>db</code> (trụ 3 đĩa SQL, search, graph, vector, disk) · <code>cache</code> · <code>bucket</code> · <code>queue</code> · <code>pipe</code> · <code>cloud</code> · <code>monitor</code> · <code>ai</code></td>
+<td width="50%" valign="top"><a href="references/component-catalog.md"><img src="docs/images/components/extended-8-light.png" alt="8 nhóm hình khối kỹ thuật mở rộng: rack/GPU, Cisco router/switch/firewall/VPN, EIP patterns, DevOps Git/CI-CD/registry/flag, data warehouse/lakehouse/BI, blockchain/WAL/Merkle, K8s pod/fleet, event bus/WebSocket/ring buffer" width="380"></a><br><b>8 nhóm mở rộng (miền 11–15)</b><br><code>rack</code> (server, GPU, VM, bastion) · <code>net</code> (router, switch, firewall, VPN, NAT) · <code>eip</code> (splitter, filter, wiretap, webhook) · <code>repo</code> (Git, CI/CD, registry, flag) · <code>lake</code> (warehouse, lakehouse, BI) · <code>ledger</code> (blockchain, WAL, Merkle) · <code>cluster</code> (pod, control plane, ASG) · <code>bus</code> (event bus, WebSocket, ring buffer)</td>
+</tr>
+</table>
+
+Chỉ cần một dòng `{"t": "node", "preset": "..."}` để vẽ đúng hình khối, ký hiệu phân loại và logo công nghệ (`python3 scripts/ve.py --presets` liệt kê đủ **258 preset**; bảng tra cứu đầy đủ tại [references/component-catalog.md](references/component-catalog.md)):
+
+```json
+{"t":"node","preset":"nginx","id":"lb","x":0,"y":20}
+{"t":"node","preset":"nestjs","id":"api","x":160,"y":24,"replicas":3,"color":"l4"}
+{"t":"node","preset":"redis","id":"rd","x":360,"y":0,"sub":"TTL 60s"}
+{"t":"node","preset":"postgres","id":"pg","x":360,"y":100,"text":"orders"}
+```
 
 ## Ba mươi loại hình có template sẵn
 
@@ -183,7 +207,7 @@ Màu chỉ nhận tên token, công cụ từ chối mã hex - nhờ vậy hình
 ## Tool tự kiểm những gì
 
 Lỗi cứng (`✗`): hộp bị Excalidraw phình vì chữ không vừa, chữ tràn khung, chữ nhỏ hơn 8px trên màn hình, màu không phải token, lỗi spec (báo đích danh element: thứ tự, `t`, `id`, đầu dòng chữ).
-Nhắc nhẹ (`•`): mũi tên xuyên hộp, nhãn dài bằng mũi tên, đầu mũi tên trùng điểm xuất phát của mũi tên khác, hơn ba màu nhấn, hình toàn hộp nối mũi tên, hình cao quá một màn hình hoặc rộng quá cột.
+Nhắc nhẹ (`•`): mũi tên xuyên hộp, nhãn dài bằng mũi tên, đầu mũi tên trùng điểm xuất phát của mũi tên khác, hơn ba màu nhấn, hình toàn hộp nối mũi tên, thành phần kỹ thuật bị vẽ thành hộp thường (hoặc `db` / actor `sequence` kỹ thuật thiếu phân loại hình khối), hình cao quá một màn hình hoặc rộng quá cột.
 Nhiều nhắc nhẹ kèm luôn chỗ sửa: mũi tên xuyên hộp thì gợi ý `route`/`bend` cụ thể đã thử là thoát, chữ đè nhau thì gợi ý `y` mới, hình quá cao thì chỉ ra chỗ cắt đôi.
 Đường đọc cũng được kiểm: khung giải thích đứng rời không nối với phần nó giải thích, số thứ tự ① ② ③ nhảy cóc, hình nhiều phần mà không đánh số (với chiến lược có thứ tự), mũi tên không ghi quan hệ (với tổng hợp kiến thức, vấn đề đời sống, ý tưởng), và chuỗi trông như payload tấn công (lỗi cứng với chiến lược `vulnerability`).
 Chữ trong hình như `lỗi #1480` không bao giờ bị hiểu thành mã màu.
@@ -198,11 +222,11 @@ Xem đủ 32 hình ở [trang so sánh](https://drawing-excalidraw-figures.verce
 
 ```
 SKILL.md            bản dẫn đầy đủ của skill - agent đọc file này
-scripts/ve.py       renderer: spec JSON -> 4 file
+scripts/ve.py       renderer: spec JSON -> 4 file (cùng scripts/ve_components.py chứa hình khối ngữ nghĩa & preset)
 engine/             engine render thật (Excalidraw + Playwright Chromium)
 .cache/             bundle Excalidraw dựng cục bộ bằng `npm install && npm run bundle` (`scripts/excalidraw-bundle.mjs`)
-assets/             icons.json 188 icon + font Nunito, Patrick Hand, IBM Plex Mono
-references/         luật loại hình, cú pháp spec, ngôn ngữ hình, checklist soi hình
+assets/             tech-logos.json (194 logo SVG công nghệ) + icons.json (188 icon vẽ tay) + font Nunito, Patrick Hand, IBM Plex Mono
+references/         luật loại hình, catalog 15 miền / 20 nhóm hình, cú pháp spec, ngôn ngữ hình, checklist soi hình
 examples/           30 template spec JSON
 evals/              bộ đề đánh giá
 tests/              unit cho theme/renderer + golden render cả 30 ví dụ
@@ -212,7 +236,7 @@ docs/               landing page + bộ so sánh bốn model
 ## Tests
 
 Chuẩn bị: `npm install && npm run bundle` và `pip install -r requirements.txt pytest` (riêng golden render cần `playwright install chromium`).
-`python3 -m pytest` chạy 147 phép thử: unit cho hệ màu (`engine/theme.py`), cổng token và biên dịch spec (`scripts/ve.py`), lỗi spec chỉ đích danh element, gợi ý chỗ sửa, độ tương phản dark mode, phát hiện nhãn chưa dịch, flow, tách nhãn để dịch, trang nhiều hình, dựng icon (`scripts/build_icons.py`), và một golden render chạy `ve.py` thật trên cả 30 ví dụ rồi soát màu ngoài token, hex lit thô, cảnh `.excalidraw` hợp lệ.
+`python3 -m pytest` chạy 239 phép thử: unit cho hệ màu (`engine/theme.py`), cổng token và biên dịch spec (`scripts/ve.py`), hình khối ngữ nghĩa/preset/logo/sequence actor/semantic lint (`scripts/ve_components.py`, `scripts/build_logos.py`), lỗi spec chỉ đích danh element, gợi ý chỗ sửa, độ tương phản dark mode, phát hiện nhãn chưa dịch, flow, tách nhãn để dịch, trang nhiều hình, dựng icon (`scripts/build_icons.py`), và một golden render chạy `ve.py` thật trên cả 30 ví dụ rồi soát màu ngoài token, hex lit thô, cảnh `.excalidraw` hợp lệ và file logo SVG nhúng.
 Muốn bỏ bước render (~80 giây): `python3 -m pytest -m "not slow"`.
 GitHub Actions chạy đủ cả bộ ở `.github/workflows/tests.yml` (tự dựng bundle bằng Node trước khi chạy pytest).
 

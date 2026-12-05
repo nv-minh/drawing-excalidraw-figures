@@ -9,6 +9,7 @@ Contents: [File skeleton](#file-skeleton) · [Common properties](#common-propert
   "_": "ghi chú tự do, công cụ bỏ qua",
   "caption": "câu 'người đọc THẤY ...' của bước 1",
   "strategy": "vulnerability",
+  "iconStyle": "brand",
   "source": "../bai-goc.md",
   "extends": "buoc-1.json",
   "dimBase": true,
@@ -22,6 +23,7 @@ Contents: [File skeleton](#file-skeleton) · [Common properties](#common-propert
 - Order in `elements` is draw order: a later element sits on top of an earlier one.
 - `extends`, `dimBase`, `remove` are only for progressive figure series, see [Layout and reuse](#layout-and-reuse).
 - `strategy` is optional: the kind of content (`process-flow` `interaction` `incident` `vulnerability` `architecture` `mechanism` `data-model` `decision` `concept` `knowledge-summary` `note` `life-problem` `idea`). It switches on that kind's checks; see `references/strategies.md`.
+- `iconStyle` is optional: `"brand"` (default — embeds crisp offline SVG brand logos from `assets/tech-logos.json` on a dark-mode-safe `lit-light` pill, falling back to hand-drawn vectors in `assets/icons.json`), `"vector"` (prefers hand-drawn Excalidraw strokes recolored to the active token), or `"none"` (suppresses logo badges, keeping only the geometric silhouette and internal glyph).
 - `source` is optional: the source text, relative to the spec. The tool lists every number in the figure that it does not contain.
 - `caption` is optional: the step 1 sentence. `--page` prints it under the figure; it is translated with the labels.
 
@@ -50,7 +52,7 @@ Contents: [File skeleton](#file-skeleton) · [Common properties](#common-propert
 ```
 
 `x y w h` are required.
-Optional: `text` (line break with `\n`), `textColor` (text color when it should differ from the border: an accent border on a tinted box keeps `ink` text readable in both themes), `sharp` (square corners, `box` only), `align` (`left|center|right`), `valign` (`top|middle|bottom`).
+Optional: `text` (line break with `\n`), `textColor` (text color when it should differ from the border: an accent border on a tinted box keeps `ink` text readable in both themes), `sharp` (square corners, `box` only), `align` (`left|center|right`), `valign` (`top|middle|bottom`), `icon`/`logo` (attaches a corner badge from `assets/tech-logos.json` or `assets/icons.json` on a `box`), `iconPos` (`tr|tl|br|bl|left|top`), `iconSize`.
 
 Excalidraw auto-expands a shape when its text does not fit, which shifts the whole layout, and the tool reports `✗`.
 A diamond or ellipse needs about twice the text width and twice the text height.
@@ -104,26 +106,45 @@ A `text` cannot be the `from` or `to` of an arrow (the tool says so and stops); 
 
 ## System components
 
-Every component below accepts `id x y w h text color fill` and can be an arrow target.
+Every component below accepts `id x y w h text color fill`, optional `icon` (or `logo`), `iconStyle` (`brand|vector|none`), `iconPos`, `iconSize`, and can be an arrow target.
 `id` is required on these components and on `cells` `grid` `table` `entity` `code`.
+See `references/component-catalog.md` and `python3 scripts/ve.py --presets` for the full 15-domain / 20-family / 258-preset catalog.
 
 | `t` | Draws | Own properties |
 |---|---|---|
-| `db` | Upright cylinder: a data store | `kind`: `sql` (three disks) `doc` `kv` `col` (vertical columns) `ts` (zigzag line) `blob` `search` `vector` `graph`. With `kind`, the label sits below the cylinder |
-| `pipe` | Horizontal pipe: stream, log, Kafka topic | `segments`: number of segments (partitions). With `segments`, the label sits above |
-| `queue` | Flat box holding messages | `items`: a list of `{"color":..,"text":..}`, or `n` for n empty messages. `labelPos: "above"` |
-| `stack` | Offset stack of boxes: multiple instances | `n` (default 3). Anchor keeps the front box's `(x, y, w, h)` so `left`/`bottom` stay level with neighbours, while `right`/`top` edges clear all offset back boxes automatically |
+| `node` | **Smart preset shorthand**: expands to the exact semantic shape + `kind` + brand `icon` for 258 technologies (`postgres`, `redis`, `kafka`, `rabbitmq`, `nginx`, `s3`, `nvidia`, `cisco`, `wireguard`, `argocd`, `databricks`, `ethereum`, `pod`, `websocket`, `openai`, etc.) | `preset` (required; aliases like `postgresql`, `pg`, `k8s`, `rmq`, `wg`, `dwh`, `cicd` work). Any other prop (`w`, `h`, `text`, `sub`, `color`, `fill`, `icon`, `kind`, `replicas`) overrides the preset default |
+| `db` | Data store cylinder / specialized store silhouette | `kind`: `sql` (3 stacked circular discs with curved dividers, default when `tiers: 3` or `kind: "sql"`), `doc` (document sheet glyph), `kv` (key/bolt mark), `col` (vertical columns), `ts` (time-series waveform), `blob`, `search` (magnifying glass), `vector` (embedding axes + points), `graph` (3 connected nodes), `disk` (platter + LED). With `kind`, label sits below (or `labelPos: "inside"`/`"below"`). `tiers` (default 3 for `sql`, 1 for plain cylinder) |
+| `cache` | Layered in-memory RAM slab + lightning bolt (Redis, Memcached, Dragonfly, CDN cache) | `bolt` (default `true`), `sub` (e.g. `TTL 60s`), `icon` |
+| `bucket` | Tapered trapezoid object-storage bucket (S3, GCS, R2, MinIO) | `sub`, `icon` |
+| `queue` | EIP open-ended horizontal channel with message slots (RabbitMQ, SQS, BullMQ, Celery) | `kind`: `fifo` (default), `pubsub` (fan-out mark), `dlq` (dead-letter marker). `items`: list of `{"color":..,"text":..}`, or `n` for empty slots. `labelPos: "above"` (default when slots fill the body) |
+| `pipe` | Horizontal partitioned stream tube (Kafka, Pulsar, Kinesis, Redpanda, Flink) | `segments`: number of partitions. With `segments`, label sits above; `icon` badge sits bottom-right |
+| `gateway` (or `lb`) | Edge & network control shapes | `kind`: `lb` (hexagon + 1→3 fan-out), `gateway` (tall portal with double bars), `waf` / `auth` (shield + lock), `dns` (globe), `mesh` (service mesh proxy), `ratelimit` (throttled gate), `breaker` (circuit breaker switch). `sub`, `icon` |
+| `service` | Compute unit (API, microservice, serverless fn, worker, cron, container, CDC, vault, ETL, MCP tool) | `kind`: `api` (default), `fn` (serverless bolt), `worker` (gear), `cron` (clock), `container` (shipping bars), `cdc` (change stream), `lock` / `vault` (lock), `etl` (pipeline), `tool` (wrench/MCP). `replicas` (>1 automatically draws an offset `stack`), `sub`, `icon` |
+| `stack` | Offset stack of boxes: multiple replicas / autoscaling group / K8s pods | `n` (default 3), `icon` (anchored bottom-right clear of back boxes). Anchor keeps the front box's `(x, y, w, h)` while `right`/`top` clear all offset back boxes automatically |
+| `window` | Client device silhouette | `kind`: `browser` (default, title bar + 3 traffic dots), `mobile` (phone frame + notch/home bar), `terminal` (dark CLI prompt `>_`), `iot` (hardware sensor chip). `title`, `icon` |
+| `cloud` | Cloud silhouette: external SaaS, internet, CDN | `kind`: `cloud` (default) or `cdn` (edge dots around perimeter). `dashed`, `icon` |
+| `monitor` | Observability sink / telemetry component | `kind`: `metrics` (sparkline chart), `logs` (stacked log lines), `trace` (waterfall spans), `alert` (bell/pulse). `sub`, `icon` |
+| `ai` | AI / LLM / Agent component (sparkle header + distinctive frame) | `kind`: `llm` (model), `agent` (agentic loop), `embed` (embedding encoder), `guardrail` (safety filter). `sub`, `icon` |
+| `rack` | Hardware, bare-metal, VM & GPU compute | `kind`: `server` (3-bay 1U rack tower + LEDs), `gpu` (3×2 tensor-core chip + heatsink pins), `vm` (hypervisor + 2 VM slices), `bastion` (rack + shield/lock). `labelPos`, `icon` |
+| `net` | Core network topology (Cisco/RFC L2/L3) | `kind`: `router` (round disc + 4 diagonal arrows), `switch` (opposing `⇄` arrows + ports), `firewall` (staggered brick wall), `vpn` (cylindrical tunnel + padlock), `nat` (split IP translation box). `labelPos`, `icon` |
+| `eip` | Enterprise Integration Patterns (Hohpe & Woolf) | `kind`: `router` (1→diamond→3), `splitter` (1→3 cards), `aggregator` (3→1 card), `filter` (horizontal funnel), `wiretap` (T-branch pipe), `webhook` (3-node callback hook). `labelPos`, `icon` |
+| `repo` | DevOps, Git, CI/CD, artifacts & feature flags | `kind`: `git` (tabbed folder + branch graph), `pipeline` (3 interlocked chevrons `▶▶▶`), `registry` (3D isometric cube), `flag` (ON/OFF pill toggle switch). `labelPos`, `icon` |
+| `lake` | Data platform, analytics & MLOps storage | `kind`: `warehouse` (pitched roof + 3 column bays), `lakehouse` (pitched roof + water waves), `bi` (pie/bar/sparkline dashboard), `featurestore` (lightning + 3×3 matrix). `labelPos`, `icon` |
+| `ledger` | Immutable ledgers, WAL & consensus | `kind`: `blockchain` (3 chained blocks `[■]═[■]═[■]`), `wal` (open-right append tape + arrow), `merkle` (binary hash tree). `labelPos`, `icon` |
+| `cluster` | Cloud-native / CNCF orchestration | `kind`: `pod` (hexagon enclosing 2 containers), `controlplane` (hexagon hub + 6 spokes), `nodegroup` (dashed elastic frame + `↔` scale bar). `labelPos`, `icon` |
+| `bus` | Realtime channels, event backbones & IPC | `kind`: `eventbus` (thick double-railed bar + top/bottom tap stubs), `socket` (full-duplex `⇄` pill conduit), `ipc` (6-slot circular ring buffer). `labelPos`, `icon` |
 | `person` | Stick figure | No `w`, only `h`. Label sits below |
-| `window` | Browser window or app screen | `title` on the title bar |
-| `cloud` | Cloud: external service, internet, CDN | `dashed` |
-| `doc` | Sheet with a folded corner: file, page, document | |
-| `frame` | Frame around a group, title at top-left | `title` `titleColor` `dashed` |
+| `doc` | Sheet with a folded corner: file, config, schema, document | `icon` |
+| `frame` | Boundary frame (VPC, K8s cluster, Region, Subnet, Zone), title at top-left | `title` `titleColor` `dashed` `icon` (placed neatly beside the title) |
 
 ```json
-{"t":"db","id":"pg","x":560,"y":14,"w":90,"h":92,"kind":"sql","text":"Postgres"}
-{"t":"pipe","id":"k","x":0,"y":170,"w":300,"h":50,"text":"topic orders","segments":4}
-{"t":"queue","id":"q","x":540,"y":150,"w":170,"h":46,"text":"events","items":[{"color":"hot"},{},{}]}
-{"t":"frame","id":"f","x":0,"y":0,"w":330,"h":210,"title":"Redis node","dashed":true,"color":"l2"}
+{"t":"node","preset":"postgres","id":"pg","x":560,"y":14,"text":"PostgreSQL\norders"}
+{"t":"node","preset":"redis","id":"rd","x":360,"y":14,"sub":"TTL 60s"}
+{"t":"node","preset":"s3","id":"s3","x":560,"y":140,"text":"S3 · ảnh gốc"}
+{"t":"gateway","kind":"lb","id":"lb","x":160,"y":40,"w":110,"h":76,"icon":"nginx","text":"Nginx LB"}
+{"t":"pipe","id":"k","x":0,"y":170,"w":300,"h":50,"icon":"kafka","text":"topic orders","segments":4}
+{"t":"queue","id":"q","x":540,"y":150,"w":170,"h":46,"icon":"rabbitmq","text":"events","items":[{"color":"hot"},{},{}]}
+{"t":"frame","id":"f","x":0,"y":0,"w":330,"h":210,"title":"K8s Cluster","icon":"kubernetes","dashed":true,"color":"l4"}
 ```
 
 ## Data
@@ -273,6 +294,7 @@ Fragments and separators are entries in the same `messages` list:
 - Fragments nest: an `alt` inside a `loop` is the retry pattern. A fragment inside a parent narrowed with `over` stays inside it.
 - Defaults: `gap` 190, `step` 54. The opening entry takes `color` (default `muted`). Messages take `head` and `weight`.
 - The actor box widens to fit its label (`aw` is the minimum, default 130) and `gap` grows with it.
+- **Typed sequence actors:** Each entry in `actors` accepts optional `preset` (e.g. `"alb"`, `"nestjs"`, `"postgres"`, `"redis"`, `"kafka"`), `kind` (`window`, `mobile`, `service`, `db`, `cache`, `bucket`, `queue`, `pipe`, `gateway`, `lb`, `cloud`, `monitor`, `ai`, `person`), and `icon`/`logo`. Typed actors draw a compact semantic silhouette with their logo badge at the top of the column, bottom-aligned to the tallest actor header (`head_h`) so every lifeline starts at the exact same y. Plain actors without `preset`/`kind`/`icon` remain standard boxes.
 - An actor label may take `\n` (`"Role admin\naccount 123"`): the column is then as wide as the longest line, and every actor box grows to the tallest label (17 × 1.35 per line + 11).
   A one-line `Role app-admin · account 456` made the column 277 wide and four actors 1 200.
 - Message `text` is one line. A header, payload or rule that does not fit goes in a `note` entry or a `code` block beside the diagram.
@@ -440,13 +462,16 @@ Do not move old elements: a fixed position is what lets the reader see what is n
 
 ```json
 {"t":"icon","id":"fw","name":"firewall","x":170,"y":30,"h":60,"text":"WAF","color":"err"}
+{"t":"icon","id":"pg","name":"postgres","x":290,"y":30,"h":54,"text":"PostgreSQL"}
 ```
 
-- `python3 scripts/ve.py --icons` lists the 188 icons available in `assets/icons.json`.
-- Set `h` or `w`, the other follows the aspect ratio. `text` is the label below the icon, each line centred under it (`\n` for a second line).
-- The size is measured on the drawn strokes. Before this fix the tool added a line's `width` to its `x` even when its points ran leftward, so 63 of the 130 icons came out up to half the requested size with the label off-centre or far below.
+- `python3 scripts/ve.py --icons` lists both the **194 offline brand SVG logos** (`assets/tech-logos.json`, embedded as base64 dataURL on a dark-mode-safe `lit-light` pill) and the **188 hand-drawn vector icons** (`assets/icons.json`, recolored to the active token).
+- `python3 scripts/ve.py --presets` lists the **258 `node` presets** that pair each technology with its domain silhouette and brand logo.
+- Inside semantic shapes (`db`, `cache`, `bucket`, `queue`, `pipe`, `gateway`, `service`, `stack`, `window`, `cloud`, `monitor`, `ai`, `frame`, `box`), attach an icon with `"icon": "postgres"` (or `"logo": "postgres"`). Top-level `"iconStyle"` chooses `"brand"` (default), `"vector"`, or `"none"`.
+- For standalone `{"t":"icon"}`: set `h` or `w`, the other follows the aspect ratio. `text` is the label below the icon, each line centred under it (`\n` for a second line).
+- The vector size is measured on the drawn strokes (invisible click-hitbox rectangles are stripped automatically). Before this fix the tool added a line's `width` to its `x` even when its points ran leftward, so 63 of the 130 icons came out up to half the requested size with the label off-centre or far below.
 - `--lib path/to/file.excalidrawlib` loads any extra library, the icon name is the item name in that library.
-- Icons are recolored to `color`, so they always match the theme.
+- Vector icons are recolored to `color` (preserving white inner cutouts in `paper`), so they always match the theme; brand SVG logos sit on a `lit-light` backing pill so dark marks (Kafka, OpenAI, Bash, Apple) stay readable in dark mode without failing `T.audit(svg)`.
 
 ## Command line
 
@@ -456,7 +481,8 @@ python3 scripts/ve.py a.json b.json            # outputs next to the spec
 python3 scripts/ve.py a.json --out /tmp/figs   # outputs elsewhere
 python3 scripts/ve.py a.json --open            # render, then open both PNGs in the system viewer
 python3 scripts/ve.py a.json --lib aws.excalidrawlib
-python3 scripts/ve.py --icons
+python3 scripts/ve.py --icons                   # list 194 brand SVG logos + 188 vector icons
+python3 scripts/ve.py --presets                 # list 258 technical presets grouped by domain
 python3 scripts/ve.py a.json --col 1100          # preview and font check at another column width
 python3 scripts/ve.py a.json b.json --page bai.html --title "Base64" --caption "Hai hình cho người mới"
 python3 scripts/ve.py a.json --extract-labels en # writes a.en.labels.json
@@ -529,6 +555,7 @@ There is no browser-free mode: the shapes, the text measuring and the SVG come f
 | `•` | Figure shows taller than one screen (900px in the column) | Split it: the nudge names an empty band near the middle where the figure can be cut, between which two labels; for a sequence, repeat the actor row in the second figure |
 | `•` | Figure wider than 888 units, so text shrinks below 3/4 | Stack the parts vertically or split: the nudge names an empty vertical band if there is one |
 | `•` | Only rounded boxes joined by arrows, and at least one arrow carries no label (`code` blocks do not count; a figure whose every edge names its relation, like a concept map or causal loop, passes) | Reconsider the figure type, or say on each arrow what flows or changes |
+| `•` | Semantic shape mismatch: a plain `box` whose label names a known technical component/brand (Postgres, Redis, Kafka, RabbitMQ, Nginx, S3, Prometheus, OpenAI, etc.), an untyped `db` without `kind`/`icon`/`tiers`, an untyped technical `sequence` actor, or an `architecture` figure built solely from generic boxes (non-technical strategies and kernel `lanes` like `page cache` are exempt) | Replace with the suggested semantic macro or `{"t":"node","preset":"..."}` (see `ve.py --presets`), or add `preset`/`kind`/`icon` on the `sequence` actor |
 
 The tool cannot check: whether the figure says the right thing, whether the reader understands it, whether the layout is balanced, whether labels are true.
 Those must be checked by eye and by the retell test in `references/review.md`; `evals/` measures the first two across runs.

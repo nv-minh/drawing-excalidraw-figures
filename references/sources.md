@@ -23,7 +23,7 @@ Three pages in the original list could not be opened during research: designguru
 
 | Question | The sources say | The skill chooses | Why |
 |---|---|---|---|
-| Shape for a data store | Hello Interview: circle. The rest: cylinder | Cylinder | The circle is also used for cache, queue, CDN and lock, so you must read the label to tell them apart |
+| Shape for a data store | Hello Interview: circle. The rest: cylinder (3 stacked discs for relational SQL, specialized marks for search/graph/vector/disk) | 3-disc cylinder (`db` `kind: "sql"`) + specialized shapes (`cache`, `bucket`, `queue`, `pipe`, `gateway`, `service`, `window`, `monitor`, `ai`) paired with brand SVG logo badges | Circles and plain boxes force the reader to read every label; distinct domain silhouettes + tech logos let the architecture scan in 2 seconds |
 | Clean or hand-drawn strokes | coleam00: `roughness 0`. Most real files: `roughness 1` | Hand-drawn (1) | Matches the site's 2,900 existing diagrams |
 | Double-headed arrows | Hello Interview uses them for request and response. handbook-hld treats them as an error | One arrowhead | Two heads hide the direction and what is flowing |
 | Label on every arrow | handbook-hld: always. algomaster: when unclear | When unclear, but always when more than one arrow joins two shapes | Figures for a lesson come with accompanying text |
@@ -54,6 +54,20 @@ The `azure-` and `gcp-` icons draw Microsoft Azure and Google Cloud product icon
 
 Rebuild with `python3 scripts/build_icons.py <path-to-excalidraw-libraries/libraries>`.
 The script drops text, drops the original colors (the tool recolors by token) and drops the libraries' invisible click regions.
+
+## Brand SVG logos bundled in `assets/tech-logos.json`
+
+194 curated brand SVG logos across 15 technical domains (databases, caches, object storage, messaging/streaming, networking/L2-L3/VPN, hardware/GPU, compute/CNCF orchestration, DevOps/CI-CD/flags, data lakehouse/BI, immutable ledgers, realtime channels, clients, cloud/SaaS, observability, and AI/ML), bundled offline as a single JSON catalog (~364 KB, zero runtime npm dependencies).
+
+| Source | License | How it is used |
+|---|---|---|
+| `@iconify-json/logos` (svgporn / gilbarbara logos) | CC0-1.0 | Primary colored brand SVGs (PostgreSQL, Redis, RabbitMQ, Nginx, Docker, Kubernetes, AWS/GCP/Azure, Prometheus, Grafana, etc.) |
+| `simple-icons` | CC0-1.0 | Brand SVGs not present in `logos` (e.g., ClickHouse, OpenAI, Anthropic, LangChain, Pinecone, Qdrant, Loki, Tempo, MinIO, Envoy, Kong, Traefik, etc.) |
+| Enterprise Integration Patterns (Hohpe & Woolf), C4 Model, AWS/GCP/CNCF official visual conventions | Public standards | Informed the 10-domain / 12-shape-family silhouette taxonomy in `references/component-catalog.md` (3-disc SQL cylinder, open-ended EIP message queue channel, partitioned stream pipe, trapezoid object bucket, hexagon LB, shield WAF/Auth, RAM slab cache) |
+
+All brand marks remain trademarks of their respective owners and are used solely for nominative identification in technical architecture diagrams (keep the product name on the label). License details are documented in `assets/ICONS-LICENSE.txt`.
+
+Rebuild with `python3 scripts/build_logos.py <path-to-node_modules>` (pure Python stdlib, extracts only the curated manifest and normalizes viewBox/size).
 
 ## Measurements used in the skill
 

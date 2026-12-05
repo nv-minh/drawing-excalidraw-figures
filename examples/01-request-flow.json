@@ -1,13 +1,14 @@
-{"_": "Request flow: who calls whom. One request (hot) travels through the system; step numbers sit on the labels.",
+{"_": "Request flow: who calls whom. One request (hot) travels through the system; step numbers sit on the labels; every technical role keeps its own shape and icon.",
+ "strategy": "architecture",
  "elements": [
  {"t":"window","id":"c","x":0,"y":70,"w":100,"h":80,"text":"Client"},
- {"t":"box","id":"gw","x":260,"y":20,"w":60,"h":180,"text":"API\nGW","size":18},
- {"t":"box","id":"svc","x":370,"y":78,"w":140,"h":64,"text":"Order Service","size":18,"color":"l4"},
- {"t":"db","id":"pg","x":630,"y":0,"w":110,"h":96,"text":"Postgres"},
- {"t":"queue","id":"q","x":620,"y":160,"w":160,"h":46,"text":"events","items":[{"color":"hot"},{},{}]},
+ {"t":"gateway","kind":"gateway","id":"gw","x":254,"y":20,"w":74,"h":180,"text":"API\nGW","size":17},
+ {"t":"service","id":"svc","x":380,"y":78,"w":144,"h":64,"text":"Order Service","size":17,"color":"l4"},
+ {"t":"node","preset":"postgres","id":"pg","x":636,"y":0,"w":96,"h":90,"text":"Postgres"},
+ {"t":"queue","id":"q","x":620,"y":166,"w":168,"h":46,"icon":"rabbitmq","text":"events","items":[{"color":"hot"},{},{}]},
  {"t":"arrow","from":"c","to":"gw","text":"1. POST /orders","color":"hot","labelDy":-14},
  {"t":"arrow","from":"gw","to":"svc","color":"hot"},
  {"t":"arrow","from":"svc","to":"pg","text":"2. INSERT","color":"hot","fromSide":"right","fromAt":0.3,"toSide":"left","labelDy":-28,"labelDx":-8},
  {"t":"arrow","from":"svc","to":"q","text":"3. publish","color":"hot","dashed":true,"fromSide":"right","fromAt":0.7,"toSide":"left","labelDy":34,"labelDx":-8},
- {"t":"note","x":290,"y":236,"text":"nét đứt = bất đồng bộ, không chờ kết quả","to":"q","toSide":"bottom","color":"muted"}
+ {"t":"note","x":290,"y":242,"text":"nét đứt = bất đồng bộ, không chờ kết quả","to":"q","toSide":"bottom","color":"muted"}
 ]}

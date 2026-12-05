@@ -19,6 +19,7 @@ Pass 1 matters most and is skipped most, because pass 2 and 3 errors are easier 
 - **Coverage**: go down the fact list from step 2 of the workflow. Every actor is drawn, every main step has a mark, every alternative and error branch has its own frame, edge or node, and each branch label says the same condition as the source ("timeout", not "other error"). Add what is missing or state why it is left out.
 - Cover the caption. Does the figure say the "the reader SEES ..." sentence written in step 1?
 - **Drop the text**: imagine all text erased. Does the remaining structure suggest the idea, or is it just a row of identical boxes?
+- **Component-shape & icon mapping** (technical/architecture/interaction figures): with text erased, can you still tell databases (3-disc cylinder / typed `db`), caches (`cache`), object buckets (`bucket`), message queues (`queue`), event streams (`pipe`), load balancers / gateways / WAFs (`gateway`), services / replicas (`service` / `stack`), clients (`window`), monitoring (`monitor`), and AI/LLM (`ai`) apart? Does every named technology (Postgres, Redis, Kafka, RabbitMQ, Nginx, S3, Stripe...) carry its recognizable icon badge? If not, switch to `{"t":"node","preset":"..."}` or the semantic macro in `references/component-catalog.md`.
 - **What is learned**: is there at least one real value (measurement, command name, key name, error code), or only generic labels? For a rough idea the test changes: are the concepts in the writer's own words, and does every arrow carry the relation the writer stated, not one you added?
 - **One most prominent point**: where does the eye land first? Is that the main idea?
 - **Writer recognizes it** (rough idea only): would the writer look at it and say "yes, that is what I meant", without you explaining? The tension from the idea list must be visible as a shape (two arrows pulling apart, a loop, a gap), not only written in a label.
@@ -122,6 +123,7 @@ The tool is silent about most of these; `references/lessons-from-runs.md` rules 
 - A `solid` fill in the dark theme does not swallow the text inside it (including free text placed over a filled background band or closed polygon: keep it in `ink`, not `err`/`l4`/`muted`, and use `textColor: "ink"` on multi-line body text inside accented boxes or spans).
 - Adjacent table cells with `marks` do not draw clashing colored rough borders on top of each other (use `fill`/`textColor` on cell marks while leaving borders in `ink`).
 - A thing whose real brightness is the point (a dark moth, a night sky, white paper) is still dark or light in `-dark.png`. If it flipped, it is drawn in a theme token: use `lit-dark` / `lit-light`.
+- Embedded brand SVG logo badges (`lit-light` circular pill) stay sharp and legible in `-dark.png`, never collide with shape labels, and dim cleanly when inside a `group` (`dim: true`) or `extends` base.
 - The tool prints no `✗` line. Every `•` line is fixed or has a clear reason to stay.
 
 ## When to stop
@@ -140,6 +142,7 @@ Do not stop after the first round just because there are no hard errors: the fir
 | Symptom | Cause | Fix |
 |---|---|---|
 | Figure is a row of boxes joined by arrows, but the lesson is about a mechanism | Figure type chosen by habit | Go back to the figure type table |
+| Technical components (DB, cache, queue, LB, S3) are all drawn as identical boxes | Used generic `box` instead of semantic macros/presets | Replace with `{"t":"node","preset":"..."}` or semantic shapes (`db`, `cache`, `bucket`, `queue`, `pipe`, `gateway`, `service`, `window`, `monitor`, `ai`) and typed `sequence` actors (`ve.py --presets`) |
 | Figure is all text stacked in columns | It is a list, not a figure | Leave it in the text |
 | Tiny text | Figure too wide | Stack vertically, split the figure, drop unrelated components |
 | Every box is filled | Fill used as decoration | Remove all color, then fill exactly one thing |
