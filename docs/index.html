@@ -255,12 +255,83 @@ footer .wrap{display:flex;gap:18px;flex-wrap:wrap;justify-content:space-between}
 #lb figcaption{position:fixed;bottom:18px;left:0;right:0;text-align:center;color:#fff;
   font:17px var(--hand);text-shadow:0 1px 6px rgba(0,0,0,.5)}
 
-/* tám mục nav + ba nút cần khoảng 1 340px: dưới 1 480 bỏ chữ của nút theme (chỉ còn icon), dưới 1 260 ẩn mục nav */
+/* interactive playground: 3 styles x 5 palettes x light/dark */
+.pg-stage[data-stage-theme="light"]{--paper:#EDF0F4; --card:#FFFFFF; --ink:#111A2B; --muted:#5C6B82; --line:#C9D4E3; --fill-soft:#F2F6FB; --l2:#64748B; --l3:#008F79; --l4:#1E5AE8; --l6:#8F74BE; --l7:#4D3399; --err:#D6294B; --warn:#E8930C; --node:#14621C; --heap:#96470C; --hot:#BE1D72; --fill-l2:#D4D8DF; --fill-l3:#A0F2E3; --fill-l4:#C0D1F9; --fill-l6:#E7D5FF; --fill-l7:#EDDAFF; --fill-err:#F4C3CD; --fill-warn:#F9E1BB; --fill-node:#C5EDBF; --fill-heap:#F5E3C6; --fill-hot:#F9D8EA; --pre-bg:#111A2B; --pre-fg:#DCE6F5; --bg:#E8EDF4; --grid:#D5DEEA; --lit-dark:#24272D; --lit-light:#F4EFE4; --code-bg:#F2F6FB; --code-fg:#0C3A9E; --code-line:#E1E9F3; --line-strong:#AEBBCC;}
+.pg-stage[data-stage-theme="dark"]{--paper:#0D1219; --card:#141C26; --ink:#E8EEF7; --muted:#93A3BA; --line:#2A3746; --fill-soft:#1B2532; --l2:#8B9AB0; --l3:#64D3C2; --l4:#5B8DFF; --l6:#B49ADD; --l7:#7C5FFF; --err:#FF6B85; --warn:#F0A93A; --node:#479A46; --heap:#D99456; --hot:#F27BC4; --fill-l2:#4A5462; --fill-l3:#00433A; --fill-l4:#324E8A; --fill-l6:#45375B; --fill-l7:#3F325C; --fill-err:#843C4C; --fill-warn:#7D5C27; --fill-node:#1E411D; --fill-heap:#4A3418; --fill-hot:#4A1D38; --pre-bg:#080D14; --pre-fg:#C9D8EE; --bg:#0A1526; --grid:#13223A; --lit-dark:#24272D; --lit-light:#F4EFE4; --code-bg:#1B2532; --code-fg:#9DC0FF; --code-line:#2A3746; --line-strong:#3A4655;}
+/* Palettes synced 1:1 with scripts/ve_schema.py::PALETTES */
+.pg-stage[data-palette="warm"],.pg-stage[data-stage-theme="light"][data-palette="warm"]{--paper:#FAF7F2; --card:#FFFDF9; --bg:#F2ECE3; --ink:#261F1A; --muted:#6E6259; --line:#C9BEB2; --fill-soft:#F1EBE1; --l4:#B85D3B; --l3:#5C7A4B; --l6:#8E4A6B; --l7:#7B5E3B; --err:#B83737; --warn:#A86A14; --node:#3F7D58; --fill-l4:#F6DDD2; --fill-l3:#DFEBDA; --fill-l6:#EFE0E8; --fill-l7:#EDE4D6; --fill-err:#F7D7D7; --fill-warn:#F8E5C4; --fill-node:#D5ECD9;}
+.pg-stage[data-stage-theme="dark"][data-palette="warm"]{--paper:#1C1917; --card:#25211E; --bg:#151210; --ink:#F2ECE4; --muted:#ABA097; --line:#4D443D; --fill-soft:#2E2924; --l4:#E89270; --l3:#98BF82; --l6:#D48EB0; --l7:#CFAF86; --err:#EF7B7B; --warn:#F0B85A; --node:#7EC89B; --fill-l4:#522C1D; --fill-l3:#273820; --fill-l6:#462535; --fill-l7:#3E301E; --fill-err:#582222; --fill-warn:#523811; --fill-node:#1D3E2A;}
+.pg-stage[data-palette="slate"],.pg-stage[data-stage-theme="light"][data-palette="slate"]{--paper:#F4F6F9; --card:#FFFFFF; --bg:#E9EEF4; --ink:#17202E; --muted:#5A677A; --line:#BDC7D6; --fill-soft:#E8EDF5; --l4:#3B5BDB; --l3:#2B7A78; --l6:#5F4B8B; --l7:#495057; --err:#C23B4B; --warn:#9C6F19; --node:#2F7A53; --fill-l4:#DCE3FC; --fill-l3:#D4EFEF; --fill-l6:#E4DFF2; --fill-l7:#E2E6EA; --fill-err:#F6D8DC; --fill-warn:#F5E7C6; --fill-node:#D4ECDF;}
+.pg-stage[data-stage-theme="dark"][data-palette="slate"]{--paper:#13171F; --card:#1B212C; --bg:#0E1117; --ink:#E6ECF4; --muted:#97A5B8; --line:#3C4759; --fill-soft:#242C3B; --l4:#8AA2FF; --l3:#6AD1CE; --l6:#B09AE0; --l7:#ADB5BD; --err:#F07E8B; --warn:#E5B95C; --node:#71C99A; --fill-l4:#223166; --fill-l3:#163B3A; --fill-l6:#31264A; --fill-l7:#2E343B; --fill-err:#592028; --fill-warn:#4E3910; --fill-node:#1A3E2B;}
+.pg-stage[data-palette="ocean"],.pg-stage[data-stage-theme="light"][data-palette="ocean"]{--paper:#F2F8FA; --card:#FAFEFF; --bg:#E5F0F5; --ink:#102836; --muted:#4E6E80; --line:#B2CBD9; --fill-soft:#E4F1F6; --l4:#006D9C; --l3:#00857A; --l6:#3D5A99; --l7:#5E60CE; --err:#C94A38; --warn:#B07414; --node:#1E8264; --fill-l4:#CBEAF7; --fill-l3:#CCF0EC; --fill-l6:#DAE3F7; --fill-l7:#E0E0FA; --fill-err:#F9DCD7; --fill-warn:#F7E6C4; --fill-node:#CEEFE5;}
+.pg-stage[data-stage-theme="dark"][data-palette="ocean"]{--paper:#0F1A22; --card:#162530; --bg:#0A1218; --ink:#E4F2F8; --muted:#8FB0C2; --line:#324E60; --fill-soft:#1E3240; --l4:#56BFE8; --l3:#52D1C6; --l6:#8CAAEB; --l7:#A6A8F5; --err:#F28A7B; --warn:#F0BC5E; --node:#63CFAF; --fill-l4:#133C52; --fill-l3:#113F3A; --fill-l6:#213154; --fill-l7:#2E2F66; --fill-err:#59241D; --fill-warn:#523810; --fill-node:#154033;}
+.pg-stage[data-palette="pastel"],.pg-stage[data-stage-theme="light"][data-palette="pastel"]{--paper:#FBFBFD; --card:#FFFFFF; --bg:#F1F2F7; --ink:#272936; --muted:#6A6E82; --line:#CBCEDF; --fill-soft:#F0F1F8; --l4:#4C6EF5; --l3:#208C7E; --l6:#845EF7; --l7:#C25B8E; --err:#D65363; --warn:#B57622; --node:#3E8E5A; --fill-l4:#E2E8FE; --fill-l3:#D6F5F0; --fill-l6:#ECE6FE; --fill-l7:#FAE3EE; --fill-err:#FCE0E4; --fill-warn:#FCEBD2; --fill-node:#DCF4E4;}
+.pg-stage[data-stage-theme="dark"][data-palette="pastel"]{--paper:#1B1C24; --card:#232530; --bg:#14151C; --ink:#ECEEF6; --muted:#A6AAC0; --line:#45485C; --fill-soft:#2C2F3E; --l4:#91A7FF; --l3:#6EE0D0; --l6:#BBA6FF; --l7:#F09CC5; --err:#F593A0; --warn:#F2C174; --node:#83D19E; --fill-l4:#27356E; --fill-l3:#16453F; --fill-l6:#3A2B69; --fill-l7:#54263D; --fill-err:#5C232B; --fill-warn:#543914; --fill-node:#1E452C;}
+
+.pg-sec{padding:64px 0 32px}
+.pg-sec .lead{font-size:16.5px;color:var(--muted);max-width:74ch;margin:4px 0 24px}
+.pg-box{background:var(--card);border:1px solid var(--line);border-radius:16px;box-shadow:0 10px 28px var(--shadow);overflow:hidden}
+.pg-top{display:flex;align-items:center;justify-content:space-between;gap:14px;flex-wrap:wrap;
+  padding:14px 20px;border-bottom:1px solid var(--line);background:var(--fill-soft)}
+.pg-tabs{display:flex;gap:8px;flex-wrap:wrap}
+.pg-tabs button{font:16px var(--hand);color:var(--muted);background:var(--card);border:1.5px solid var(--line);
+  border-radius:10px;padding:6px 15px;cursor:pointer;transition:.16s}
+.pg-tabs button:hover{border-color:var(--l4);color:var(--ink)}
+.pg-tabs button.on{color:var(--l4);border-color:var(--l4);background:var(--card);box-shadow:0 2px 8px var(--shadow)}
+.pg-theme-sw{display:inline-flex;background:var(--card);border:1.5px solid var(--line);border-radius:99px;padding:3px;gap:2px}
+.pg-theme-sw button{border:none;background:transparent;color:var(--muted);font:700 12.5px var(--sans);
+  padding:5px 12px;border-radius:99px;cursor:pointer;display:inline-flex;align-items:center;gap:6px;transition:.16s}
+.pg-theme-sw button:hover{color:var(--ink)}
+.pg-theme-sw button.on{background:var(--l4);color:var(--chip-fg)}
+.pg-controls{display:flex;align-items:center;justify-content:space-between;gap:16px 24px;flex-wrap:wrap;
+  padding:14px 20px;border-bottom:1px solid var(--line)}
+.pg-group{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+.pg-lbl{font:700 12px var(--sans);text-transform:uppercase;letter-spacing:.06em;color:var(--muted);white-space:nowrap}
+.pg-pills{display:flex;gap:7px;flex-wrap:wrap}
+.pg-pills button{font:600 13px var(--sans);color:var(--muted);background:var(--paper);border:1.5px solid var(--line);
+  border-radius:99px;padding:5px 12px;cursor:pointer;display:inline-flex;align-items:center;gap:7px;transition:.15s}
+.pg-pills button small{font:400 12px var(--sans);color:var(--muted);opacity:.85}
+.pg-pills button:hover{border-color:var(--l4);color:var(--ink)}
+.pg-pills button.on{color:var(--l4);border-color:var(--l4);background:var(--fill-soft)}
+.pg-pills button.on small{color:var(--l4);opacity:1}
+.pg-sw{display:inline-flex;align-items:center;gap:2px}
+.pg-sw i{display:inline-block;width:9px;height:9px;border-radius:50%;border:1px solid rgba(0,0,0,.14)}
+.pg-stage-wrap{padding:18px 20px;background:var(--bg)}
+.pg-stage{background:var(--paper);border:1.5px solid var(--line);border-radius:12px;padding:16px 18px 18px;
+  color:var(--ink);transition:background-color .2s ease,border-color .2s ease}
+.pg-stage-bar{display:flex;align-items:baseline;justify-content:space-between;gap:12px;flex-wrap:wrap;
+  padding-bottom:12px;margin-bottom:14px;border-bottom:1px dashed var(--line)}
+.pg-stage-bar #pg-desc{font:16.5px var(--hand);color:var(--muted)}
+.pg-badge{font:600 11.5px var(--mono);color:var(--l4);background:var(--fill-soft);border:1px solid var(--line);
+  padding:2px 9px;border-radius:99px;white-space:nowrap}
+.pg-canvas{min-height:300px;display:flex;align-items:center;justify-content:center;transition:opacity .16s ease}
+.pg-canvas.pg-loading{opacity:.45}
+.pg-canvas svg,.pg-canvas img.pg-fallback-img{display:block;width:100%;max-height:500px;height:auto;margin:0 auto}
+.pg-file-note{margin:10px 0 0;font:12.5px var(--sans);color:var(--muted);text-align:center}
+.pg-foot{padding:14px 20px;background:var(--fill-soft);border-top:1px solid var(--line)}
+.pg-cli{display:flex;align-items:center;justify-content:space-between;gap:12px;background:var(--pre-bg);
+  color:var(--pre-fg);font:13px/1.5 var(--mono);padding:11px 14px;border-radius:10px}
+:root[data-theme=dark] .pg-cli{border:1px solid var(--line)}
+.pg-cli code{flex:1;min-width:0;overflow-x:auto;white-space:nowrap;scrollbar-width:thin}
+.pg-cli .k{color:#F5B453}
+.pg-cli .s{color:#64D3C2}
+#pg-copy{border:1.5px solid #7AA7FF;background:transparent;color:#C8D9FF;font:600 12.5px var(--sans);
+  padding:5px 12px;border-radius:7px;cursor:pointer;white-space:nowrap;flex:none;transition:.16s}
+#pg-copy:hover{border-color:#9DC0FF;color:#fff;background:rgba(122,167,255,.16)}
+@media(max-width:760px){
+  .pg-top,.pg-controls,.pg-stage-wrap,.pg-foot{padding-inline:14px}
+  .pg-stage{padding:12px}
+  .pg-canvas{min-height:210px}
+  .pg-canvas svg,.pg-canvas img.pg-fallback-img{max-height:380px}
+  .pg-pills button small{display:none}
+}
+
+/* chín mục nav + ba nút: dưới 1 480 bỏ chữ của nút theme (chỉ còn icon), dưới 1 360 ẩn mục nav */
 @media(max-width:1480px){
   #theme-lbl{display:none}
   nav .links a{padding:6px 8px}
 }
-@media(max-width:1260px){
+@media(max-width:1360px){
   nav .links{display:none}
 }
 @media(max-width:1000px){
@@ -298,6 +369,7 @@ footer .wrap{display:flex;gap:18px;flex-wrap:wrap;justify-content:space-between}
       drawing-excalidraw-figures
     </a>
     <div class="links">
+      <a href="#playground">Thử trực tiếp</a>
       <a href="#cach-hoat-dong">Cách hoạt động</a>
       <a href="#co-che">Cơ chế</a>
       <a href="#loai-hinh">Loại hình</a>
@@ -367,6 +439,62 @@ footer .wrap{display:flex;gap:18px;flex-wrap:wrap;justify-content:space-between}
       <div class="muc">
         <svg viewBox="0 0 74 44" aria-hidden="true"><path d="M8 30 C 20 30 22 12 34 12 S 48 30 58 30" fill="none" stroke="var(--l3)" stroke-width="2"/><path d="M58 30 L 66 30" stroke="var(--l3)" stroke-width="2"/><path d="M10 38 L 22 38 M16 34 L 26 34 M22 38 L 34 38" stroke="var(--err)" stroke-width="2" stroke-linecap="round"/><path d="M40 36 l8 8 m0 -8 l-8 8" stroke="var(--err)" stroke-width="2.4" stroke-linecap="round"/></svg>
         <b>sự cố thành một nét đỏ</b><span>chỗ gãy có dấu X đỏ, không cần chú thích cũng hiểu</span>
+      </div>
+    </div>
+  </div>
+</section>
+
+<section class="pg-sec" id="playground">
+  <div class="wrap">
+    <h2>Thử trực tiếp: 3 phong cách × 5 bảng màu</h2>
+    <p class="lead">Cùng một spec JSON — đổi phong cách vẽ (<code>sketch</code>, <code>clean</code>, <code>blueprint</code>), bảng màu WCAG và nền sáng/tối ngay tức thì. Tất cả 10 tổ hợp màu chạy thuần CSS trên cùng một SVG.</p>
+    <div class="pg-box">
+      <div class="pg-top">
+        <div class="pg-tabs" id="pg-demos" role="tablist" aria-label="Chọn sơ đồ mẫu">
+          <button type="button" role="tab" aria-selected="true" class="on" data-pg-demo="cloud-vpc">Cloud VPC &amp; Subnets</button>
+          <button type="button" role="tab" aria-selected="false" data-pg-demo="sequence">Checkout Sequence</button>
+          <button type="button" role="tab" aria-selected="false" data-pg-demo="canary-slide">Canary Rollout 16:9</button>
+        </div>
+        <div class="pg-theme-sw" id="pg-theme-sw" role="group" aria-label="Chế độ sáng tối của khung xem trước">
+          <button type="button" class="on" data-pg-theme="light" aria-pressed="true"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="4.5"/><path d="M12 2.5v3M12 18.5v3M2.5 12h3M18.5 12h3M5 5l2 2M17 17l2 2M19 5l-2 2M7 17l-2 2"/></svg><span>Sáng</span></button>
+          <button type="button" data-pg-theme="dark" aria-pressed="false"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><path d="M20.5 14.5 A 8.5 8.5 0 1 1 9.5 3.5 A 7 7 0 0 0 20.5 14.5 Z"/></svg><span>Tối</span></button>
+        </div>
+      </div>
+      <div class="pg-controls">
+        <div class="pg-group" id="pg-styles" role="group" aria-label="Chọn phong cách vẽ">
+          <span class="pg-lbl">Phong cách</span>
+          <div class="pg-pills">
+            <button type="button" class="on" data-pg-style="sketch" aria-pressed="true"><b>Sketch</b><small>vẽ tay</small></button>
+            <button type="button" data-pg-style="clean" aria-pressed="false"><b>Clean</b><small>góc bo</small></button>
+            <button type="button" data-pg-style="blueprint" aria-pressed="false"><b>Blueprint</b><small>góc vuông</small></button>
+          </div>
+        </div>
+        <div class="pg-group" id="pg-palettes" role="group" aria-label="Chọn bảng màu">
+          <span class="pg-lbl">Bảng màu</span>
+          <div class="pg-pills">
+            <button type="button" class="on" data-pg-palette="default" aria-pressed="true"><span class="pg-sw" aria-hidden="true"><i style="background:#1E5AE8"></i><i style="background:#14621C"></i><i style="background:#D6294B"></i></span>Default</button>
+            <button type="button" data-pg-palette="warm" aria-pressed="false"><span class="pg-sw" aria-hidden="true"><i style="background:#B85D3B"></i><i style="background:#5C7A4B"></i><i style="background:#B83737"></i></span>Warm</button>
+            <button type="button" data-pg-palette="slate" aria-pressed="false"><span class="pg-sw" aria-hidden="true"><i style="background:#3B5BDB"></i><i style="background:#2B7A78"></i><i style="background:#C23B4B"></i></span>Slate</button>
+            <button type="button" data-pg-palette="ocean" aria-pressed="false"><span class="pg-sw" aria-hidden="true"><i style="background:#006D9C"></i><i style="background:#00857A"></i><i style="background:#C94A38"></i></span>Ocean</button>
+            <button type="button" data-pg-palette="pastel" aria-pressed="false"><span class="pg-sw" aria-hidden="true"><i style="background:#4C6EF5"></i><i style="background:#208C7E"></i><i style="background:#D65363"></i></span>Pastel</button>
+          </div>
+        </div>
+      </div>
+      <div class="pg-stage-wrap">
+        <div class="pg-stage" id="pg-stage" data-palette="default" data-stage-theme="light" aria-live="polite" aria-label="Khung xem trước sơ đồ tương tác">
+          <div class="pg-stage-bar">
+            <span id="pg-desc">VPC đa tầng với auto-fit zone, Trust Boundary và callout chi tiết.</span>
+            <span class="pg-badge" id="pg-badge">sketch · default · light</span>
+          </div>
+          <div class="pg-canvas" id="pg-canvas"></div>
+          <p class="pg-file-note" id="pg-file-note" hidden></p>
+        </div>
+      </div>
+      <div class="pg-foot">
+        <div class="pg-cli">
+          <code id="pg-cmd"><span class="k">python3</span> scripts/ve.py examples/31-cloud-vpc-zones.json <span class="s">--style</span> sketch <span class="s">--palette</span> default</code>
+          <button type="button" id="pg-copy">Chép lệnh</button>
+        </div>
       </div>
     </div>
   </div>
@@ -656,23 +784,41 @@ function apDungTheme(){
     i.src = i.dataset.base + en + (dark ? '-dark.png' : '-light.png');
   });
 }
-themeBtn.onclick = () => { dark = !dark; localStorage.setItem('theme', dark ? 'dark' : 'light'); apDungTheme(); };
+themeBtn.onclick = () => {
+  dark = !dark;
+  localStorage.setItem('theme', dark ? 'dark' : 'light');
+  apDungTheme();
+  if (typeof pgSyncGlobalTheme === 'function') pgSyncGlobalTheme(dark);
+};
 apDungTheme();
 
 /* ── hero: hình tự vẽ ──────────────────────────────────────────── */
 const frame = document.getElementById('heroframe');
 const ten = document.getElementById('heroten');
 const giam = matchMedia('(prefers-reduced-motion:reduce)').matches;
+let heroReqSeq = 0;
 async function veSvg(url, tenHinh){
+  const seq = ++heroReqSeq;
+  frame.dataset.reqSeq = String(seq);
   ten.textContent = tenHinh;
-  frame.innerHTML = '';
-  const svg = await (await fetch(url)).text();
-  const box = document.createElement('div');
-  box.innerHTML = svg.trim();
-  const el = box.firstElementChild;
-  el.removeAttribute('width'); el.removeAttribute('height');
+  frame.replaceChildren();
+  let r;
+  try {
+    r = await fetch(url);
+  } catch (_err) {
+    return;
+  }
+  if (!r.ok) return;
+  const svg = await r.text();
+  if (seq !== heroReqSeq || frame.dataset.reqSeq !== String(seq)) return;
+  let el;
+  try {
+    el = pgParseSafeSvg(svg, tenHinh || null);
+  } catch (_err) {
+    return;
+  }
   el.classList.add('vedangve');
-  frame.appendChild(el);
+  frame.replaceChildren(el);
   if (giam) return;
   /* mỗi nét một độ dài quy chiếu về 1, vẽ dần so le nhau */
   const nets = el.querySelectorAll('path,line,rect,ellipse,circle,polyline,polygon');
@@ -690,6 +836,260 @@ document.getElementById('figswitch').addEventListener('click', e => {
   veSvg(b.dataset.svg, b.dataset.ten);
 });
 veSvg('images/hero/sequence-cache-aside.svg', 'cache-aside');
+
+/* ── interactive playground: 3 styles x 5 palettes x light/dark ── */
+const PG_DEMOS = {
+  "cloud-vpc": {
+    spec: "examples/31-cloud-vpc-zones.json",
+    vi: "Cloud VPC & Subnets",
+    en: "Cloud VPC & Subnets",
+    descVi: "VPC đa tầng với auto-fit zone, Trust Boundary và callout chi tiết.",
+    descEn: "Multi-zone VPC with auto-fit zones, Trust Boundary, and zoom callout.",
+    svgs: {
+      sketch: "images/interactive/cloud-vpc-sketch.svg",
+      clean: "images/interactive/cloud-vpc-clean.svg",
+      blueprint: "images/interactive/cloud-vpc-blueprint.svg"
+    }
+  },
+  "sequence": {
+    spec: "examples/33-sequence-activations.json",
+    vi: "Checkout Sequence",
+    en: "Checkout Sequence",
+    descVi: "Thanh kích hoạt lồng nhau, vòng lặp retry, lỗi timeout và nhánh alt/opt.",
+    descEn: "Nested activation bars, retry loop, lost timeout, and alt/opt fragments.",
+    svgs: {
+      sketch: "images/interactive/sequence-sketch.svg",
+      clean: "images/interactive/sequence-clean.svg",
+      blueprint: "images/interactive/sequence-blueprint.svg"
+    }
+  },
+  "canary-slide": {
+    spec: "examples/34-clean-slide-blueprint.json",
+    vi: "Canary Rollout 16:9",
+    en: "Canary Rollout 16:9",
+    descVi: "Quy trình CI/CD Canary trên K8s với badge từng chặng, KPI card và rollback.",
+    descEn: "16:9 K8s Canary rollout pipeline with stage badges, KPI card, and auto-rollback.",
+    svgs: {
+      sketch: "images/interactive/canary-slide-sketch.svg",
+      clean: "images/interactive/canary-slide-clean.svg",
+      blueprint: "images/interactive/canary-slide-blueprint.svg"
+    }
+  }
+};
+const PG_ALLOWED_STYLES = new Set(["sketch", "clean", "blueprint"]);
+const PG_ALLOWED_PALETTES = new Set(["default", "warm", "slate", "ocean", "pastel"]);
+const pgState = {
+  demo: "cloud-vpc",
+  style: "sketch",
+  palette: "default",
+  theme: dark ? "dark" : "light",
+  fileFallback: false,
+  reqSeq: 0
+};
+const pgCache = new Map();
+const pgStage = document.getElementById("pg-stage");
+const pgCanvas = document.getElementById("pg-canvas");
+const pgDesc = document.getElementById("pg-desc");
+const pgBadge = document.getElementById("pg-badge");
+const pgCmd = document.getElementById("pg-cmd");
+const pgCopyBtn = document.getElementById("pg-copy");
+const pgFileNote = document.getElementById("pg-file-note");
+
+function pgPlainCommand() {
+  const d = PG_DEMOS[pgState.demo];
+  return "python3 scripts/ve.py " + d.spec + " --style " + pgState.style + " --palette " + pgState.palette;
+}
+
+function pgRenderMeta() {
+  const d = PG_DEMOS[pgState.demo];
+  pgDesc.textContent = nn === "en" ? d.descEn : d.descVi;
+  pgBadge.textContent = pgState.style + " · " + pgState.palette + " · " + pgState.theme;
+  pgCmd.innerHTML =
+    '<span class="k">python3</span> scripts/ve.py ' + d.spec +
+    ' <span class="s">--style</span> ' + pgState.style +
+    ' <span class="s">--palette</span> ' + pgState.palette;
+  if (pgState.fileFallback) {
+    pgFileNote.hidden = false;
+    pgFileNote.textContent = nn === "en"
+      ? "Opened via file:// — previewing static SVG image. Serve over HTTP to preview live CSS palette & dark-mode overrides."
+      : "Đang mở qua file:// — hiển thị SVG dạng ảnh tĩnh. Chạy qua HTTP để xem đổi bảng màu và nền tối trực tiếp bằng CSS.";
+  } else {
+    pgFileNote.hidden = true;
+    pgFileNote.textContent = "";
+  }
+}
+
+function pgApplyCssState() {
+  pgStage.dataset.palette = pgState.palette;
+  pgStage.dataset.stageTheme = pgState.theme;
+  document.querySelectorAll("#pg-demos button").forEach(b => {
+    const on = b.dataset.pgDemo === pgState.demo;
+    b.classList.toggle("on", on);
+    b.setAttribute("aria-selected", on ? "true" : "false");
+    b.tabIndex = on ? 0 : -1;
+  });
+  document.querySelectorAll("#pg-styles button").forEach(b => {
+    const on = b.dataset.pgStyle === pgState.style;
+    b.classList.toggle("on", on);
+    b.setAttribute("aria-pressed", on ? "true" : "false");
+  });
+  document.querySelectorAll("#pg-palettes button").forEach(b => {
+    const on = b.dataset.pgPalette === pgState.palette;
+    b.classList.toggle("on", on);
+    b.setAttribute("aria-pressed", on ? "true" : "false");
+  });
+  document.querySelectorAll("#pg-theme-sw button").forEach(b => {
+    const on = b.dataset.pgTheme === pgState.theme;
+    b.classList.toggle("on", on);
+    b.setAttribute("aria-pressed", on ? "true" : "false");
+  });
+  pgRenderMeta();
+}
+
+function pgIsSafeSvgHref(val) {
+  const cleaned = String(val || "").replace(/[\u0000-\u001f\u007f]+/g, "").trim();
+  const low = cleaned.toLowerCase();
+  if (!low) return true;
+  if (low.startsWith("javascript:") || low.startsWith("vbscript:") || low.startsWith("data:text/html")) {
+    return false;
+  }
+  return cleaned.startsWith("#") || low.startsWith("data:image/");
+}
+
+function pgParseSafeSvg(svgText, ariaLabel) {
+  const doc = new DOMParser().parseFromString(svgText.trim(), "image/svg+xml");
+  const rootEl = doc.documentElement;
+  if (!rootEl || rootEl.nodeName.toLowerCase() !== "svg" || doc.querySelector("parsererror")) {
+    throw new Error("Invalid SVG payload");
+  }
+  rootEl.querySelectorAll("script,foreignObject,iframe,object,embed,animate,set,animateTransform,animateMotion,handler").forEach(n => n.remove());
+  const allNodes = [rootEl, ...rootEl.querySelectorAll("*")];
+  for (const n of allNodes) {
+    for (const attr of Array.from(n.attributes)) {
+      const lname = attr.name.toLowerCase();
+      if (lname.startsWith("on")) {
+        if (attr.namespaceURI) n.removeAttributeNS(attr.namespaceURI, attr.localName);
+        else n.removeAttribute(attr.name);
+        continue;
+      }
+      if (lname === "href" || lname === "xlink:href" || lname === "src" || lname.endsWith(":href")) {
+        if (!pgIsSafeSvgHref(attr.value)) {
+          if (attr.namespaceURI) n.removeAttributeNS(attr.namespaceURI, attr.localName);
+          else n.removeAttribute(attr.name);
+        }
+      }
+    }
+  }
+  const imported = document.importNode(rootEl, true);
+  imported.removeAttribute("width");
+  imported.removeAttribute("height");
+  if (ariaLabel !== null) {
+    imported.setAttribute("role", "img");
+    imported.setAttribute("aria-label", ariaLabel || (PG_DEMOS[pgState.demo][nn === "en" ? "en" : "vi"] + " (" + pgState.style + ")"));
+  }
+  return imported;
+}
+
+async function pgLoadSvg() {
+  const demoObj = PG_DEMOS[pgState.demo];
+  if (!demoObj || !PG_ALLOWED_STYLES.has(pgState.style)) return;
+  const url = demoObj.svgs[pgState.style];
+  if (!url) return;
+  const seq = ++pgState.reqSeq;
+  pgCanvas.classList.add("pg-loading");
+  try {
+    let raw = pgCache.get(url);
+    if (!raw) {
+      const resp = await fetch(url);
+      if (!resp.ok) throw new Error("HTTP " + resp.status);
+      raw = await resp.text();
+      pgCache.set(url, raw);
+    }
+    if (seq !== pgState.reqSeq) return;
+    const svgEl = pgParseSafeSvg(raw);
+    pgState.fileFallback = false;
+    pgCanvas.replaceChildren(svgEl);
+  } catch (_err) {
+    if (seq !== pgState.reqSeq) return;
+    pgState.fileFallback = true;
+    const img = document.createElement("img");
+    img.src = url;
+    img.alt = demoObj[nn === "en" ? "en" : "vi"] + " (" + pgState.style + ")";
+    img.className = "pg-fallback-img";
+    pgCanvas.replaceChildren(img);
+  } finally {
+    if (seq === pgState.reqSeq) {
+      pgCanvas.classList.remove("pg-loading");
+      pgRenderMeta();
+    }
+  }
+}
+
+function pgSyncGlobalTheme(isDark) {
+  pgState.theme = isDark ? "dark" : "light";
+  pgApplyCssState();
+}
+
+function pgSyncLang() {
+  pgCopyBtn.textContent = nn === "en" ? "Copy command" : "Chép lệnh";
+  pgRenderMeta();
+}
+
+document.getElementById("pg-demos").addEventListener("click", e => {
+  const b = e.target.closest("button[data-pg-demo]");
+  if (!b || !(b.dataset.pgDemo in PG_DEMOS)) return;
+  pgState.demo = b.dataset.pgDemo;
+  pgApplyCssState();
+  pgLoadSvg();
+});
+document.getElementById("pg-demos").addEventListener("keydown", e => {
+  if (e.key !== "ArrowLeft" && e.key !== "ArrowRight") return;
+  const tabs = Array.from(document.querySelectorAll("#pg-demos button[role=tab]"));
+  const idx = tabs.findIndex(t => t.dataset.pgDemo === pgState.demo);
+  if (idx < 0) return;
+  e.preventDefault();
+  const next = tabs[(idx + (e.key === "ArrowRight" ? 1 : tabs.length - 1)) % tabs.length];
+  next.focus();
+  next.click();
+});
+document.getElementById("pg-styles").addEventListener("click", e => {
+  const b = e.target.closest("button[data-pg-style]");
+  if (!b || !PG_ALLOWED_STYLES.has(b.dataset.pgStyle)) return;
+  pgState.style = b.dataset.pgStyle;
+  pgApplyCssState();
+  pgLoadSvg();
+});
+document.getElementById("pg-palettes").addEventListener("click", e => {
+  const b = e.target.closest("button[data-pg-palette]");
+  if (!b || !PG_ALLOWED_PALETTES.has(b.dataset.pgPalette)) return;
+  pgState.palette = b.dataset.pgPalette;
+  pgApplyCssState();
+});
+document.getElementById("pg-theme-sw").addEventListener("click", e => {
+  const b = e.target.closest("button[data-pg-theme]");
+  if (!b || (b.dataset.pgTheme !== "light" && b.dataset.pgTheme !== "dark")) return;
+  pgState.theme = b.dataset.pgTheme;
+  pgApplyCssState();
+});
+pgCopyBtn.addEventListener("click", async () => {
+  const cmd = pgPlainCommand();
+  try {
+    await navigator.clipboard.writeText(cmd);
+  } catch (_e) {
+    const ta = document.createElement("textarea");
+    ta.value = cmd;
+    ta.style.position = "fixed";
+    ta.style.opacity = "0";
+    document.body.appendChild(ta);
+    ta.select();
+    document.execCommand("copy");
+    ta.remove();
+  }
+  pgCopyBtn.textContent = nn === "en" ? "Copied" : "Đã chép";
+  setTimeout(() => { pgCopyBtn.textContent = nn === "en" ? "Copy command" : "Chép lệnh"; }, 1600);
+});
+pgApplyCssState();
+pgLoadSvg();
 
 /* ── copy ──────────────────────────────────────────────────────── */
 const copyBtn = document.getElementById('copy');
@@ -811,7 +1211,25 @@ addEventListener('keydown', e => { if (e.key === 'Escape') dongLb(); });
 /* ── i18n: VI mặc định, EN bấm nút #nn ─────────────────────────── */
 const DICH = {
   /* nav */
+  'Thử trực tiếp': 'Playground',
   'Cách hoạt động': 'How it works', 'Cơ chế': 'Internals', 'Loại hình': 'Figure types',
+  /* interactive playground */
+  'Thử trực tiếp: 3 phong cách × 5 bảng màu': 'Live Playground: 3 Styles × 5 Palettes',
+  'Cùng một spec JSON — đổi phong cách vẽ (': 'One JSON spec — switch rendering style (',
+  '), bảng màu WCAG và nền sáng/tối ngay tức thì. Tất cả 10 tổ hợp màu chạy thuần CSS trên cùng một SVG.': '), WCAG palette, and light/dark mode instantaneously. All 10 color combinations run in pure CSS on the exact same inline SVG.',
+  'Chọn sơ đồ mẫu': 'Select sample diagram',
+  'Chế độ sáng tối của khung xem trước': 'Preview stage light or dark mode',
+  'Sáng': 'Light',
+  'Tối': 'Dark',
+  'Chọn phong cách vẽ': 'Select rendering style',
+  'Phong cách': 'Style',
+  'vẽ tay': 'hand-drawn',
+  'góc bo': 'rounded',
+  'góc vuông': 'sharp 90°',
+  'Chọn bảng màu': 'Select color palette',
+  'Bảng màu': 'Palette',
+  'Khung xem trước sơ đồ tương tác': 'Interactive diagram preview stage',
+  'Chép lệnh': 'Copy command',
   'Ý tưởng': 'Ideas', 'Chiến lược': 'Strategies', 'Icon': 'Icons', 'So sánh 4 model': '4-model comparison', 'Cài đặt': 'Install',
   /* hero */
   'Ý tưởng kỹ thuật đáng được': 'Technical ideas deserve to be',
@@ -1062,6 +1480,7 @@ function dichText() {
   for (const x of xs) {
     if (BO_QUA.has(x.parentElement?.nodeName)) continue;
     if (x.parentElement?.closest?.('#heroframe')) continue;   /* SVG hero giữ nguyên ngôn ngữ gốc */
+    if (x.parentElement?.closest?.('#pg-stage')) continue;   /* SVG playground & caption quản lý riêng */
     const k = x.nodeValue.trim();
     if (!k) continue;
     if (nn === 'en') {
@@ -1133,6 +1552,7 @@ function apNgonNgu(moi) {
   dichHaicap();
   dichText();
   dichAttr();
+  if (typeof pgSyncLang === 'function') pgSyncLang();
   dungGallery();
   /* hero: MVCC có bản EN, các hình còn lại giữ nguyên */
   const mv = document.querySelector('#figswitch button[data-ten="MVCC Postgres"]');

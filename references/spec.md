@@ -34,7 +34,7 @@ Contents: [Skeleton and Top-Level Keys](#skeleton-and-top-level-keys) · [Common
 - **`palette`:** `"default"`, `"warm"`, `"slate"`, `"ocean"`, `"pastel"`, or path to a custom WCAG-checked palette JSON file.
 - **`iconStyle`:** `"brand"` (default, offline colored SVG logos on dark-safe `lit-light` pills, fallback to vector), `"vector"` (recolored monochrome Excalidraw strokes), or `"none"` (silhouette only).
 - **Connectors & export flags:** `elbow: true` / `corner: N` (round 90° turns), `autoRoute: true` (steers `from`/`to` arrows around obstacles), `autoSpread: true` (default on; spreads multiple unpinned arrows on one edge), `jumps: true` (6px bridge arcs at arrow crossings), `transparent: true`, `frameless: true`, `standaloneSvg: true`.
-- **Series & verification:** `extends`, `dimBase` (default `true`), `remove: ["id"]`; `source` (relative path to source text for number verification); `caption`.
+- **Series, storytelling & verification:** `extends`, `dimBase` (default `true`), `remove: ["id"]`; `steps` (array of step objects `{"title","show":[...],"highlight":[...],"dim":[...],"hide":[...],"cumulative":true,"replace":false}` for progressive `--steps` slide decks); `animate` (`"flow"|"pulse"|"steps"` or `true` for CSS-animated SVGs); `source` (relative path to source text for number verification); `caption`.
 
 ## Common Properties
 
@@ -52,6 +52,7 @@ Contents: [Skeleton and Top-Level Keys](#skeleton-and-top-level-keys) · [Common
 | `icon` / `logo` | logo or icon name | Attaches badge on components, `box`, `frame`, `doc`, `sequence` actors, `swimlane` nodes |
 | `iconPos` / `iconSize` | `tr` `tl` `br` `bl` `top-right` `top-left` `bottom-right` `bottom-left` `top` `left` `badge` · number | Controls badge placement and size |
 | `tag` / `tags` | `"PRIMARY"` or `[{"text":"×3","color":"l4","pos":"tl"}]` | Status/metric pills auto-positioned clear of icons and grouped in `.excalidraw` |
+| `step` | integer `≥ 1` or `[1, 3]` | Progressive `--steps` reveal order on any element/arrow (arrows also draw numbered badge; `sequence` keeps numeric px row spacing) |
 
 ## Primitives and Connectors
 
@@ -204,16 +205,25 @@ All components accept `id x y w h text sub color fill textColor icon/logo iconSt
 
 ## Command Line
 
+Install console entry points once with `pipx install -e .` (or `uv tool install -e .` / `pip install -e .`) to invoke `ve` and `ve-mcp` anywhere, or run `python3 scripts/ve.py` directly (`configs/mcp/` ships ready-made client configs for Claude Desktop, Cursor, Antigravity, and VS Code).
+
 ```bash
 python3 scripts/ve.py --check                         # verify Python, Node, bundle freshness, Playwright, Chromium
 python3 scripts/ve.py a.json --dry-run --strict       # instant pure-Python validation (<0.2s, no Chromium)
+python3 scripts/ve.py a.json --fix [--fix-in-place | -o out.json] [--fix-aggressive] [--dry-run] [--json]
 python3 scripts/ve.py a.json b.json --out DIR         # batch render (reuses single warm Excalidraw tab)
+python3 scripts/ve.py --daemon-start                  # start warm Chromium daemon (--daemon-status / --daemon-stop)
+python3 scripts/ve.py a.json --daemon [--daemon-idle-timeout 300]  # sub-second warm render (auto-starts daemon)
 python3 scripts/ve.py a.json --watch                  # keep Chromium warm & auto-rebuild on save
-python3 scripts/ve.py a.json --studio --port 4321     # launch Live Preview Studio (SSE reload, light/dark, style/palette, editor)
-python3 scripts/ve.py arch.mmd --from mermaid --out DIR            # import Mermaid flowchart/sequence & render
-python3 scripts/ve.py docker-compose.yml --from compose --emit-spec out.json --dry-run
-python3 scripts/ve.py schema.sql --from sql --out DIR              # import SQL DDL -> ER crow's foot & render
-python3 scripts/mcp_server.py                         # stdio JSON-RPC 2.0 MCP server (validate_spec, search_presets, import_source, render_diagram)
+python3 scripts/ve.py a.json --studio --port 4321     # Live Preview Studio v2 (SSE reload, drag-to-move sync, JSON editor)
+python3 scripts/ve.py a.json --sync-layout a.excalidraw [--in-place | -o out.json] [--no-sync-size] [--detach-relative]
+python3 scripts/ve.py --sync-md docs/*.md [--assets-dir DIR] [--include-mermaid] [--md-format png|svg] [--collapse-source] [--check] [--force]
+python3 scripts/ve.py deploy.yaml --from k8s --out DIR             # 8 importers: mermaid|compose|sql|k8s|gha|prisma|openapi|terraform|auto
+python3 scripts/ve.py schema.prisma --from prisma --emit-spec -    # emit validated spec JSON to stdout (or file path)
+python3 scripts/ve.py --diff old.json new.json [--diff-hide-unchanged] [--diff-title "T"] [--emit-spec - | --out DIR]
+python3 scripts/ve.py --diff-git main..HEAD:docker-compose.yml [--diff-hide-unchanged] [--out DIR]
+python3 scripts/ve.py a.json --steps [--steps-dim] [--no-steps-html] [--animate flow|pulse|steps] [--out DIR]
+python3 scripts/ve.py a.json --animate [flow|pulse|steps]          # inject token-safe CSS animation into rendered SVG
 python3 scripts/ve.py a.json --style clean --target slide --palette ocean --scale 2 --transparent
 python3 scripts/ve.py a.json --standalone-svg --svg-only   # scoped light/dark SVG, skip PNG screenshots
 python3 scripts/ve.py a.json --json                   # machine-readable JSON output + diagnostics
@@ -222,9 +232,10 @@ python3 scripts/ve.py a.json --extract-labels en && python3 scripts/ve.py a.json
 python3 scripts/ve.py a.json --source article.md      # flag numbers not present in source
 python3 scripts/ve.py --icons                         # list 194 brand logos + 188 vector icons
 python3 scripts/ve.py --presets                       # list 258 presets across 17 domains
+python3 scripts/mcp_server.py                         # stdio JSON-RPC 2.0 MCP server (`ve-mcp`: 6 tools)
 ```
 
-Flag aliases & details: `-o` = `--out`, `--validate` = `--dry-run`, `--no-png` = `--svg-only`, `--flag=value` and `--` separator supported. `--scale N` (default `1`, supports `2`/`3`) outputs Retina PNGs. `--standalone-svg` scopes tokens to `svg[data-ve-fig]` (never pollutes host page `:root`). `--from mermaid|compose|sql|auto` converts existing sources into validated specs (add `--emit-spec PATH` or `-` for stdout). Programmatic Python callers can use `ve.RenderContext`, `ve.build_spec(spec, ctx=...)`, and `ve.render_spec(spec, out_dir, ctx=...)` without mutating globals. Exit code `1` on any `✗` error (or any `•` warning under `--strict`), `0` otherwise; hard errors print to `stderr`.
+Flag aliases & details: `-o` = `--out`, `--validate` = `--dry-run`, `--no-png` = `--svg-only`, `--in-place` = `--fix-in-place`, `--flag=value` and `--` separator supported. `--scale N` (default `1`, supports `2`/`3`) outputs Retina PNGs. `--standalone-svg` scopes tokens to `svg[data-ve-fig]` (never pollutes host page `:root`). `--fix` iteratively repairs geometric lint warnings (`--fix-rounds N` controls max passes; without `-o`/`--fix-in-place`/`--dry-run` writes `<stem>.fixed.json`). `--sync-md --check` exits `1` on Markdown diagram drift (standalone `ve.py --check` still verifies local environment). `--daemon` auto-starts the warm Playwright socket server and falls back cleanly to local rendering on error unless `--strict` is set. `--from` accepts `mermaid`, `compose`, `sql`, `k8s`, `gha`, `prisma`, `openapi`, `terraform`, or `auto` (add `--emit-spec PATH` or `-` for stdout). `--diff OLD NEW` and `--diff-git revA..revB:path` (or 3-arg `revA revB path`) accept native specs or any importable format. `--sync-layout` reads moved coordinates via `customData.veId` back into the spec (`<stem>.synced.json` by default). `--steps` exports per-step slides + interactive HTML deck; `--animate` defaults to `flow` and supports `flow`, `pulse`, or `steps`. `ve-mcp` / `scripts/mcp_server.py` exposes `validate_spec`, `search_presets`, `import_source` (all 9 format choices), `render_diagram` (with optional `animate`), `autofix_spec`, and `diff_diagrams`. Programmatic Python callers can use `ve.RenderContext`, `ve.build_spec(spec, ctx=...)`, and `ve.render_spec(spec, out_dir, ctx=...)` without mutating globals. Exit code `1` on any `✗` error (or any `•` warning under `--strict`), `0` otherwise; hard errors print to `stderr`.
 
 ## Automated Checks
 

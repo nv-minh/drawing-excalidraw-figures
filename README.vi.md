@@ -16,15 +16,16 @@ fig-dark.png     bản xem trước, chế độ tối
 
 **Vì sao đáng dùng:**
 
-- **Kéo chỉnh tay cực mượt** - `.excalidraw` mở trên excalidraw.com với toàn bộ khối phức hợp đã gom nhóm (`groupIds`), mũi tên neo dính hai chiều (`startBinding`/`endBinding`) và seed tất định, kéo bất kỳ khối nào thì icon, chữ và dây nối chạy theo liền mạch
+- **Kéo chỉnh tay cực mượt & đồng bộ ngược về JSON** - `.excalidraw` mở trên excalidraw.com với toàn bộ khối phức hợp đã gom nhóm (`groupIds`), mũi tên neo dính hai chiều (`startBinding`/`endBinding`), seed tất định và thẻ `customData.veId`, kéo bất kỳ khối nào thì icon, chữ và dây nối chạy theo liền mạch — rồi chạy `--sync-layout` (hoặc kéo trực tiếp trong Live Studio v2) để ghi ngược tọa độ mới về spec JSON
 - **Hai chế độ màu chuẩn, 3 phong cách vẽ & 5 bảng màu WCAG** - SVG tô theo token (có `--standalone-svg` khoanh vùng `svg[data-ve-fig]` tự đổi sáng/tối cho GitHub/Notion không làm bẩn `:root`), 3 phong cách `--style sketch | clean | blueprint`, 5 bảng màu `--palette default | warm | slate | ocean | pastel | <file.json>`, 4 khổ đích `--target article | docs | slide | wide`, `--scale 2` xuất PNG Retina sắc nét, và `--transparent` / `--frameless` cho slide/Figma
 - **Tự bố trí Auto-DAG, đường nối thông minh & ký hiệu mở rộng** - không cần ghi tọa độ với bố cục phân tầng Sugiyama (`layout: "dag-lr" | "dag-tb"`), hoặc tinh chỉnh bằng định vị tương đối (`rightOf`/`below`/`centerY`), khung `frame`/`cloudzone` tự ôm con (`contains`, `zone`, `sub`), ranh giới `boundary`, phễu `callout`, bo góc `elbow`, đường vòng `u-top`/`u-bottom`, tự tránh vật cản `route: "auto"`, tự giãn cổng, `fanout`/`fanin`/`pair`/`double`, badge `step`/`protocol`, cầu nhảy `jump`, thanh activation `sequence`, `swimlane` ngang & dọc, cùng **12+ khối P4 mới**: `c4`, `k8s`, cloud zone hãng (AWS/GCP/Azure/K8s), `uml` 3 ngăn, `state` lồng nhau, `legend` có khung/icon, `brace` `{ }`, `sticky`, `bubble`, `gantt`, `mindmap`, biểu đồ `bar` ngang/chồng và `donut`
 - **20 nhóm hình khối kỹ thuật theo vai trò & 194 logo công nghệ offline** - database vẽ hình trụ 3 đĩa (`db`), cache là thanh RAM kèm tia sét (`cache`), object storage là xô hình thang (`bucket`), queue là kênh mở hai đầu (`queue`), stream là ống chia partition (`pipe`), load balancer là lục giác chia tải (`gateway`), cùng tủ rack/GPU (`rack`), router/switch/tường gạch firewall/VPN (`net`), bộ tách/gom/lọc/webhook EIP (`eip`), Git/CI-CD/registry/feature flag (`repo`), data warehouse/lakehouse/BI (`lake`), blockchain/WAL/Merkle (`ledger`), K8s pod/fleet (`cluster`), event bus/WebSocket/ring buffer (`bus`) — với **258 preset `node` qua 17 miền** và sequence actor có hình dạng riêng
-- **Smart Importers, Live Preview Studio & MCP Server** - chuyển trực tiếp Mermaid flowchart/sequence, `docker-compose.yml` hoặc SQL DDL sang spec chuẩn (`--from mermaid|compose|sql|auto`, `--emit-spec`), xem trực tiếp & chỉnh sửa ngay trên trình duyệt bằng `--studio` (tự reload SSE, đổi Sáng/Tối, chọn style/palette, sửa JSON trực tiếp), kiểm lỗi tức thì <0.2s không cần Chromium với `--dry-run` / `--strict` + `assets/spec.schema.json`, hoặc gọi `scripts/mcp_server.py` qua stdio JSON-RPC 2.0 (`validate_spec`, `search_presets`, `import_source`, `render_diagram`)
-- **Offline hoàn toàn sau khi cài** - engine, font, 194 logo SVG thương hiệu và 188 icon nét vẽ tay nằm sẵn trong repo; dựng slim bundle Excalidraw một lần bằng Node rồi render hàng loạt siêu nhanh trên 1 tab Excalidraw cố định
-- **Tool gác cổng** - chặn chữ tràn, mũi tên xuyên hộp, màu sai token và lỗi typo schema (`did you mean?`) ngay lúc render; phần còn lại mắt bạn quyết định
+- **8 bộ nhập hạ tầng, Auto-Fix, Architecture Diff, Markdown Sync & Storytelling** - chuyển thẳng Mermaid, Docker Compose, SQL DDL, Kubernetes YAML, GitHub Actions, Prisma, OpenAPI/Swagger hoặc Terraform sang spec chuẩn (`--from ...`), tự động vá lỗi va chạm hình học (`--fix`), so sánh thay đổi kiến trúc giữa hai file hoặc nhánh git (`--diff` / `--diff-git`), tự đồng bộ hình trong tài liệu Markdown (`--sync-md`), và xuất bộ slide từng bước hoặc SVG có chuyển động (`--steps`, `--animate flow|pulse|steps`)
+- **Warm Daemon, Live Studio v2, CLI `pipx` & MCP Server 6 công cụ** - cài lệnh toàn cục `ve` và `ve-mcp` bằng `pipx install -e .` (kèm sẵn cấu hình tại [`configs/mcp/`](configs/mcp/README.md)), giữ Chromium ấm render dưới 1 giây (`--daemon`), kéo chỉnh trực quan trong `--studio`, kiểm lỗi tức thì <0.2s không cần Chromium với `--dry-run` / `--strict` + `assets/spec.schema.json`, hoặc gọi `ve-mcp` qua stdio JSON-RPC 2.0 (`validate_spec`, `search_presets`, `import_source`, `render_diagram`, `autofix_spec`, `diff_diagrams`)
+- **Offline hoàn toàn sau khi cài & Interactive Gallery** - engine, font, 194 logo SVG thương hiệu và 188 icon nét vẽ tay nằm sẵn trong repo; thử đổi trực tiếp phong cách, bảng màu và sáng/tối tại [Interactive Gallery Playground](https://drawing-excalidraw-figures.vercel.app/#playground)
+- **Tool gác cổng** - chặn chữ tràn, mũi tên xuyên hộp, màu sai token và lỗi typo schema (`did you mean?`) ngay lúc render, đồng thời tự sửa phần lớn va chạm hình học bằng `--fix`; phần còn lại mắt bạn quyết định
 
-Xem skill vẽ ra gì khi bốn model AI thi nhau vẽ: [32 hình, tám đề](https://drawing-excalidraw-figures.vercel.app/#so-sanh).
+Trải nghiệm đổi style, bảng màu và Sáng/Tối tức thì tại [Interactive Gallery Playground](https://drawing-excalidraw-figures.vercel.app/#playground), hoặc xem bốn model AI thi nhau vẽ cùng một đề: [32 hình, tám đề](https://drawing-excalidraw-figures.vercel.app/#so-sanh).
 
 ## Không chỉ cho kỹ thuật
 
@@ -81,6 +82,9 @@ python3 -m pip install -r requirements.txt && python3 -m playwright install chro
 
 # tự kiểm môi trường: Python, bundle, Playwright, Chromium; thiếu gì thì in đúng lệnh cài
 python3 scripts/ve.py --check
+
+# tuỳ chọn: cài lệnh toàn cục `ve` và `ve-mcp` (xem configs/mcp/ cho file cấu hình IDE/desktop)
+pipx install -e .             # hoặc: uv tool install -e .  /  pip install -e .
 
 # chạy thử ngay một ví dụ có sẵn và mở ảnh vừa render
 python3 scripts/ve.py examples/03-byte-cells.json --out /tmp/fig --open
@@ -142,15 +146,22 @@ Vài tiện ích đi kèm:
 python3 scripts/ve.py --presets                              # xem 258 preset kỹ thuật qua 17 miền
 python3 scripts/ve.py --icons                                # xem 194 logo công nghệ SVG + 188 icon nét vẽ tay
 python3 scripts/ve.py spec.json --dry-run --strict           # kiểm tra schema + hình học tức thì (<0.2s, không mở Chromium)
+python3 scripts/ve.py spec.json --fix --dry-run              # xem trước các chỉnh sửa tự động (đè hộp, tràn chữ, kẹt nhãn)
+python3 scripts/ve.py spec.json --fix --fix-in-place         # áp dụng tự sửa hình học trực tiếp lên file spec
+python3 scripts/ve.py --daemon-start && python3 scripts/ve.py spec.json --daemon   # daemon Chromium ấm render siêu nhanh
 python3 scripts/ve.py spec.json --watch                      # giữ Chromium ấm & tự render lại mỗi khi lưu file
-python3 scripts/ve.py spec.json --studio --port 4321         # mở Live Preview Studio (SSE reload, Sáng/Tối, style/palette, sửa JSON)
+python3 scripts/ve.py spec.json --studio --port 4321         # Live Preview Studio v2 (SSE reload, kéo thả đồng bộ tọa độ, sửa JSON)
+python3 scripts/ve.py spec.json --sync-layout spec.excalidraw --in-place           # đồng bộ tọa độ kéo tay trên Excalidraw về spec
+python3 scripts/ve.py --sync-md README.md docs/*.md --assets-dir docs/img --check  # đồng bộ & kiểm trôi hình trong Markdown (CI)
 python3 scripts/ve.py spec.json --open                       # render xong mở luôn hai PNG
 python3 scripts/ve.py spec.json --style clean --target slide --palette ocean --scale 2 --transparent
 python3 scripts/ve.py spec.json --style blueprint --frameless --standalone-svg --svg-only --json
-python3 scripts/ve.py arch.mmd --from mermaid --out /tmp/fig             # nhập Mermaid flowchart/sequence -> render
-python3 scripts/ve.py docker-compose.yml --from compose --emit-spec out.json --dry-run
-python3 scripts/ve.py schema.sql --from sql --out /tmp/fig               # nhập SQL DDL -> ER crow's foot
-python3 scripts/mcp_server.py                                # stdio JSON-RPC 2.0 MCP server (validate_spec, search_presets, import_source, render_diagram)
+python3 scripts/ve.py deploy.yaml --from k8s --out /tmp/fig  # 8 bộ nhập: mermaid|compose|sql|k8s|gha|prisma|openapi|terraform|auto
+python3 scripts/ve.py schema.prisma --from prisma --emit-spec -                    # xuất thẳng spec JSON chuẩn ra stdout
+python3 scripts/ve.py --diff v1.json v2.json --out /tmp/diff                       # sơ đồ so sánh kiến trúc tô màu thêm/xoá/sửa
+python3 scripts/ve.py --diff-git main..HEAD:docker-compose.yml --diff-hide-unchanged --out /tmp/diff
+python3 scripts/ve.py spec.json --steps --steps-dim --animate flow --out /tmp/deck # bộ slide mở dần từng bước + SVG động
+ve-mcp                                                       # stdio JSON-RPC 2.0 MCP server (6 công cụ; mẫu tại configs/mcp/)
 python3 scripts/ve.py a.json b.json --page bai.html \
     --title "Base64 cho người mới" --caption "Hai hình đọc liền nhau"   # nhiều hình một trang, .pdf cũng được
 python3 scripts/ve.py spec.json --extract-labels en          # tách nhãn ra spec.en.labels.json để dịch
@@ -189,12 +200,14 @@ Chỉ cần một dòng `{"t": "node", "preset": "..."}` để vẽ đúng hình
 
 Mỗi template là một spec JSON chạy được có sẵn `"strategy"` và nhãn tiếng Việt; `--extract-labels en` và `--lang en` render bản tiếng Anh mà không sửa spec.
 
-### Auto-DAG, khối P4 mở rộng, Smart Importers, Studio & MCP
+### Auto-DAG, khối P4 mở rộng, bộ công cụ P5, Studio v2 & MCP
 
 - **Bố cục Auto-DAG (`"layout": "dag-lr" | "dag-tb"`):** Chỉ cần liệt kê node, cạnh (`arrow`/`pair`/`fanout`/`fanin`) và vùng `contains` mà không cần ghi `x, y`; thuật toán Sugiyama tự cắt chu trình để xếp tầng, giảm cắt chéo, giãn khoảng cách zone và vòng cạnh ngược gọn gàng, vẫn cho ghim tay `x, y` hoặc dịch `dx`/`dy`.
 - **Bộ khối P4 mở rộng:** `c4` (C4 person/system/container/component/external/boundary), `k8s` (Ingress/Service/Deployment/Pod/StatefulSet/PVC/Secret/ConfigMap/CronJob/Namespace), `cloudzone` (zone AWS/GCP/Azure/K8s gắn sẵn logo hãng), `uml` (hộp 3 ngăn Class/Interface/Abstract/Component), `state` (composite UML state có `entry`/`do`/`exit`), `swimlane` ngang (`dir: "horizontal"`), `legend` có khung & icon thật, `brace` `{ }`, `sticky`, `bubble`, `gantt`, `mindmap`, biểu đồ `bar` ngang/dọc/chồng và `donut`.
-- **Smart Importers (`--from mermaid|compose|sql|auto`):** Chuyển trực tiếp Mermaid flowchart/sequence, `docker-compose.yml` và SQL DDL sang spec JSON sạch chuẩn schema (không cần thư viện ngoài; hỗ trợ `--emit-spec out.json` hoặc render thẳng).
-- **Live Preview Studio (`--studio`) & MCP Server (`scripts/mcp_server.py`):** Trang preview cục bộ tự reload SSE khi lưu file, chuyển nhanh Sáng/Tối, đổi style/palette, xem lỗi lint và sửa JSON trực tiếp; cùng máy chủ MCP stdio JSON-RPC 2.0 cung cấp 4 công cụ `validate_spec`, `search_presets`, `import_source`, `render_diagram`.
+- **8 bộ Smart Importers (`--from mermaid|compose|sql|k8s|gha|prisma|openapi|terraform|auto`):** Bộ chuyển đổi thuần Python không phụ thuộc ngoài, biến Mermaid, Docker Compose, SQL DDL, Kubernetes YAML, GitHub Actions, Prisma schema, OpenAPI/Swagger và Terraform HCL/JSON thành spec JSON sạch chuẩn schema (xem thử bằng `--emit-spec out.json` hoặc `-`, hay render thẳng).
+- **Auto-Fix (`--fix`), Architecture Diff (`--diff` / `--diff-git`) & Markdown Auto-Sync (`--sync-md`):** Tự động nới hộp chật, tách chồng lấn, dịch tọa độ âm và chỉnh nhãn mũi tên va chạm; so sánh hai spec/cấu hình hạ tầng hoặc hai commit git (`main..HEAD:file`) thành sơ đồ diff tô màu kèm bảng Markdown PR; và tự render/kiểm trôi mọi khối ```` ```ve ```` / ```` ```mermaid ```` trong Markdown (`--sync-md --check`).
+- **Warm Daemon (`--daemon`), Đồng bộ ngược (`--sync-layout`), Storytelling (`--steps` / `--animate`) & Interactive Gallery:** Daemon Playwright thường trú qua socket cắt thời gian render lặp xuống dưới 1 giây; thẻ `customData.veId` cho phép `--sync-layout` và chế độ kéo thả của Live Studio v2 ghi ngược vị trí sửa tay về spec JSON; `--steps` và `--animate flow|pulse|steps` dựng bộ slide mở dần từng bước cùng SVG có hiệu ứng CSS; và [Interactive Gallery Playground](https://drawing-excalidraw-figures.vercel.app/#playground) trình diễn trực tiếp đủ 3 phong cách × 5 bảng màu × Sáng/Tối.
+- **Đóng gói CLI (`ve` / `ve-mcp`) & MCP Server 6 công cụ:** Cài bằng `pipx install -e .` và chép mẫu từ [`configs/mcp/`](configs/mcp/README.md) cho Claude Desktop, Cursor, Antigravity hoặc VS Code để mở 6 công cụ `validate_spec`, `search_presets`, `import_source`, `render_diagram`, `autofix_spec` và `diff_diagrams` qua stdio JSON-RPC 2.0.
 
 ## Mười ba chiến lược, mỗi loại một hình mẫu
 
@@ -242,29 +255,35 @@ Xem đủ 32 hình ở [trang so sánh](https://drawing-excalidraw-figures.verce
 
 ```
 SKILL.md            bản dẫn gọn của skill (tối ưu progressive disclosure cho AI agent)
+pyproject.toml      gói PEP 621 cung cấp lệnh toàn cục `ve` và `ve-mcp` (`pipx install -e .`)
+ve_cli/             entry point CLI & MCP đã đóng gói (`ve_cli.cli`, `ve_cli.mcp`)
+configs/mcp/        mẫu cấu hình MCP sẵn dùng (Claude Desktop, Cursor, Antigravity, VS Code)
 scripts/ve.py       CLI entrypoint & facade tương thích ngược trên kiến trúc module sạch:
-                    ve_core.py (RenderContext, build_spec, macro cốt lõi), ve_components.py (20 nhóm hình, 258 preset, 194 logo),
+                    ve_core.py (RenderContext, build_spec, gắn thẻ veId, macro cốt lõi), ve_components.py (20 nhóm hình, 258 preset, 194 logo),
                     ve_connectors.py (đường nối, bo góc, cầu nhảy, Excalidraw bindings), ve_layout.py (định vị tương đối & zone),
-                    ve_lint.py (kiểm hình học & đường đọc), ve_render.py (render_spec, Playwright dual-page renderer),
+                    ve_lint.py (kiểm hình học & đường đọc), ve_render.py (render_spec, CLI hợp nhất, Playwright dual-page renderer),
                     ve_schema.py (JSON Schema validator & 5 bảng màu WCAG), ve_autolayout.py (động cơ Auto-DAG),
                     ve_extended.py (khối P4: c4/k8s/cloudzone/uml/state/gantt/mindmap/bar/donut/brace/sticky/bubble),
-                    ve_importers.py (nhập Mermaid/Docker Compose/SQL DDL), ve_studio.py (Live Preview Studio),
-                    mcp_server.py (stdio JSON-RPC 2.0 MCP server)
+                    ve_importers.py + ve_importers_infra.py (8 bộ nhập: Mermaid/Compose/SQL/K8s/GHA/Prisma/OpenAPI/Terraform),
+                    ve_autofix.py (tự sửa lỗi lint hình học), ve_daemon.py (daemon Chromium ấm),
+                    ve_sync_md.py (đồng bộ tự động khối hình Markdown), ve_diff.py (sơ đồ diff kiến trúc & git),
+                    ve_sync_layout.py (đồng bộ tọa độ hai chiều từ Excalidraw), ve_story.py (slide mở dần & SVG động),
+                    ve_studio.py (Live Preview Studio v2 kéo thả), mcp_server.py (stdio JSON-RPC 2.0 MCP server 6 công cụ)
 engine/             engine render thật (Excalidraw + Playwright Chromium + hệ màu token + helper Iconify)
 .cache/             bundle Excalidraw cục bộ (`ve.bundle.js` gọn + `exca.bundle.js`) dựng qua `npm install && npm run bundle`
 assets/             spec.schema.json + tech-logos.json (194 logo SVG công nghệ) + icons.json (188 icon vẽ tay) + font Nunito, Patrick Hand, IBM Plex Mono
-references/         luật loại hình, catalog 17 miền / 20 nhóm hình, cú pháp spec, ngôn ngữ hình, checklist soi hình
+references/         luật loại hình, catalog 17 miền / 20 nhóm hình, cú pháp spec & CLI, ngôn ngữ hình, checklist soi hình
 examples/           35 template spec JSON (toàn bộ có schema & golden test)
 evals/              bộ đề đánh giá (gồm chấm ảnh PNG trực quan)
-tests/              unit test (engine, theme, compiler, schema, refactor, P4) + bộ golden/E2E Chromium
-docs/               landing page, bộ so sánh bốn model và `design-notes.md`
+tests/              unit & integration test (engine, theme, compiler, schema, refactor, P4, P5) + bộ golden/E2E Chromium
+docs/               landing page, Interactive Gallery Playground (`#playground`), bộ so sánh bốn model và `design-notes.md`
 ```
 
 ## Tests
 
 Chuẩn bị: `npm install && npm run bundle` và `pip install -r requirements.txt pytest` (riêng golden render cần `playwright install chromium`).
-`python3 -m pytest` chạy **420 phép thử** (416 unit test nhanh ~2 giây + 4 bộ E2E Chromium ~24 giây): unit cho hệ màu (`engine/theme.py`), bundle/mask/icon engine (`engine/excalidraw.py`, `engine/icons.py`), trình biên dịch spec & cổng token (`scripts/ve_core.py`), hình khối ngữ nghĩa/preset/logo/sequence actor/semantic lint (`scripts/ve_components.py`, `scripts/build_logos.py`), đường nối/bo góc/tự giãn cổng/edge badge/Excalidraw bindings (`scripts/ve_connectors.py`), bố cục tương đối/auto-fit frame/zone/boundary/activation bar/swimlane preset (`scripts/ve_layout.py`), vá lỗi cốt lõi P1, JSON Schema/bảng màu/CLI DX P2 (`scripts/ve_schema.py`), cô lập `RenderContext`/`build_spec`/`render_spec` & đồng bộ tài liệu/gallery P3, Auto-DAG & 12+ khối P4a (`scripts/ve_autolayout.py`, `scripts/ve_extended.py`), Importers/Studio/MCP Server P4b (`scripts/ve_importers.py`, `scripts/ve_studio.py`, `scripts/mcp_server.py`), cùng bộ golden & E2E Chromium render thực tế cả **35 ví dụ** (soát `T.audit(svg) == []`, schema `.excalidraw` v2, toàn vẹn hai chiều `groupIds`/`boundElements`/`containerId`, seed tất định, file logo SVG và kích thước PNG) kết hợp kiểm tra `--scale 2`, `--standalone-svg`, `--transparent` RGBA alpha, `--palette ocean`, `--svg-only`, `--json`, `--from mermaid|compose|sql` và tổ hợp đầy đủ khối P4a.
-Muốn bỏ bước render Chromium (~2 giây): `python3 -m pytest -m "not slow"`.
+`python3 -m pytest` chạy **815 phép thử** (807 unit/integration test nhanh ~12 giây + 8 bộ E2E Chromium): unit cho hệ màu (`engine/theme.py`), bundle/mask/icon engine (`engine/excalidraw.py`, `engine/icons.py`), trình biên dịch spec & cổng token (`scripts/ve_core.py`), hình khối ngữ nghĩa/preset/logo/sequence actor/semantic lint (`scripts/ve_components.py`, `scripts/build_logos.py`), đường nối/bo góc/tự giãn cổng/edge badge/Excalidraw bindings (`scripts/ve_connectors.py`), bố cục tương đối/auto-fit frame/zone/boundary/activation bar/swimlane preset (`scripts/ve_layout.py`), vá lỗi cốt lõi P1, JSON Schema/bảng màu/CLI DX P2 (`scripts/ve_schema.py`), cô lập `RenderContext`/`build_spec`/`render_spec` & đồng bộ tài liệu/gallery P3, Auto-DAG, 12+ khối mở rộng, Importers, Studio & MCP P4 (`scripts/ve_autolayout.py`, `scripts/ve_extended.py`, `scripts/ve_importers.py`, `scripts/ve_studio.py`, `scripts/mcp_server.py`), cùng toàn bộ bộ kiểm thử P5 gồm Auto-Fix, Warm Daemon, Markdown Auto-Sync, đóng gói `pipx`/`ve`/`ve-mcp`, 5 bộ nhập hạ tầng (`k8s`/`gha`/`prisma`/`openapi`/`terraform`), Architecture & Git Diff, Đồng bộ ngược Layout & Studio v2, Storytelling & SVG Animation, Interactive Gallery Playground và tích hợp CLI/MCP hợp nhất (`tests/test_p5_*.py`), bên cạnh các bộ golden & E2E Chromium render thực tế cả **35 ví dụ** (soát `T.audit(svg) == []`, schema `.excalidraw` v2, thẻ `customData.veId`, toàn vẹn hai chiều `groupIds`/`boundElements`/`containerId`, seed tất định, logo SVG và kích thước PNG) kết hợp `--scale 2`, `--standalone-svg`, `--transparent` RGBA alpha, `--palette ocean`, `--svg-only`, `--json` và các bộ nhập `--from`.
+Muốn bỏ bước render Chromium (~10 giây): `python3 -m pytest -m "not slow"`.
 GitHub Actions chạy tách riêng 2 job `unit-tests` nhanh và `golden-render` có cache ở `.github/workflows/tests.yml`.
 
 ## Nguồn và giấy phép

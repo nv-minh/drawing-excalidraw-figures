@@ -111,12 +111,11 @@ python3 <skill-dir>/scripts/ve.py <spec.json> --dry-run --strict
 python3 <skill-dir>/scripts/ve.py <spec.json> [--out DIR] [--open]
 ```
 
-First time on a machine: run `ve.py --check`. Key CLI options (`references/spec.md`):
-- **Validation & DX:** `--validate` / `--dry-run` (pure-Python schema + geometry check), `--strict` (exit 1 on `•` warnings or unknown keys), `--watch` (warm Chromium auto-rebuild), `--studio [--port 4321]` (live preview UI with light/dark, style/palette switcher & JSON editor), `--json` (structured output).
-- **Smart importers & MCP:** `--from mermaid|compose|sql|auto [--emit-spec PATH|-]` converts Mermaid flowcharts/sequences, `docker-compose.yml`, or SQL DDL directly into idiomatic specs and renders them; `scripts/mcp_server.py` exposes `validate_spec`, `search_presets`, `import_source`, and `render_diagram` over stdio JSON-RPC 2.0.
-- **Styling & targets:** `--style sketch|clean|blueprint`, `--target article|docs|slide|wide`, `--palette default|warm|slate|ocean|pastel|<file.json>`, `--col N`.
-- **Exports:** `--scale 2` (HiDPI PNG), `--transparent` / `--frameless`, `--standalone-svg` (inlined scoped light/dark CSS tokens), `--svg-only` / `--no-png`, `--page out.html|out.pdf [--title T] [--caption C]`.
-- **Localization & verification:** `--extract-labels LANG`, `--lang LANG`, `--source FILE`, `--icons`, `--presets`, `--lib FILE`.
+First time on a machine: run `ve.py --check` (or `pipx install -e .` for global `ve` & `ve-mcp`). Key CLI options (`references/spec.md`):
+- **Validation, Auto-Fix & Daemon:** `--dry-run` / `--validate` (<0.2s pure-Python lint), `--strict`, `--fix [--fix-in-place | -o PATH] [--fix-aggressive]` (auto-repairs geometric warnings), `--daemon` / `--daemon-start|stop|status` (warm Playwright socket server), `--watch`, `--studio [--port 4321]` (live preview + drag-to-move coordinate sync), `--sync-layout FILE.excalidraw` (reverse layout sync via `customData.veId`), `--json`.
+- **Importers, Diff & Markdown Sync:** `--from mermaid|compose|sql|k8s|gha|prisma|openapi|terraform|auto [--emit-spec PATH|-]`, `--diff OLD NEW` & `--diff-git revA..revB:path [--diff-hide-unchanged]` (color-coded architecture diffs), `--sync-md DOCS.md [--assets-dir DIR] [--include-mermaid] [--check]` (keeps fenced `ve`/`mermaid` blocks synced).
+- **Storytelling, Styling & Exports:** `--steps [--steps-dim]` (progressive reveal slides from `"step"`/`"steps"` + interactive HTML deck), `--animate [flow|pulse|steps]` (CSS-animated SVG), `--style sketch|clean|blueprint`, `--target article|docs|slide|wide`, `--palette default|warm|slate|ocean|pastel|<file.json>`, `--scale 2`, `--transparent`/`--frameless`, `--standalone-svg`, `--svg-only`, `--page out.html|out.pdf`.
+- **MCP & Localization:** `ve-mcp` / `scripts/mcp_server.py` (6 stdio JSON-RPC tools: `validate_spec`, `search_presets`, `import_source`, `render_diagram`, `autofix_spec`, `diff_diagrams`; client templates in `configs/mcp/`); `--extract-labels LANG`, `--lang LANG`, `--source FILE`, `--icons`, `--presets`, `--lib FILE`.
 
 Fix every `✗` hard error; resolve every `•` nudge or justify keeping it.
 
