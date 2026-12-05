@@ -840,9 +840,17 @@ def expand_high_level_connectors(els, hinh, mep, lui, chet, bung_fn):
     for e in els:
         t = e.get('t') if isinstance(e, dict) else None
         if t in ('fanout', 'fanin'):
-            out.extend(bung_fn(_expand_bus(e, hinh, mep, lui, chet, mode=t)))
+            kids = bung_fn(_expand_bus(e, hinh, mep, lui, chet, mode=t))
+            ve_id = e.get('_ve_id')
+            if ve_id:
+                kids = [dict(k, _ve_id=ve_id) if isinstance(k, dict) and '_ve_id' not in k else k for k in kids]
+            out.extend(kids)
         elif t == 'pair':
-            out.extend(_expand_pair(e, hinh, chet))
+            kids = _expand_pair(e, hinh, chet)
+            ve_id = e.get('_ve_id')
+            if ve_id:
+                kids = [dict(k, _ve_id=ve_id) if isinstance(k, dict) and '_ve_id' not in k else k for k in kids]
+            out.extend(kids)
         else:
             out.append(e)
     return out
@@ -898,6 +906,8 @@ def build_edge_decorations(e, i, pts, c_hex, mau, nen, rong_chu, tint_fails, acc
 
     # 2. Circular step badge on the edge (`step: 1` or `edgeBadge: 1`)
     step_val = e.get('step') if e.get('step') is not None else e.get('edgeBadge')
+    if isinstance(step_val, (list, tuple)):
+        step_val = step_val[0] if step_val else None
     if step_val is not None:
         d = e.get('stepSize', 24)
         sc_tok = e.get('stepColor', color_tok if color_tok in accent_tokens else 'l4')
@@ -959,17 +969,23 @@ def attach_excalidraw_editability(rendered_els, hinh, lint_arrows, arrow_id_map)
     els = copy.deepcopy(rendered_els)
     by_id = {el['id']: el for el in els if el.get('id')}
 
-    # 1. Propagate groupIds from containers to bound text elements
+    # 1. Propagate groupIds and customData.veId from containers to bound text elements
     for el in els:
         cid = el.get('containerId')
         if cid and cid in by_id:
-            parent_grps = by_id[cid].get('groupIds') or []
+            parent_el = by_id[cid]
+            parent_grps = parent_el.get('groupIds') or []
             if parent_grps:
                 cur = list(el.get('groupIds') or [])
                 for g in parent_grps:
                     if g not in cur:
                         cur.append(g)
                 el['groupIds'] = cur
+            parent_cd = parent_el.get('customData')
+            if isinstance(parent_cd, dict) and parent_cd.get('veId'):
+                cur_cd = el.get('customData')
+                if not (isinstance(cur_cd, dict) and cur_cd.get('veId')):
+                    el['customData'] = {**(cur_cd or {}), 'veId': parent_cd['veId'], 'veRole': 'part'}
 
     # Index elements by groupId for finding primary bindable shape of a component
     by_group: dict[str, list] = {}
@@ -1031,7 +1047,12 @@ def attach_excalidraw_editability(rendered_els, hinh, lint_arrows, arrow_id_map)
             'frameId': None, 'roundness': None,
             'seed': seed_val, 'version': 1, 'versionNonce': 1, 'isDeleted': False,
             'boundElements': [], 'updated': 1, 'link': None, 'locked': False,
+            'customData': {'veId': sid, 'veRole': 'primary'},
         }
+        for g_el in grp_els:
+            gcd = g_el.get('customData')
+            if isinstance(gcd, dict) and gcd.get('veId') == sid and gcd.get('veRole') == 'primary':
+                g_el['customData'] = {**gcd, 'veRole': 'part'}
         # Insert right before first element of group (so it sits beneath strokes visually)
         ins_idx = 0
         if grp_els:

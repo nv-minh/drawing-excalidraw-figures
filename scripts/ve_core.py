@@ -38,7 +38,12 @@ import ve_schema as VS  # noqa: E402
 
 
 # ───────────────────────── constants & presets ─────────────────────────
-INSTALL = f'{sys.executable} -m pip install -r "{SKILL / "requirements.txt"}" && {sys.executable} -m playwright install chromium'
+_REQ_FILE = SKILL / 'requirements.txt'
+INSTALL = (
+    f'{sys.executable} -m pip install -r "{_REQ_FILE}" && {sys.executable} -m playwright install chromium'
+    if _REQ_FILE.is_file()
+    else f'{sys.executable} -m pip install playwright && {sys.executable} -m playwright install chromium'
+)
 GOC_WEB = 'http://ve.local'      # pages load from here; no request leaves the browser
 
 COT = 666            # content column width at the viewport precheck.py measures
@@ -2116,8 +2121,15 @@ def m_group(e):
                         c[k] = [pref + x if isinstance(x, str) else dict(x, id=pref + x['id']) if isinstance(x, dict) and x.get('id') else x for x in c[k]]
                     else:
                         c[k] = pref + c[k]
+            if c.get('_ve_id'):
+                c['_ve_id'] = pref + c['_ve_id']
             if c.get('_groups'):
                 c['_groups'] = [f'grp_{pref}{g[4:]}' if g.startswith('grp_') else pref + g for g in c['_groups']]
+            if c.get('t') == 'raw':
+                for r in c.get('elements', []):
+                    cd = r.get('customData')
+                    if isinstance(cd, dict) and isinstance(cd.get('veId'), str) and cd['veId']:
+                        r['customData'] = {**cd, 'veId': pref + cd['veId']}
         out.append(c)
     return out
 
@@ -2370,6 +2382,84 @@ def _body_box_of(kids, fallback_e):
     return (fallback_e.get('x', 0), fallback_e.get('y', 0), fallback_e.get('w', 100), fallback_e.get('h', 56))
 
 
+MULTI_ID_MACROS = frozenset({'sequence', 'swimlane', 'lanes', 'ring', 'tree', 'mindmap', 'gantt'})
+
+
+def _tag_ve_id(items, full_id, *, preserve_distinct_ids=False):
+    """Attach source spec `_ve_id` to expanded elements so `dung()` emits `customData.veId`."""
+    if not full_id:
+        return items
+    for idx, c in enumerate(items):
+        if not isinstance(c, dict):
+            continue
+        if preserve_distinct_ids and c.get('_ve_id'):
+            continue
+        if c.get('_ve_id') != full_id:
+            items[idx] = dict(c, _ve_id=full_id)
+    return items
+
+
+def _attach_ve_meta(el, ve_id):
+    """Attach `customData.veId` / `veRole` (defaulting to `'part'`) without clobbering existing `customData`."""
+    if ve_id:
+        el['customData'] = {**(el.get('customData') or {}), 'veId': ve_id, 'veRole': 'part'}
+    return el
+
+
+def _is_deco_el_id(eid):
+    return '~ico~' in eid or '~gly~tag' in eid or '~gly~zpill' in eid or '~hach' in eid
+
+
+def _assign_primary_roles(out, raw):
+    """Mark the single primary body/container shape as `veRole: 'primary'` for each emitted `veId`."""
+    by_ve_id = {}
+    for el in out + raw:
+        cd = el.get('customData')
+        if isinstance(cd, dict) and isinstance(cd.get('veId'), str) and cd['veId']:
+            by_ve_id.setdefault(cd['veId'], []).append(el)
+
+    bindable = ('rectangle', 'ellipse', 'diamond')
+    for ve_id, group in by_ve_id.items():
+        primary = None
+        # 1. Exact ID match that is not a transparent ghost or decoration
+        for el in group:
+            eid = str(el.get('id') or '')
+            if eid == ve_id and el.get('strokeColor') != 'transparent' and not _is_deco_el_id(eid):
+                primary = el
+                break
+        # 2. Explicit body / front-most stack card (`<id>~body`, `<id>~0`)
+        if primary is None:
+            for el in group:
+                eid = str(el.get('id') or '')
+                if eid in (f'{ve_id}~body', f'{ve_id}~0') and el.get('strokeColor') != 'transparent':
+                    primary = el
+                    break
+        # 3. Largest non-ghost, non-decoration bindable shape (`>=` prefers front-most stacked element)
+        if primary is None:
+            best_area = -1.0
+            for el in group:
+                eid = str(el.get('id') or '')
+                if (el.get('type') in bindable
+                        and el.get('strokeColor') != 'transparent'
+                        and not _is_deco_el_id(eid)):
+                    area = float(el.get('width', 0) or 0) * float(el.get('height', 0) or 0)
+                    if area >= best_area:
+                        best_area = area
+                        primary = el
+        # 4. First non-decoration, non-text element (e.g. cylinder silhouette lines, arrows, icons)
+        if primary is None:
+            for el in group:
+                eid = str(el.get('id') or '')
+                if el.get('type') != 'text' and not _is_deco_el_id(eid):
+                    primary = el
+                    break
+        # 5. Fallback to first element in group (e.g. text-only or ghost-only element)
+        if primary is None and group:
+            primary = group[0]
+        if primary is not None:
+            primary['customData'] = {**primary['customData'], 'veRole': 'primary'}
+
+
 def bung(els, *, ctx: RenderContext | None = None):
     tok = _ACTIVE_CTX.set(ctx) if ctx is not None else None
     is_top = not _IN_BUNG.get()
@@ -2399,6 +2489,7 @@ def bung(els, *, ctx: RenderContext | None = None):
                     kids.extend(VLAY.build_component_tags(e, _body_box_of(kids, e), ACCENT))
                 if e.get('id'):
                     _tag_group(kids, f"grp_{e['id']}")
+                    _tag_ve_id(kids, str(e['id']))
                 out.extend(kids)
             elif t in MACRO:
                 try:
@@ -2408,6 +2499,8 @@ def bung(els, *, ctx: RenderContext | None = None):
                         kids.extend(VLAY.build_component_tags(e, _body_box_of(kids, e), ACCENT))
                     if t in GROUPED_MACROS and e.get('id'):
                         _tag_group(kids, f"grp_{e['id']}")
+                    if t not in ('group', 'row', 'col') and e.get('id'):
+                        _tag_ve_id(kids, str(e['id']), preserve_distinct_ids=(t in MULTI_ID_MACROS))
                     out.extend(kids)
                 except KeyError as k:
                     chet(f"{_ten(e, i)}: missing property {k}. See references/spec.md")
@@ -2421,9 +2514,15 @@ def bung(els, *, ctx: RenderContext | None = None):
                     kids = [e_clean] + VLAY.build_component_tags(e, (e['x'], e['y'], e['w'], e['h']), ACCENT)
                     if e.get('id'):
                         _tag_group(kids, f"grp_{e['id']}")
+                        _tag_ve_id(kids, str(e['id']))
                     out.extend(kids)
                 else:
-                    out.append(e)
+                    eid = e.get('id')
+                    if (isinstance(eid, str) and eid and '_ve_id' not in e
+                            and '~' not in eid and not eid.startswith(('note@', 'badge@', 'icon@', 'frame@'))):
+                        out.append(dict(e, _ve_id=eid))
+                    else:
+                        out.append(e)
             else:
                 chet(f"{_ten(e, i)}: t='{t}' is not supported. Available: {' '.join(GOC[:6])} {' '.join(MACRO)}")
         return out
@@ -2434,25 +2533,38 @@ def bung(els, *, ctx: RenderContext | None = None):
             _ACTIVE_CTX.reset(tok)
 
 
-def nap(path, seen=(), preloaded=None):
+def nap(path, seen=(), preloaded=None, *, root_dir=None):
     """Read a spec and resolve `extends` (progressively built figures).
-    Pass `preloaded` to reuse an already-parsed spec dict without re-reading disk."""
+    Pass `preloaded` to reuse an already-parsed spec dict without re-reading disk.
+    When `root_dir` is provided, every resolved `extends` file in the recursive chain
+    must stay strictly within `Path(root_dir).resolve()`."""
     path = pathlib.Path(path).resolve()
+    root_resolved = pathlib.Path(root_dir).resolve() if root_dir is not None else None
     if path in seen:
         chet(f'circular extends at {path.name}')
     if preloaded is not None:
         spec = preloaded
     else:
+        if root_resolved is not None and (path == root_resolved or not path.is_relative_to(root_resolved)):
+            chet(f"extends path escapes allowed root directory: {path.name}")
         try:
             spec = json.loads(path.read_text(encoding='utf-8'))
         except json.JSONDecodeError as e:
             chet(f'{path.name} is not valid JSON: {e}')
     els = copy.deepcopy(spec.get('elements', []))
     if spec.get('extends'):
-        ext_path = path.parent / spec['extends']
+        raw_ext = spec['extends']
+        if not isinstance(raw_ext, str) or not raw_ext.strip() or '\x00' in raw_ext:
+            chet(f"invalid extends path in {path.name}")
+        ext_cand = pathlib.Path(raw_ext)
+        if root_resolved is not None and ext_cand.is_absolute():
+            chet(f"extends path escapes allowed root directory: {raw_ext}")
+        ext_path = (path.parent / ext_cand).resolve()
+        if root_resolved is not None and (ext_path == root_resolved or not ext_path.is_relative_to(root_resolved)):
+            chet(f"extends path escapes allowed root directory: {raw_ext}")
         if not ext_path.is_file():
             chet(f"extends file not found: {spec['extends']} (from {path.name})")
-        goc = nap(ext_path, seen + (path,))
+        goc = nap(ext_path, seen + (path,), root_dir=root_resolved)
         bo = set(spec.get('remove', []))
         base = [x for x in goc if x.get('id') not in bo]
         if spec.get('dimBase', True):
@@ -2580,7 +2692,10 @@ def dung(spec_els, *, ctx: RenderContext | None = None):
                 tmp_els = []
                 for e in els:
                     if isinstance(e, dict) and e.get('t') == 'callout':
-                        tmp_els.extend(VLAY.expand_callout(e, hinh, chet))
+                        c_kids = VLAY.expand_callout(e, hinh, chet)
+                        if e.get('_ve_id'):
+                            _tag_ve_id(c_kids, e['_ve_id'])
+                        tmp_els.extend(c_kids)
                     else:
                         tmp_els.append(e)
                 els = tmp_els
@@ -2593,10 +2708,14 @@ def dung(spec_els, *, ctx: RenderContext | None = None):
         default_sharp = active.default_sharp
         for i, e in enumerate(duoi + [e for e in els if not e.get('under')]):
             t = e['t']
+            ve_id = e.get('_ve_id')
             if t == 'anchor':
                 continue
             if t == 'raw':
-                raw.extend(e['elements'])
+                for r_el in e['elements']:
+                    rc = dict(r_el)
+                    _attach_ve_meta(rc, ve_id)
+                    raw.append(rc)
                 continue
             c = mau(e.get('color', 'ink'))
             chung = {'strokeColor': 'transparent' if e.get('ghost') else c, 'strokeWidth': e.get('weight', 2),
@@ -2621,8 +2740,8 @@ def dung(spec_els, *, ctx: RenderContext | None = None):
                     if u:
                         if grps:
                             u['groupIds'] = grps
-                        out.append(u)
-                out.append(o)
+                        out.append(_attach_ve_meta(u, ve_id))
+                out.append(_attach_ve_meta(o, ve_id))
             elif t in ('arrow', 'line'):
                 sharp = False
                 el_id = e.get('id') or f'_{t}{i}'
@@ -2704,7 +2823,7 @@ def dung(spec_els, *, ctx: RenderContext | None = None):
                                    'roundness': o['roundness'], **rail_chung}
                         if grps:
                             rail_el['groupIds'] = grps
-                        out.append(rail_el)
+                        out.append(_attach_ve_meta(rail_el, ve_id))
                     if o.get('endArrowhead'):
                         tip, prev = draw_pts[-1], draw_pts[-2]
                         t0 = lui(tip, prev, min(18, math.hypot(tip[0] - prev[0], tip[1] - prev[1]) * 0.5))
@@ -2719,19 +2838,19 @@ def dung(spec_els, *, ctx: RenderContext | None = None):
                                        'startArrowhead': o['startArrowhead'], 'endArrowhead': None, **chung}
                             if grps:
                                 tail_el['groupIds'] = grps
-                            out.append(tail_el)
+                            out.append(_attach_ve_meta(tail_el, ve_id))
                             o['startArrowhead'] = None
-                        out.append(o)
+                        out.append(_attach_ve_meta(o, ve_id))
                     elif o.get('startArrowhead'):
                         st_tip, st_nxt = draw_pts[0], draw_pts[1]
                         s1 = lui(st_tip, st_nxt, min(18, math.hypot(st_nxt[0] - st_tip[0], st_nxt[1] - st_tip[1]) * 0.5))
                         o['x'], o['y'] = st_tip[0], st_tip[1]
                         o['points'] = [[0, 0], [s1[0] - st_tip[0], s1[1] - st_tip[1]]]
                         o['roundness'] = None
-                        out.append(o)
+                        out.append(_attach_ve_meta(o, ve_id))
                 else:
                     out_idx = len(out)
-                    out.append(o)
+                    out.append(_attach_ve_meta(o, ve_id))
                     if t == 'arrow' and not cong and lint_idx is not None:
                         arrow_draw_meta.append((out_idx, pts, corner_r, e.get('from'), e.get('to'), e, lint_idx))
                 ER_ENDS = ('one', 'many', 'one-many', 'zero-one', 'zero-many', 'exactly-one')
@@ -2743,29 +2862,30 @@ def dung(spec_els, *, ctx: RenderContext | None = None):
                         p = (tip[0] + (prev[0] - tip[0]) / L * s, tip[1] + (prev[1] - tip[1]) / L * s)
                         a0, a1 = (p, tip) if k == 'head' else (tip, p)
                         o['endArrowhead' if k == 'head' else 'startArrowhead'] = None
-                        out.append({'type': 'arrow', 'id': f'_erend{i}{k}', 'x': a0[0], 'y': a0[1],
+                        out.append(_attach_ve_meta({'type': 'arrow', 'id': f'_erend{i}{k}', 'x': a0[0], 'y': a0[1],
                                     'points': [[0, 0], [a1[0] - a0[0], a1[1] - a0[1]]], 'roundness': None,
                                     'endArrowhead': HEAD[e[k]] if k == 'head' else None,
-                                    'startArrowhead': HEAD[e[k]] if k == 'tail' else None, **dict(chung, strokeStyle='solid')})
+                                    'startArrowhead': HEAD[e[k]] if k == 'tail' else None, **dict(chung, strokeStyle='solid')}, ve_id))
                 for k, (tip, prev) in (('head', (pts[-1], pts[-2])), ('tail', (pts[0], pts[1]))):
                     if t == 'arrow' and e.get(k) in ('zero-one', 'zero-many'):
                         L = math.hypot(tip[0] - prev[0], tip[1] - prev[1]) or 1
                         d = min(20, L * .5) + (14 if e[k] == 'zero-one' else 10)
                         cx, cy = tip[0] + (prev[0] - tip[0]) / L * d, tip[1] + (prev[1] - tip[1]) / L * d
-                        out.append({'type': 'ellipse', 'id': f'_zero{i}{k}', 'x': cx - 6, 'y': cy - 6, 'width': 12,
+                        out.append(_attach_ve_meta({'type': 'ellipse', 'id': f'_zero{i}{k}', 'x': cx - 6, 'y': cy - 6, 'width': 12,
                                     'height': 12, 'backgroundColor': MAU['paper'], 'fillStyle': 'solid',
-                                    **dict(chung, strokeStyle='solid')})
+                                    **dict(chung, strokeStyle='solid')}, ve_id))
                 for k, (tip, prev) in (('head', (pts[-1], pts[-2])), ('tail', (pts[0], pts[1]))):
                     if t == 'arrow' and e.get(k) == 'exactly-one':
                         L = math.hypot(tip[0] - prev[0], tip[1] - prev[1]) or 1
                         ux, uy = (prev[0] - tip[0]) / L, (prev[1] - tip[1]) / L
                         d = min(e.get('barGap', 22), L * .5)
                         bx, by = tip[0] + ux * d, tip[1] + uy * d
-                        out.append({'type': 'line', 'id': f'_bar{i}{k}', 'x': bx + uy * 8, 'y': by - ux * 8,
+                        out.append(_attach_ve_meta({'type': 'line', 'id': f'_bar{i}{k}', 'x': bx + uy * 8, 'y': by - ux * 8,
                                     'points': [[0, 0], [-uy * 16, ux * 16]], 'roundness': None,
-                                    **dict(chung, strokeStyle='solid')})
+                                    **dict(chung, strokeStyle='solid')}, ve_id))
                 if deco_els:
-                    out.extend(deco_els)
+                    for d_el in deco_els:
+                        out.append(_attach_ve_meta(d_el, ve_id))
                 if t == 'arrow' and e.get('text') and tu_do and not suppress_label:
                     segs = [(pts[k], pts[k + 1], math.hypot(pts[k + 1][0] - pts[k][0], pts[k + 1][1] - pts[k][1]))
                             for k in range(len(pts) - 1)]
@@ -2783,9 +2903,9 @@ def dung(spec_els, *, ctx: RenderContext | None = None):
                     tw, th = rong_chu(e['text'], sz), (str(e['text']).count('\n') + 1) * sz * 1.35
                     dx = e.get('labelDx', 0 if ngang else tw / 2 + 8)
                     dy = e.get('labelDy', -(th / 2 + (7 if e.get('double') else 4)) if ngang else 0)
-                    out.append({'type': 'text', 'id': f'_lab{i}', 'x': lx + dx, 'y': ly + dy - th / 2, 'text': str(e['text']),
+                    out.append(_attach_ve_meta({'type': 'text', 'id': f'_lab{i}', 'x': lx + dx, 'y': ly + dy - th / 2, 'text': str(e['text']),
                                 'fontSize': sz, 'strokeColor': mau(e['labelColor']) if e.get('labelColor') else c,
-                                'textAlign': 'center', 'opacity': e.get('opacity', 100)})
+                                'textAlign': 'center', 'opacity': e.get('opacity', 100)}, ve_id))
             elif t == 'text':
                 o = {'type': 'text', 'id': e.get('id') or f'_text{i}', 'x': e['x'], 'y': e['y'], 'text': str(e['text']),
                      'fontSize': e.get('size', 20), 'strokeColor': c, 'textAlign': e.get('align', 'left'),
@@ -2794,7 +2914,7 @@ def dung(spec_els, *, ctx: RenderContext | None = None):
                     o['groupIds'] = grps
                 if e.get('mono'):
                     o['_mono'] = True
-                out.append(o)
+                out.append(_attach_ve_meta(o, ve_id))
             elif t == 'image':
                 o = {'type': 'image', 'id': e.get('id') or f'_img{i}', 'x': e['x'], 'y': e['y'],
                      'width': e['w'], 'height': e['h'], 'fileId': e['fileId'],
@@ -2802,7 +2922,7 @@ def dung(spec_els, *, ctx: RenderContext | None = None):
                      '_dataURL': e.get('dataURL', '')}
                 if grps:
                     o['groupIds'] = grps
-                out.append(o)
+                out.append(_attach_ve_meta(o, ve_id))
         if arrow_draw_meta and (active.line_jumps or any(m[5].get('jump') for m in arrow_draw_meta)):
             for k, (out_idx, raw_pts, c_rad, a1, b1, sp1, l_idx1) in enumerate(arrow_draw_meta):
                 if sp1.get('axis') or sp1.get('legend') or sp1.get('bar'):
@@ -2845,6 +2965,7 @@ def dung(spec_els, *, ctx: RenderContext | None = None):
                 k_tint = TINT_TEXT_FAILS.get((str(o.get('backgroundColor', '')).lower(), str(lab.get('strokeColor', '')).lower()))
                 if k_tint:
                     lab['strokeColor'] = MAU['ink']
+        _assign_primary_roles(out, raw)
         return out, raw, hinh, lint_arrows, els
     finally:
         _ACTIVE_CTX.reset(tok)
@@ -2880,7 +3001,8 @@ CAU_TRUC = {'t', 'id', 'from', 'to', 'color', 'fill', 'fillStyle', 'titleColor',
             'external', 'provider', 'innerRatio', 'innerR', 'showPct', 'showValues', 'stacked', 'milestone',
             'dependsOn', 'rowH', 'labelW', 'headW', 'colW', 'laneH', 'today', 'depth', 'fold', 'tailSide',
             'history', 'initial', 'final', 'box', 'frame', 'targets', 'target', 'for', 'rankGap', 'nodeGap',
-            'pad', 'mode', 'col', 'legend'}
+            'pad', 'mode', 'col', 'legend',
+            'animate', 'show', 'highlight', 'dim', 'hide', 'cumulative', 'replace'}
 
 
 def _chu(v, f, key=None, owner=None):
@@ -2995,7 +3117,8 @@ def _normalize_spec_input(spec, base_dir=None):
 
 
 def build_spec(spec, ctx: RenderContext | None = None, *, base_dir=None, lang: str | None = None,
-               labels: dict | None = None, strict: bool = False, validate: bool = False) -> dict:
+               labels: dict | None = None, strict: bool = False, validate: bool = False,
+               root_dir=None) -> dict:
     """Compile a spec (dict, list of elements, or JSON file path) in complete isolation.
 
     Never reads or mutates module-level globals. Suitable for Live Studio, MCP servers,
@@ -3013,11 +3136,11 @@ def build_spec(spec, ctx: RenderContext | None = None, *, base_dir=None, lang: s
     if strat is not None and strat not in STRATEGIES:
         chet(f"strategy '{strat}' is not known. Use one of: {' '.join(STRATEGIES)} (references/strategies.md)")
     if src_path is not None:
-        els = nap(src_path, preloaded=spec_dict)
+        els = nap(src_path, preloaded=spec_dict, root_dir=root_dir)
     elif spec_dict.get('extends'):
         if eff_base is None:
             chet("spec uses 'extends' without a file path or base_dir")
-        els = nap(eff_base / '_inline_.json', preloaded=spec_dict)
+        els = nap(eff_base / '_inline_.json', preloaded=spec_dict, root_dir=root_dir)
     else:
         els = copy.deepcopy(spec_dict.get('elements', []))
     cap = spec_dict.get('caption')

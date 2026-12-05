@@ -1,0 +1,9 @@
+{
+  "servers": {
+    "drawing-excalidraw": {
+      "type": "stdio",
+      "command": "ve-mcp",
+      "args": []
+    }
+  }
+}

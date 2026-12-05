@@ -14,15 +14,19 @@ JSON-RPC protocol frames.
 Exposed MCP tools:
   1. `validate_spec`   — schema + build + static geometric lint (zero Chromium)
   2. `search_presets`  — search all 258 presets (+85 aliases), 194 brand logos, 188 icons, 20 families
-  3. `import_source`   — convert Mermaid / Docker Compose / SQL DDL into validated spec JSON
-  4. `render_diagram`  — isolated `RenderContext` render via `ve_render.render_spec`
+  3. `import_source`   — convert Mermaid / Compose / SQL / K8s / GHA / Prisma / OpenAPI / Terraform to spec JSON
+  4. `render_diagram`  — isolated `RenderContext` render via `ve_render.render_spec` (supports SVG `animate`)
+  5. `autofix_spec`    — iteratively auto-repair geometric lint warnings without Chromium
+  6. `diff_diagrams`   — color-coded architecture diff spec, structured summary, and Markdown report
 """
 from __future__ import annotations
 
 import contextlib
 import json
+import os
 import pathlib
 import re
+import stat
 import sys
 import tempfile
 
@@ -30,8 +34,10 @@ _SCR_DIR = str(pathlib.Path(__file__).resolve().parent)
 if _SCR_DIR not in sys.path:
     sys.path.insert(0, _SCR_DIR)
 
+import ve_autofix as VAF  # noqa: E402
 import ve_components as VC  # noqa: E402
 import ve_core as _vc  # noqa: E402
+import ve_diff as VDIFF  # noqa: E402
 import ve_importers as VI  # noqa: E402
 import ve_lint as _vl  # noqa: E402
 import ve_render as _vr  # noqa: E402
@@ -43,6 +49,17 @@ SERVER_VERSION = '2.0.0'
 DEFAULT_PROTOCOL_VERSION = '2024-11-05'
 MAX_CONTENT_LENGTH = 16 * 1024 * 1024
 _SAFE_NAME_RE = re.compile(r'[A-Za-z0-9][A-Za-z0-9._-]*')
+_MCP_FORBIDDEN_OUT_PREFIXES: tuple[pathlib.Path, ...] = tuple(
+    pathlib.Path(p) for p in (
+        '/etc', '/private/etc', '/usr', '/bin', '/sbin',
+        '/System', '/Library', '/private/var', '/var',
+        '/proc', '/sys', '/dev', '/boot', '/root',
+    )
+)
+_MCP_WIN_FORBIDDEN_RE = re.compile(
+    r'^[A-Za-z]:[\\/](?:windows|program files(?: \(x86\))?|programdata|system volume information)(?:[\\/]|$)',
+    re.I,
+)
 
 
 class FrameTooLargeError(ValueError):
@@ -114,7 +131,8 @@ TOOLS: list[dict] = [
     {
         'name': 'import_source',
         'description': (
-            'Convert Mermaid (flowchart/sequence), Docker Compose YAML, or SQL DDL (CREATE TABLE) '
+            'Convert Mermaid (flowchart/sequence), Docker Compose YAML, SQL DDL, Kubernetes YAML, '
+            'GitHub Actions workflows, Prisma schemas, OpenAPI/Swagger specs, or Terraform HCL/JSON '
             'into an idiomatic, schema-valid Excalidraw diagram spec JSON.'
         ),
         'inputSchema': {
@@ -122,13 +140,16 @@ TOOLS: list[dict] = [
             'properties': {
                 'source': {
                     'type': 'string',
-                    'description': 'Raw Mermaid, Docker Compose YAML, or SQL DDL source text.',
+                    'description': (
+                        'Raw Mermaid, Docker Compose, SQL DDL, Kubernetes YAML, GitHub Actions YAML, '
+                        'Prisma schema, OpenAPI/Swagger, or Terraform HCL/JSON source text.'
+                    ),
                 },
                 'format': {
                     'type': 'string',
-                    'enum': ['mermaid', 'compose', 'sql', 'auto'],
+                    'enum': list(VI.SUPPORTED_FORMATS),
                     'default': 'auto',
-                    'description': 'Source format (or "auto" to auto-detect).',
+                    'description': 'Source format (or "auto" to auto-detect across all 8 formats).',
                 },
                 'title': {
                     'type': 'string',
@@ -146,7 +167,7 @@ TOOLS: list[dict] = [
         'name': 'render_diagram',
         'description': (
             'Compile and render an Excalidraw figure spec cleanly in an isolated RenderContext '
-            'to .excalidraw, tokenized .svg, and light/dark PNGs (or fast dry_run validation).'
+            'to .excalidraw, tokenized .svg (optionally animated), and light/dark PNGs (or fast dry_run validation).'
         ),
         'inputSchema': {
             'type': 'object',
@@ -170,7 +191,7 @@ TOOLS: list[dict] = [
                     'description': 'Rendering style override (sketch, clean, blueprint).',
                 },
                 'palette': {
-                    'description': 'Color palette name (default, warm, slate, ocean, pastel), file path, or custom object.',
+                    'description': 'Color palette name (default, warm, slate, ocean, pastel) or custom inline object.',
                     'oneOf': [{'type': 'string'}, {'type': 'object'}],
                 },
                 'scale': {
@@ -190,6 +211,13 @@ TOOLS: list[dict] = [
                     'default': False,
                     'description': 'Inline scoped light/dark CSS tokens inside the emitted SVG.',
                 },
+                'animate': {
+                    'description': 'Optional CSS animation mode ("flow", "pulse", "steps", or true for "flow") applied to the rendered SVG.',
+                    'oneOf': [
+                        {'type': 'string', 'enum': ['flow', 'pulse', 'steps']},
+                        {'type': 'boolean'},
+                    ],
+                },
                 'dry_run': {
                     'type': 'boolean',
                     'default': False,
@@ -207,6 +235,79 @@ TOOLS: list[dict] = [
                 },
             },
             'required': ['spec'],
+        },
+    },
+    {
+        'name': 'autofix_spec',
+        'description': (
+            'Iteratively auto-repair geometric lint warnings (tight boxes, sibling overlaps, negative coordinates, '
+            'colliding arrow labels/routes, free-text collisions) in an Excalidraw spec JSON without launching Chromium.'
+        ),
+        'inputSchema': {
+            'type': 'object',
+            'properties': {
+                'spec': {
+                    'description': 'Spec JSON object or JSON string containing "elements".',
+                    'oneOf': [{'type': 'object'}, {'type': 'string'}],
+                },
+                'max_rounds': {
+                    'type': 'integer',
+                    'minimum': 1,
+                    'maximum': 10,
+                    'default': 4,
+                    'description': 'Maximum iterative lint-and-repair rounds.',
+                },
+                'aggressive': {
+                    'type': 'boolean',
+                    'default': False,
+                    'description': 'Allow more aggressive dx/dy node nudging to clear stubborn collisions.',
+                },
+            },
+            'required': ['spec'],
+        },
+    },
+    {
+        'name': 'diff_diagrams',
+        'description': (
+            'Diff two architectures (native Excalidraw spec JSON or any supported source format: '
+            'Mermaid, Compose, SQL, K8s, GHA, Prisma, OpenAPI, Terraform) in-memory and return '
+            'a color-coded diff spec, structured summary, and Markdown report.'
+        ),
+        'inputSchema': {
+            'type': 'object',
+            'properties': {
+                'old_spec': {
+                    'description': 'Baseline diagram spec (JSON object or JSON string).',
+                    'oneOf': [{'type': 'object'}, {'type': 'string'}],
+                },
+                'old_source': {
+                    'type': 'string',
+                    'description': 'Baseline architecture source text (Mermaid/Compose/SQL/K8s/GHA/Prisma/OpenAPI/Terraform).',
+                },
+                'new_spec': {
+                    'description': 'Updated diagram spec (JSON object or JSON string).',
+                    'oneOf': [{'type': 'object'}, {'type': 'string'}],
+                },
+                'new_source': {
+                    'type': 'string',
+                    'description': 'Updated architecture source text (Mermaid/Compose/SQL/K8s/GHA/Prisma/OpenAPI/Terraform).',
+                },
+                'format': {
+                    'type': 'string',
+                    'enum': ['auto', 'json', *[f for f in VI.SUPPORTED_FORMATS if f != 'auto']],
+                    'default': 'auto',
+                    'description': 'Optional source format override for old_source / new_source.',
+                },
+                'hide_unchanged': {
+                    'type': 'boolean',
+                    'default': False,
+                    'description': 'Hide unchanged nodes while retaining immediate neighbors of changed edges.',
+                },
+                'title': {
+                    'type': 'string',
+                    'description': 'Optional title for the diff diagram and Markdown report.',
+                },
+            },
         },
     },
 ]
@@ -234,6 +335,7 @@ def _tool_validate_spec(args: dict) -> tuple[dict, bool]:
         return {'ok': False, 'errors': ['missing required argument: spec'], 'warnings': []}, True
     try:
         spec_dict = _parse_spec_arg(args['spec'])
+        _guard_mcp_in_memory_spec(spec_dict)
     except ValueError as exc:
         return {'ok': False, 'errors': [str(exc)], 'warnings': []}, True
 
@@ -451,13 +553,143 @@ def _tool_import_source(args: dict) -> tuple[dict, bool]:
     }, bool(errs)
 
 
+def _mcp_allowed_out_roots() -> tuple[list[pathlib.Path], list[pathlib.Path]]:
+    """Return `(resolved_roots, raw_roots)` permitted for MCP `render_diagram` `out_dir`."""
+    env_roots = os.environ.get('VE_MCP_ALLOWED_OUT_ROOTS', '').strip()
+    raw_candidates: list[pathlib.Path] = []
+    if env_roots:
+        for entry in env_roots.split(os.pathsep):
+            s = entry.strip()
+            if s:
+                raw_candidates.append(pathlib.Path(os.path.abspath(os.path.expanduser(s))))
+    else:
+        raw_candidates.append(pathlib.Path(os.path.abspath(str(pathlib.Path.cwd()))))
+        raw_candidates.append(pathlib.Path(os.path.abspath(tempfile.gettempdir())))
+        if os.name != 'nt':
+            raw_candidates.append(pathlib.Path('/tmp'))
+        raw_candidates.append(pathlib.Path(os.path.abspath(str(_vc.ROOT))))
+
+    resolved_roots: list[pathlib.Path] = []
+    seen: set[pathlib.Path] = set()
+    for cand in raw_candidates:
+        try:
+            r = cand.resolve()
+        except OSError:
+            continue
+        if r not in seen:
+            seen.add(r)
+            resolved_roots.append(r)
+    return resolved_roots, raw_candidates
+
+
+def _is_ancestor_or_equal(cand: pathlib.Path, roots: list[pathlib.Path]) -> bool:
+    for r in roots:
+        if r == cand or r.is_relative_to(cand):
+            return True
+    return False
+
+
+def _validate_mcp_palette(raw_pal) -> str | dict | None:
+    """Validate `render_diagram` `palette` arg: allow None, built-in name, or inline dict only."""
+    if raw_pal is None:
+        return None
+    if isinstance(raw_pal, dict):
+        return raw_pal
+    if isinstance(raw_pal, str):
+        if '\x00' in raw_pal:
+            raise ValueError('palette contains NUL byte')
+        s = raw_pal.strip()
+        if not s:
+            return None
+        if s not in VS.PALETTES:
+            raise ValueError(
+                f"unknown built-in palette '{raw_pal}'; external palette file paths are not allowed over MCP "
+                f"(use one of: {' '.join(VS.PALETTES)}, or pass an inline palette object)"
+            )
+        return s
+    raise ValueError('palette must be a built-in palette name or inline object')
+
+
+def _validate_mcp_out_dir(raw_out_dir) -> pathlib.Path:
+    """Validate and confine MCP `render_diagram` `out_dir` against system paths, symlinks, and escape."""
+    if not isinstance(raw_out_dir, str) or not raw_out_dir.strip():
+        raise ValueError('out_dir must be a non-empty string path')
+    if '\x00' in raw_out_dir:
+        raise ValueError('out_dir contains NUL byte')
+    if _MCP_WIN_FORBIDDEN_RE.match(raw_out_dir.strip()):
+        raise ValueError(f'refusing to write outputs inside restricted system directory: {raw_out_dir}')
+
+    expanded = pathlib.Path(raw_out_dir).expanduser()
+    raw_abs = expanded if expanded.is_absolute() else (pathlib.Path.cwd() / expanded)
+
+    # Reject direct symlink target immediately (even if pointing inside allowed root)
+    try:
+        st_direct = os.lstat(raw_abs)
+    except FileNotFoundError:
+        st_direct = None
+    except OSError as exc:
+        raise ValueError(f'invalid out_dir {raw_out_dir!r}: {exc}') from exc
+    if st_direct is not None and stat.S_ISLNK(st_direct.st_mode):
+        raise ValueError(f'refusing to write outputs to symlink out_dir: {raw_out_dir}')
+
+    resolved = raw_abs.resolve()
+    if resolved == pathlib.Path('/') or (resolved.drive and resolved == pathlib.Path(resolved.anchor)):
+        raise ValueError('refusing to write outputs to filesystem root')
+
+    # Allow OS user temp dir (e.g. macOS `/private/var/folders/.../T`) while blocking all other `/var` paths
+    temp_root = pathlib.Path(tempfile.gettempdir()).resolve()
+    in_system_temp = (
+        temp_root not in (pathlib.Path('/var'), pathlib.Path('/private/var'))
+        and (resolved == temp_root or resolved.is_relative_to(temp_root))
+    )
+    for forbidden in _MCP_FORBIDDEN_OUT_PREFIXES:
+        if resolved == forbidden or resolved.is_relative_to(forbidden):
+            if forbidden in (pathlib.Path('/var'), pathlib.Path('/private/var')) and in_system_temp:
+                continue
+            raise ValueError(f'refusing to write outputs inside restricted system directory: {resolved}')
+
+    resolved_roots, raw_roots = _mcp_allowed_out_roots()
+    if not resolved_roots:
+        raise ValueError('VE_MCP_ALLOWED_OUT_ROOTS contains no valid directories')
+    if not any(resolved == root or resolved.is_relative_to(root) for root in resolved_roots):
+        raise ValueError(f'out_dir {resolved} is outside allowed MCP output roots')
+
+    # Check every existing path component for user-controlled parent symlinks (ignoring OS root aliases
+    # such as macOS `/var -> /private/var` or `/tmp -> /private/tmp` that are ancestors of allowed roots).
+    root_ancestors = raw_roots + resolved_roots
+    parts = raw_abs.parts
+    if parts:
+        cur = pathlib.Path(parts[0])
+        for part in parts[1:]:
+            if part == '..':
+                cur = cur.parent
+                continue
+            if part == '.':
+                continue
+            cur = cur / part
+            try:
+                st_cur = os.lstat(cur)
+            except FileNotFoundError:
+                break
+            except OSError as exc:
+                raise ValueError(f'invalid out_dir component {cur}: {exc}') from exc
+            if stat.S_ISLNK(st_cur.st_mode):
+                if cur == raw_abs or not _is_ancestor_or_equal(cur, root_ancestors):
+                    raise ValueError(f'refusing to traverse symlink in out_dir: {cur}')
+
+    if resolved.exists() and not resolved.is_dir():
+        raise ValueError(f'out_dir exists and is not a directory: {resolved}')
+    return resolved
+
+
 def _tool_render_diagram(args: dict) -> tuple[dict, bool]:
     if 'spec' not in args:
         return {'ok': False, 'errors': ['missing required argument: spec']}, True
     try:
         spec_dict = _parse_spec_arg(args['spec'])
+        _guard_mcp_in_memory_spec(spec_dict)
     except ValueError as exc:
-        return {'ok': False, 'errors': [str(exc)]}, True
+        return {'ok': False, 'errors': [str(exc)], 'warnings': []}, True
 
     raw_name = args.get('name')
     if raw_name is None:
@@ -489,13 +721,29 @@ def _tool_render_diagram(args: dict) -> tuple[dict, bool]:
     svg_only = bool(args.get('svg_only', False))
     include_svg = bool(args.get('include_svg', True))
 
+    raw_animate = args.get('animate')
+    if raw_animate is not None:
+        if not isinstance(raw_animate, (bool, str)):
+            return {
+                'ok': False,
+                'name': name,
+                'errors': ['animate must be "flow", "pulse", "steps", or a boolean'],
+                'warnings': [],
+            }, True
+        try:
+            _vr._resolve_animate_mode(raw_animate)
+        except Loi as exc:
+            msg = str(exc)[2:] if str(exc).startswith('✗ ') else str(exc)
+            return {'ok': False, 'name': name, 'errors': [msg], 'warnings': []}, True
+
     cli_flags: dict = {}
     if args.get('style') is not None:
         cli_flags['--style'] = str(args['style'])
     cli_pal = None
     try:
-        if args.get('palette') is not None:
-            cli_pal = VS.load_palette(args['palette'], _vc.chet)
+        safe_pal = _validate_mcp_palette(args.get('palette'))
+        if safe_pal is not None:
+            cli_pal = VS.load_palette(safe_pal, _vc.chet)
         scale_val = float(args.get('scale', 1.0))
         ctx = RenderContext.from_spec(
             spec_dict,
@@ -511,8 +759,12 @@ def _tool_render_diagram(args: dict) -> tuple[dict, bool]:
         return {'ok': False, 'name': name, 'errors': [msg], 'warnings': []}, True
 
     tmp_obj = None
-    if args.get('out_dir'):
-        out_dir = pathlib.Path(str(args['out_dir'])).resolve()
+    has_out_dir = 'out_dir' in args and args['out_dir'] is not None
+    if has_out_dir:
+        try:
+            out_dir = _validate_mcp_out_dir(args['out_dir'])
+        except ValueError as exc:
+            return {'ok': False, 'name': name, 'errors': [str(exc)], 'warnings': []}, True
     else:
         tmp_obj = tempfile.TemporaryDirectory(prefix='ve-mcp-')
         out_dir = pathlib.Path(tmp_obj.name)
@@ -528,6 +780,7 @@ def _tool_render_diagram(args: dict) -> tuple[dict, bool]:
                 dry_run=dry_run,
                 strict=strict,
                 quiet=True,
+                animate=raw_animate,
             )
         except Loi as exc:
             msg = str(exc)[2:] if str(exc).startswith('✗ ') else str(exc)
@@ -555,6 +808,126 @@ def _tool_render_diagram(args: dict) -> tuple[dict, bool]:
     finally:
         if tmp_obj is not None:
             tmp_obj.cleanup()
+
+
+def _guard_mcp_in_memory_spec(spec_dict: dict) -> None:
+    """Block host-filesystem references inside inline MCP specs (palette paths, extends, source, libs)."""
+    pal = spec_dict.get('palette')
+    if isinstance(pal, str):
+        if '\x00' in pal:
+            raise ValueError('palette contains NUL byte')
+        if pal.strip() and pal.strip() not in VS.PALETTES:
+            raise ValueError(
+                f"unknown built-in palette '{pal}'; external palette file paths are not allowed over MCP "
+                f"(use one of: {' '.join(VS.PALETTES)}, or pass an inline palette object)"
+            )
+    if spec_dict.get('extends'):
+        raise ValueError('"extends" file references are not allowed over MCP; provide a self-contained spec')
+    if spec_dict.get('source'):
+        raise ValueError('"source" file references are not allowed over MCP')
+    if spec_dict.get('libs') or spec_dict.get('lib'):
+        raise ValueError('"libs" file references are not allowed over MCP')
+
+
+def _tool_autofix_spec(args: dict) -> tuple[dict, bool]:
+    if 'spec' not in args:
+        return {'ok': False, 'errors': ['missing required argument: spec']}, True
+    try:
+        spec_dict = _parse_spec_arg(args['spec'])
+        _guard_mcp_in_memory_spec(spec_dict)
+    except ValueError as exc:
+        return {'ok': False, 'errors': [str(exc)]}, True
+
+    raw_rounds = args.get('max_rounds', 4)
+    if isinstance(raw_rounds, bool) or not isinstance(raw_rounds, int) or not (1 <= raw_rounds <= 10):
+        return {'ok': False, 'errors': ['max_rounds must be an integer between 1 and 10']}, True
+    aggressive = bool(args.get('aggressive', False))
+
+    try:
+        res = VAF.autofix_spec(
+            spec_dict,
+            max_rounds=raw_rounds,
+            aggressive=aggressive,
+            base_dir=None,
+        )
+    except Loi as exc:
+        msg = str(exc)[2:] if str(exc).startswith('✗ ') else str(exc)
+        return {'ok': False, 'errors': [msg]}, True
+    except (Exception, SystemExit) as exc:
+        return {'ok': False, 'errors': [f'{type(exc).__name__}: {exc}']}, True
+
+    return {
+        'ok': True,
+        'spec': res.spec,
+        'actions': [a.to_dict() for a in res.actions],
+        'warnings_before': list(res.warnings_before),
+        'warnings_after': list(res.warnings_after),
+        'rounds': res.rounds,
+        'changed': bool(res.changed),
+    }, False
+
+
+_VALID_DIFF_FORMATS = frozenset({'auto', 'json', *VI.SUPPORTED_FORMATS})
+
+
+def _tool_diff_diagrams(args: dict) -> tuple[dict, bool]:
+    raw_fmt = args.get('format')
+    fmt: str | None = None
+    if raw_fmt is not None:
+        if not isinstance(raw_fmt, str):
+            return {'ok': False, 'errors': ['format must be a string']}, True
+        fmt = raw_fmt.strip().lower() or 'auto'
+        if fmt not in _VALID_DIFF_FORMATS:
+            return {
+                'ok': False,
+                'errors': [f"invalid format '{fmt}' (use: {' '.join(sorted(_VALID_DIFF_FORMATS))})"],
+            }, True
+
+    hide_unchanged = bool(args.get('hide_unchanged', False))
+    raw_title = args.get('title')
+    if raw_title is not None and not isinstance(raw_title, str):
+        return {'ok': False, 'errors': ['title must be a string']}, True
+    title = raw_title.strip() if isinstance(raw_title, str) and raw_title.strip() else None
+
+    def _load_side(spec_key: str, src_key: str) -> dict:
+        has_spec = args.get(spec_key) is not None
+        has_src = args.get(src_key) is not None
+        if has_spec and has_src:
+            raise ValueError(f'provide either {spec_key} or {src_key}, not both')
+        if not has_spec and not has_src:
+            raise ValueError(f'missing required argument: provide {spec_key} or {src_key}')
+        if has_spec:
+            sp = _parse_spec_arg(args[spec_key])
+            _guard_mcp_in_memory_spec(sp)
+            return sp
+        src_text = args[src_key]
+        if not isinstance(src_text, str) or not src_text.strip():
+            raise ValueError(f'{src_key} must be a non-empty string')
+        parsed = VDIFF.parse_spec_or_import(src_text, fmt=fmt, src_path=None)
+        _guard_mcp_in_memory_spec(parsed)
+        return parsed
+
+    try:
+        old_s = _load_side('old_spec', 'old_source')
+        new_s = _load_side('new_spec', 'new_source')
+        diff_res = VDIFF.diff_specs(
+            old_s,
+            new_s,
+            title=title,
+            hide_unchanged=hide_unchanged,
+        )
+    except Loi as exc:
+        msg = str(exc)[2:] if str(exc).startswith('✗ ') else str(exc)
+        return {'ok': False, 'errors': [msg]}, True
+    except (Exception, SystemExit) as exc:
+        return {'ok': False, 'errors': [f'{type(exc).__name__}: {exc}']}, True
+
+    return {
+        'ok': True,
+        'spec': diff_res.spec,
+        'summary': diff_res.summary.to_dict(),
+        'markdown': diff_res.summary.format_markdown(title),
+    }, False
 
 
 # ───────────────────────── MCP JSON-RPC Server Core ─────────────────────────
@@ -635,16 +1008,23 @@ class MCPServer:
 
             # Never let any helper write stray output to stdout
             with contextlib.redirect_stdout(sys.stderr):
-                if tname == 'validate_spec':
-                    payload, is_err = _tool_validate_spec(targs)
-                elif tname == 'search_presets':
-                    payload, is_err = _tool_search_presets(targs)
-                elif tname == 'import_source':
-                    payload, is_err = _tool_import_source(targs)
-                elif tname == 'render_diagram':
-                    payload, is_err = _tool_render_diagram(targs)
-                else:  # pragma: no cover
-                    return self._err(req_id, -32602, f'Unknown tool: {tname!r}')
+                try:
+                    if tname == 'validate_spec':
+                        payload, is_err = _tool_validate_spec(targs)
+                    elif tname == 'search_presets':
+                        payload, is_err = _tool_search_presets(targs)
+                    elif tname == 'import_source':
+                        payload, is_err = _tool_import_source(targs)
+                    elif tname == 'render_diagram':
+                        payload, is_err = _tool_render_diagram(targs)
+                    elif tname == 'autofix_spec':
+                        payload, is_err = _tool_autofix_spec(targs)
+                    elif tname == 'diff_diagrams':
+                        payload, is_err = _tool_diff_diagrams(targs)
+                    else:  # pragma: no cover
+                        return self._err(req_id, -32602, f'Unknown tool: {tname!r}')
+                except (Exception, SystemExit) as exc:
+                    payload, is_err = {'ok': False, 'errors': [f'{type(exc).__name__}: {exc}']}, True
 
             return self._ok(req_id, {
                 'content': [{'type': 'text', 'text': json.dumps(payload, ensure_ascii=False, indent=2)}],

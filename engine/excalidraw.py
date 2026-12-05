@@ -166,15 +166,75 @@ diagId + vị trí trong mảng cuối cùng, không cần logic riêng. Chỉ `
 của icon là tự đặt trực tiếp bằng `'ic-' + nodeId` (đã tất định sẵn vì
 nodeId lấy thẳng từ spec trong markdown).
 """
-import os, re, pathlib, threading, functools, http.server, socketserver, contextlib, subprocess
+import os, re, stat, pathlib, threading, functools, http.server, socketserver, contextlib, subprocess
 from playwright.sync_api import sync_playwright
 
 import theme as T
 import icons as I
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
-BUNDLE = ROOT / '.cache' / 'exca.bundle.js'
-VE_BUNDLE = ROOT / '.cache' / 've.bundle.js'
+
+
+def _user_cache_dir() -> pathlib.Path:
+    """Return user-writable fallback cache directory for browser bundles."""
+    xdg = os.environ.get('XDG_CACHE_HOME', '').strip()
+    if xdg:
+        return pathlib.Path(xdg).expanduser() / 'drawing-excalidraw-figures'
+    return pathlib.Path.home() / '.cache' / 'drawing-excalidraw-figures'
+
+
+def _dir_writable(path: pathlib.Path) -> bool:
+    """Return True if `path` or its nearest existing ancestor is a writable directory."""
+    cur = path
+    while True:
+        try:
+            st = os.lstat(cur)
+        except FileNotFoundError:
+            parent = cur.parent
+            if parent == cur:
+                return False
+            cur = parent
+            continue
+        except OSError:
+            return False
+        if stat.S_ISLNK(st.st_mode):
+            try:
+                resolved = cur.resolve()
+                st_res = resolved.stat()
+                return stat.S_ISDIR(st_res.st_mode) and bool(st_res.st_mode & 0o222) and os.access(str(resolved), os.W_OK | os.X_OK)
+            except OSError:
+                return False
+        if not stat.S_ISDIR(st.st_mode):
+            return False
+        return bool(st.st_mode & 0o222) and os.access(str(cur), os.W_OK | os.X_OK)
+
+
+def resolve_bundle_dir(root: pathlib.Path | None = None) -> pathlib.Path:
+    """Resolve the directory holding `ve.bundle.js` and `exca.bundle.js`.
+
+    Priority:
+      1. `VE_BUNDLE_DIR` environment variable override.
+      2. `<root>/.cache` if prebuilt bundles exist there OR `<root>/.cache` is writable.
+      3. User-writable cache dir (`$XDG_CACHE_HOME/drawing-excalidraw-figures` or
+         `~/.cache/drawing-excalidraw-figures`) for read-only / non-editable installs.
+    """
+    env_dir = os.environ.get('VE_BUNDLE_DIR', '').strip()
+    if env_dir:
+        return pathlib.Path(env_dir).expanduser().resolve()
+    base = pathlib.Path(root).resolve() if root is not None else ROOT
+    repo_cache = base / '.cache'
+    if (repo_cache / 've.bundle.js').is_file() or (repo_cache / 'exca.bundle.js').is_file():
+        return repo_cache
+    if _dir_writable(repo_cache):
+        return repo_cache
+    return _user_cache_dir()
+
+
+BUNDLE_DIR = resolve_bundle_dir()
+BUNDLE = BUNDLE_DIR / 'exca.bundle.js'
+VE_BUNDLE = BUNDLE_DIR / 've.bundle.js'
+_INITIAL_BUNDLE = BUNDLE
+_INITIAL_VE_BUNDLE = VE_BUNDLE
 
 BR_RE = re.compile(r'<br\s*/?>', re.I)
 FONTFACE_RE = re.compile(r'@font-face\s*\{[^}]*\}', re.S)
@@ -270,9 +330,20 @@ def _icon_label(spec):
 
 
 @contextlib.contextmanager
-def serve(root):
+def serve(root, bundle_dir=None):
+    eff_bundle_dir = pathlib.Path(bundle_dir).resolve() if bundle_dir is not None else resolve_bundle_dir(root)
+
     class Q(http.server.SimpleHTTPRequestHandler):
         def log_message(self, *a): pass
+
+        def translate_path(self, path):
+            clean = path.split('?', 1)[0].split('#', 1)[0]
+            if clean in ('/.cache/exca.bundle.js', '/.cache/ve.bundle.js'):
+                cand = eff_bundle_dir / pathlib.Path(clean).name
+                if cand.is_file():
+                    return str(cand)
+            return super().translate_path(path)
+
     h = functools.partial(Q, directory=str(root))
     socketserver.TCPServer.allow_reuse_address = True
     with socketserver.TCPServer(('127.0.0.1', 0), h) as srv:
@@ -300,7 +371,21 @@ VE_PAGE = """<!DOCTYPE html><html><head><meta charset="utf-8">
 </head><body><div id="c"></div></body></html>"""
 
 
-def _bundle_stale(target=BUNDLE):
+def _active_bundle_paths() -> tuple[pathlib.Path, pathlib.Path, pathlib.Path]:
+    """Return active `(bundle_dir, exca_bundle, ve_bundle)` respecting live `VE_BUNDLE_DIR`."""
+    env_dir = os.environ.get('VE_BUNDLE_DIR', '').strip()
+    if env_dir:
+        bdir = pathlib.Path(env_dir).expanduser().resolve()
+        return bdir, bdir / 'exca.bundle.js', bdir / 've.bundle.js'
+    if BUNDLE != _INITIAL_BUNDLE or VE_BUNDLE != _INITIAL_VE_BUNDLE:
+        return VE_BUNDLE.parent, BUNDLE, VE_BUNDLE
+    bdir = resolve_bundle_dir()
+    return bdir, bdir / 'exca.bundle.js', bdir / 've.bundle.js'
+
+
+def _bundle_stale(target=None):
+    if target is None:
+        _bdir, target, _slim = _active_bundle_paths()
     if not target.exists():
         return True
     b_mtime = target.stat().st_mtime
@@ -311,19 +396,31 @@ def _bundle_stale(target=BUNDLE):
 
 
 def _ensure_bundle(prefer_slim=False):
-    target = VE_BUNDLE if prefer_slim else BUNDLE
+    bundle_dir, full_bundle, slim_bundle = _active_bundle_paths()
+    target = slim_bundle if prefer_slim else full_bundle
     if not _bundle_stale(target):
-        return
+        return target
     # If node_modules isn't installed locally (e.g. prebuilt bundle only), keep existing bundle
-    if target.exists() and not (ROOT / 'node_modules').is_dir():
-        return
-    if prefer_slim and not target.exists() and BUNDLE.exists() and not (ROOT / 'node_modules').is_dir():
-        return
+    has_node_modules = (ROOT / 'node_modules').is_dir()
+    if target.exists() and not has_node_modules:
+        return target
+    if prefer_slim and not target.exists() and full_bundle.exists() and not has_node_modules:
+        return full_bundle
+    bundle_script = ROOT / 'scripts' / 'excalidraw-bundle.mjs'
+    if not has_node_modules:
+        raise SystemExit(
+            f'✗ Excalidraw browser bundle not found at {target}.\n'
+            f'  Run from editable checkout or set VE_BUNDLE_DIR / VE_ROOT to a checkout with prebuilt bundles.'
+        )
     print('▸ dựng bundle Excalidraw (lần đầu, ~10s)')
-    r = subprocess.run(['node', str(ROOT / 'scripts' / 'excalidraw-bundle.mjs')],
+    r = subprocess.run(['node', str(bundle_script)],
                        capture_output=True, text=True)
     if r.returncode != 0 or not target.exists():
-        raise SystemExit(f'✗ không dựng được bundle Excalidraw:\n{r.stderr[:400]}')
+        raise SystemExit(
+            f'✗ không dựng được bundle Excalidraw:\n{r.stderr[:400]}\n'
+            f'  Run from editable checkout or set VE_BUNDLE_DIR / VE_ROOT.'
+        )
+    return target
 
 
 def render(items, theme=None):

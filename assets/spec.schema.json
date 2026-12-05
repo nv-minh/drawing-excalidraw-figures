@@ -200,6 +200,99 @@
         "end"
       ]
     },
+    "steps": {
+      "type": "array",
+      "description": "Optional explicit progressive storytelling step definitions for --steps.",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "title": {
+            "type": "string"
+          },
+          "show": {
+            "type": "array",
+            "items": {
+              "oneOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "integer",
+                  "minimum": 0
+                }
+              ]
+            }
+          },
+          "highlight": {
+            "type": "array",
+            "items": {
+              "oneOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "integer",
+                  "minimum": 0
+                }
+              ]
+            }
+          },
+          "dim": {
+            "type": "array",
+            "items": {
+              "oneOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "integer",
+                  "minimum": 0
+                }
+              ]
+            }
+          },
+          "hide": {
+            "type": "array",
+            "items": {
+              "oneOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "integer",
+                  "minimum": 0
+                }
+              ]
+            }
+          },
+          "cumulative": {
+            "type": "boolean",
+            "default": true
+          },
+          "replace": {
+            "type": "boolean",
+            "default": false
+          }
+        }
+      }
+    },
+    "animate": {
+      "description": "Pure-CSS SVG animation mode (true defaults to \"flow\").",
+      "oneOf": [
+        {
+          "type": "boolean"
+        },
+        {
+          "type": "string",
+          "enum": [
+            "flow",
+            "pulse",
+            "steps"
+          ]
+        }
+      ]
+    },
     "elements": {
       "type": "array",
       "items": {
@@ -921,6 +1014,30 @@
           "items": {
             "type": "string"
           }
+        },
+        "step": {
+          "description": "Storytelling step number(s) (>= 1), edge step badge, or sequence row spacing in px.",
+          "anyOf": [
+            {
+              "type": "integer",
+              "minimum": 1
+            },
+            {
+              "type": "array",
+              "items": {
+                "type": "integer",
+                "minimum": 1
+              },
+              "minItems": 1
+            },
+            {
+              "type": "number",
+              "exclusiveMinimum": 0
+            },
+            {
+              "type": "string"
+            }
+          ]
         }
       }
     }

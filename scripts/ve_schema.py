@@ -272,6 +272,7 @@ SPEC_TOP_KEYS = frozenset({
     'elbow', 'corner', 'autoRoute', 'autoSpread', 'jumps',
     'transparent', 'frameless', 'standaloneSvg',
     'layout', 'layoutGap', 'layoutRankGap', 'layoutAlign',
+    'steps', 'animate',
 })
 
 RELATIVE_KEYS = frozenset({
@@ -284,7 +285,7 @@ COMMON_KEYS = frozenset({
     't', 'id', 'x', 'y', 'w', 'h', '_',
     'color', 'fill', 'fillStyle', 'textColor', 'weight', 'dashed', 'dotted', 'rough', 'opacity', 'sharp',
     'under', 'ghost', 'panel', 'chart', 'text', 'sub', 'size', 'align', 'valign',
-    'icon', 'logo', 'iconStyle', 'iconPos', 'iconSize', 'tag', 'tags', 'labelPos',
+    'icon', 'logo', 'iconStyle', 'iconPos', 'iconSize', 'tag', 'tags', 'labelPos', 'step',
 }) | RELATIVE_KEYS
 
 TYPE_KEYS: dict[str, frozenset[str]] = {
@@ -409,6 +410,8 @@ VALID_LEGEND_KINDS = ('box', 'line', 'dashed', 'double', 'dot', 'icon')
 VALID_BUBBLE_TAILS = ('bl', 'br', 'tl', 'tr', 'left', 'right', 'top', 'bottom', 'thought')
 VALID_MINDMAP_LAYOUTS = ('radial', 'right', 'left')
 VALID_BAR_DIRS = ('vertical', 'horizontal', 'v', 'h', 'x', 'y')
+VALID_ANIMATE_MODES = ('flow', 'pulse', 'steps')
+VALID_STEP_OBJ_KEYS = frozenset({'title', 'show', 'highlight', 'dim', 'hide', 'cumulative', 'replace'})
 
 
 def _suggest(val, pool):
@@ -583,6 +586,44 @@ def validate_spec(spec, ve_mod, strict_keys=False, base_dir=None, libs=None):
     for lnk in ('layoutGap', 'layoutRankGap'):
         if spec.get(lnk) is not None and (not _is_finite_num(spec[lnk]) or spec[lnk] <= 0):
             errors.append(f"{lnk} must be a positive finite number, got {spec[lnk]!r}")
+    anim_v = spec.get('animate')
+    if anim_v is not None and not isinstance(anim_v, bool):
+        if not isinstance(anim_v, str) or anim_v not in VALID_ANIMATE_MODES:
+            errors.append(
+                f"animate '{anim_v}' is invalid (use: {' '.join(VALID_ANIMATE_MODES)} or boolean)."
+                f"{_suggest(anim_v, VALID_ANIMATE_MODES)}"
+            )
+    steps_v = spec.get('steps')
+    if steps_v is not None:
+        if not isinstance(steps_v, list):
+            errors.append(f"'steps' must be an array of step definition objects, got {type(steps_v).__name__}")
+        else:
+            for si, st_obj in enumerate(steps_v):
+                if not isinstance(st_obj, dict):
+                    errors.append(f"steps[{si}]: step entry must be a JSON object")
+                    continue
+                for sk in st_obj:
+                    if sk not in VALID_STEP_OBJ_KEYS:
+                        msg = f"steps[{si}].{sk}: unknown key '{sk}'.{_suggest(sk, VALID_STEP_OBJ_KEYS)}"
+                        (errors if strict_keys else warnings).append(msg)
+                if 'title' in st_obj and st_obj['title'] is not None and not isinstance(st_obj['title'], str):
+                    errors.append(f"steps[{si}].title must be a string")
+                for lk in ('show', 'highlight', 'dim', 'hide'):
+                    lv = st_obj.get(lk)
+                    if lv is not None:
+                        if not isinstance(lv, list):
+                            errors.append(f"steps[{si}].{lk} must be a list of element IDs")
+                        else:
+                            for li, item in enumerate(lv):
+                                ok_item = (
+                                    (isinstance(item, str) and bool(item.strip()))
+                                    or (isinstance(item, int) and not isinstance(item, bool) and item >= 0)
+                                )
+                                if not ok_item:
+                                    errors.append(f"steps[{si}].{lk}[{li}]: expected element ID string or index >= 0, got {item!r}")
+                for bk in ('cumulative', 'replace'):
+                    if bk in st_obj and st_obj[bk] is not None and not isinstance(st_obj[bk], bool):
+                        errors.append(f"steps[{si}].{bk} must be a boolean")
 
     els = spec.get('elements')
     if els is not None and not isinstance(els, list):
@@ -671,6 +712,21 @@ def validate_spec(spec, ve_mod, strict_keys=False, base_dir=None, libs=None):
         if 'opacity' in e and e['opacity'] is not None:
             if not _is_finite_num(e['opacity']) or not (0 <= e['opacity'] <= 100):
                 errors.append(f"{path} (t='{t}'): opacity must be 0..100, got {e['opacity']!r}")
+        if 'step' in e and e['step'] is not None:
+            sv = e['step']
+            if t == 'sequence':
+                if not _is_finite_num(sv) or sv <= 0:
+                    errors.append(f"{path} (t='sequence'): step must be a positive finite number, got {sv!r}")
+            elif isinstance(sv, int) and not isinstance(sv, bool):
+                if sv < 1:
+                    errors.append(f"{path} (t='{t}'): step must be an integer >= 1, got {sv!r}")
+            elif isinstance(sv, list):
+                if not sv or not all(isinstance(x, int) and not isinstance(x, bool) and x >= 1 for x in sv):
+                    errors.append(f"{path} (t='{t}'): step list must contain integers >= 1, got {sv!r}")
+            elif t in ('arrow', 'fanout', 'fanin') and isinstance(sv, str) and sv.strip():
+                pass
+            else:
+                errors.append(f"{path} (t='{t}'): step must be an integer >= 1 or list of integers >= 1, got {sv!r}")
 
         # Color / fill / enum checks
         for ck in ('color', 'textColor', 'labelColor', 'titleColor', 'subColor', 'stepColor', 'pillColor',
@@ -1038,6 +1094,42 @@ def generate_json_schema(ve_mod) -> dict:
             'layoutGap': {'type': 'number', 'minimum': 8},
             'layoutRankGap': {'type': 'number', 'minimum': 16},
             'layoutAlign': {'type': 'string', 'enum': ['center', 'start', 'end']},
+            'steps': {
+                'type': 'array',
+                'description': 'Optional explicit progressive storytelling step definitions for --steps.',
+                'items': {
+                    'type': 'object',
+                    'additionalProperties': False,
+                    'properties': {
+                        'title': {'type': 'string'},
+                        'show': {
+                            'type': 'array',
+                            'items': {'oneOf': [{'type': 'string'}, {'type': 'integer', 'minimum': 0}]},
+                        },
+                        'highlight': {
+                            'type': 'array',
+                            'items': {'oneOf': [{'type': 'string'}, {'type': 'integer', 'minimum': 0}]},
+                        },
+                        'dim': {
+                            'type': 'array',
+                            'items': {'oneOf': [{'type': 'string'}, {'type': 'integer', 'minimum': 0}]},
+                        },
+                        'hide': {
+                            'type': 'array',
+                            'items': {'oneOf': [{'type': 'string'}, {'type': 'integer', 'minimum': 0}]},
+                        },
+                        'cumulative': {'type': 'boolean', 'default': True},
+                        'replace': {'type': 'boolean', 'default': False},
+                    },
+                },
+            },
+            'animate': {
+                'description': 'Pure-CSS SVG animation mode (true defaults to "flow").',
+                'oneOf': [
+                    {'type': 'boolean'},
+                    {'type': 'string', 'enum': list(VALID_ANIMATE_MODES)},
+                ],
+            },
             'elements': {
                 'type': 'array',
                 'items': {'$ref': '#/$defs/element'},
@@ -1092,6 +1184,15 @@ def generate_json_schema(ve_mod) -> dict:
                     'below': {'type': 'string'},
                     'above': {'type': 'string'},
                     'contains': {'type': 'array', 'items': {'type': 'string'}},
+                    'step': {
+                        'description': 'Storytelling step number(s) (>= 1), edge step badge, or sequence row spacing in px.',
+                        'anyOf': [
+                            {'type': 'integer', 'minimum': 1},
+                            {'type': 'array', 'items': {'type': 'integer', 'minimum': 1}, 'minItems': 1},
+                            {'type': 'number', 'exclusiveMinimum': 0},
+                            {'type': 'string'},
+                        ],
+                    },
                 },
             },
         },

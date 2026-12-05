@@ -132,16 +132,18 @@ JS_INIT_RENDERER = """async () => {
   await document.fonts.ready;
   window.__ve_render = async (sk, raw, files) => {
     const F = window.__FF.Nunito, M = window.__FF.Cascadia;
-    const skGroups = {};
+    const skGroups = {}, skCustom = {};
     for (const e of sk) {
       if (e.type === 'text') e.fontFamily = e._mono ? M : F;
       if (e.label) e.label.fontFamily = F;
       if (e.id && e.groupIds && e.groupIds.length) skGroups[e.id] = e.groupIds;
+      if (e.id && e.customData) skCustom[e.id] = e.customData;
       delete e._mono;
     }
     const els = window.__conv(sk, {regenerateIds: false});
     for (const e of els) {
       if ((!e.groupIds || !e.groupIds.length) && e.id && skGroups[e.id]) e.groupIds = [...skGroups[e.id]];
+      if (!e.customData && e.id && skCustom[e.id]) e.customData = Object.assign({}, skCustom[e.id]);
     }
     const base = {angle: 0, groupIds: [], frameId: null, boundElements: null, link: null, locked: false,
                   isDeleted: false, version: 1, fillStyle: 'solid', strokeStyle: 'solid', opacity: 100,
@@ -163,16 +165,18 @@ JS = """async ([sk, raw, files]) => {
   if (window.__ve_render) return await window.__ve_render(sk, raw, files);
   await document.fonts.load("400 16px Nunito", 'Ăâề đư 100'); await document.fonts.ready;
   const F = window.__FF.Nunito, M = window.__FF.Cascadia;
-  const skGroups = {};
+  const skGroups = {}, skCustom = {};
   for (const e of sk) {
     if (e.type === 'text') e.fontFamily = e._mono ? M : F;
     if (e.label) e.label.fontFamily = F;
     if (e.id && e.groupIds && e.groupIds.length) skGroups[e.id] = e.groupIds;
+    if (e.id && e.customData) skCustom[e.id] = e.customData;
     delete e._mono;
   }
   const els = window.__conv(sk, {regenerateIds: false});
   for (const e of els) {
     if ((!e.groupIds || !e.groupIds.length) && e.id && skGroups[e.id]) e.groupIds = [...skGroups[e.id]];
+    if (!e.customData && e.id && skCustom[e.id]) e.customData = Object.assign({}, skCustom[e.id]);
   }
   const base = {angle: 0, groupIds: [], frameId: null, boundElements: null, link: null, locked: false,
                 isDeleted: false, version: 1, fillStyle: 'solid', strokeStyle: 'solid', opacity: 100,
@@ -436,12 +440,29 @@ def kiem_tra(*, engine_fn=None):
     return 0 if tot else 1
 
 
+def _resolve_animate_mode(cli_animate, spec_dict=None):
+    """Resolve effective CSS animation mode (`'flow'|'pulse'|'steps'|None`) from CLI or spec."""
+    raw = cli_animate
+    if raw is None and isinstance(spec_dict, dict):
+        raw = spec_dict.get('animate')
+    if raw is None or raw is False:
+        return None
+    if raw is True:
+        return 'flow'
+    if isinstance(raw, str):
+        mv = raw.strip().lower()
+        if mv in ('flow', 'pulse', 'steps'):
+            return mv
+    chet(f"--animate '{raw}' is not valid. Use: flow pulse steps")
+
+
 # ───────────────────────── single-figure render `ve()` ─────────────────────────
 def ve(pg, base, ten, els, ra, strat=None, nguon=None, them_nhac=(), *,
        preview_pg=None, strict=False, precomputed=None, json_records=None,
-       ctx: RenderContext | None = None, engine_fn=None):
+       ctx: RenderContext | None = None, engine_fn=None, animate=None, stream=None):
     """Render one compiled figure to `.excalidraw`, `.svg`, and (unless `svg_only`) light/dark PNGs."""
     active = ctx if ctx is not None else RenderContext()
+    anim_mode = _resolve_animate_mode(animate)
     if precomputed is not None:
         sk, raw, hinh, lint_arrows, goc = precomputed
     else:
@@ -473,6 +494,9 @@ def ve(pg, base, ten, els, ra, strat=None, nguon=None, them_nhac=(), *,
     svg = code_bg_rects(mask_rects_to_paths(svg))
     if active.is_sketch:
         svg = digits_to_tspans(svg)
+    if anim_mode:
+        import ve_story as _vstory
+        svg = _vstory.animate_svg(svg, mode=anim_mode)
     sot = T.audit(svg)
     svg_out = embed_standalone_tokens(svg, pal=active.palette, ctx=active) if active.standalone_svg else svg
     arrow_id_map = {idx: item[4].get('_el_id') for idx, item in enumerate(lint_arrows)}
@@ -592,16 +616,17 @@ def ve(pg, base, ten, els, ra, strat=None, nguon=None, them_nhac=(), *,
             'outputs': outputs,
         })
     else:
-        print(f"{'✗' if not is_ok else '✓'} {ten}: {len(r['els'])} elements · {w:.0f}×{h:.0f} · scale {ty:.2f}× · smallest text {do['nho']}px")
+        out_stream = stream if stream is not None else sys.stdout
+        print(f"{'✗' if not is_ok else '✓'} {ten}: {len(r['els'])} elements · {w:.0f}×{h:.0f} · scale {ty:.2f}× · smallest text {do['nho']}px", file=out_stream)
         for c in cung:
-            print('  ✗', c)
+            print('  ✗', c, file=out_stream)
         for c in nhac:
-            print('  •', c)
+            print('  •', c, file=out_stream)
         if active.svg_only:
-            print(f'  → SVG: {svg_path}')
+            print(f'  → SVG: {svg_path}', file=out_stream)
         else:
-            print(f'  → LOOK: {ra / (ten + "-light.png")}')
-            print(f'          {ra / (ten + "-dark.png")}')
+            print(f'  → LOOK: {ra / (ten + "-light.png")}', file=out_stream)
+            print(f'          {ra / (ten + "-dark.png")}', file=out_stream)
     return is_ok, svg, w
 
 
@@ -671,6 +696,7 @@ def _prepare_spec(src, co, cli_col, cli_pal, lang, strict, *,
             nguon = (fp.read_text(encoding='utf-8', errors='replace'), fp.name)
         els, cap = nap(src, preloaded=spec), spec.get('caption')
         them_nhac = list(schema_warns)
+        bang = None
         if lang:
             bang = _load_labels(src, lang)
             els, cap, thieu, dai = dich(src, lang, els, cap, bang=bang)
@@ -690,7 +716,7 @@ def _prepare_spec(src, co, cli_col, cli_pal, lang, strict, *,
                     + ', '.join(f'“{t[:24]}”' for t in chua[:4]) + (' …' if len(chua) > 4 else ''))
         precomputed = dung(els, ctx=job_ctx)
         return {
-            'ok': True, 'src': src, 'spec': spec, 'els': els, 'cap': cap,
+            'ok': True, 'src': src, 'spec': spec, 'els': els, 'cap': cap, 'labels': bang,
             'ctx': job_ctx, 'strat': strat, 'nguon': nguon, 'them_nhac': them_nhac,
             'precomputed': precomputed, 'errors': [], 'warnings': schema_warns,
         }
@@ -781,9 +807,10 @@ def _mtimes(paths):
     out = {}
     for p in paths:
         try:
-            out[p] = p.stat().st_mtime_ns
+            st = p.stat()
+            out[p] = (st.st_mtime_ns, st.st_size)
         except OSError:
-            out[p] = 0
+            out[p] = (0, 0)
     return out
 
 
@@ -814,6 +841,558 @@ def _init_browser_pages(bctx, base, eng, loi, *, cot: int = COT):
       return true;
     }""")
     return exca_pg, preview_pg
+
+
+def _render_via_daemon_batch(jobs_targets, co, cli_col, cli_pal, lang, scale, svg_only,
+                             strict, json_mode, eff_libs, imported_specs,
+                             idle_timeout, sock_path, cli_animate, out_stream=None,
+                             diff_result=None, diff_title=None, emit_to_stdout: bool = False):
+    """Attempt rendering all prepared jobs through the warm Playwright daemon.
+
+    Returns `(handled: bool, exit_code: int)`. If daemon connection fails and `not strict`,
+    prints a concise fallback notice to `sys.stderr` and returns `(False, 0)` so caller
+    falls back cleanly to direct local Playwright rendering.
+    """
+    if co.get('--page') and len(jobs_targets) > 1 and pathlib.Path(co['--page']).suffix.lower() == '.pdf':
+        print(
+            '  • multi-spec --page *.pdf is not supported in --daemon mode; falling back to direct render',
+            file=sys.stderr,
+        )
+        return False, 0
+
+    import ve_daemon as _vd
+    stream = out_stream if out_stream is not None else sys.stdout
+    json_records = [] if json_mode else None
+    all_ok = True
+    xem = []
+    hinh = []
+    last_ctx = None
+
+    for idx, (src, out, ten, job) in enumerate(jobs_targets):
+        out.mkdir(parents=True, exist_ok=True)
+        job_ctx = job['ctx']
+        last_ctx = job_ctx
+        eff_anim = _resolve_animate_mode(cli_animate, job.get('spec'))
+        spec_arg = imported_specs[src] if src in imported_specs else src
+        page_opt = None
+        if co.get('--page') and len(jobs_targets) == 1:
+            page_opt = str(pathlib.Path(co['--page']).resolve())
+        daemon_kw = dict(
+            out_dir=out,
+            name=ten,
+            style=co.get('--style'),
+            palette=co.get('--palette'),
+            scale=scale if co.get('--scale') is not None else None,
+            svg_only=svg_only,
+            strict=strict,
+            target=co.get('--target'),
+            col=cli_col,
+            lang=lang,
+            libs=eff_libs or None,
+            standalone=bool(co.get('--standalone-svg')),
+            transparent=bool(co.get('--transparent')),
+            frameless=bool(co.get('--frameless')),
+            source=co.get('--source'),
+            page=page_opt,
+            include_svg=bool(co.get('--page') and len(jobs_targets) > 1),
+            auto_start=True,
+            socket_path=sock_path,
+            idle_timeout=idle_timeout,
+        )
+        if eff_anim is not None:
+            daemon_kw['animate'] = eff_anim
+        try:
+            try:
+                resp = _vd.render_via_daemon(spec_arg, **daemon_kw)
+            except TypeError as exc:
+                if 'animate' in daemon_kw and 'animate' in str(exc):
+                    daemon_kw.pop('animate', None)
+                    resp = _vd.render_via_daemon(spec_arg, **daemon_kw)
+                else:
+                    raise
+        except (OSError, _vd.DaemonError, TimeoutError) as exc:
+            if strict:
+                msg = f'warm daemon failed: {exc}'
+                if json_records is not None:
+                    json_records.append({
+                        'spec': str(src), 'name': ten, 'ok': False, 'dryRun': False,
+                        'elements': 0, 'errors': [msg], 'warnings': [], 'outputs': {},
+                    })
+                    print(json.dumps(json_records, ensure_ascii=False, indent=2))
+                else:
+                    print(f'✗ {ten}: {msg}', file=sys.stderr)
+                return True, 1
+            if idx == 0:
+                print(f'  • warm daemon unavailable ({exc}); falling back to direct render', file=sys.stderr)
+                return False, 0
+            # Mid-batch failure: still fall back cleanly
+            print(f'  • warm daemon failed mid-batch ({exc}); falling back to direct render', file=sys.stderr)
+            return False, 0
+
+        errs = list(resp.get('errors') or [])
+        if not resp.get('ok') and resp.get('error') and resp['error'] not in errs:
+            errs.insert(0, str(resp['error']))
+        warns = list(resp.get('warnings') or [])
+        outputs = dict(resp.get('outputs') or {})
+
+        # Fallback SVG animation post-process if daemon/mock did not already inject animation CSS
+        if eff_anim and outputs.get('svg'):
+            svg_p = pathlib.Path(outputs['svg'])
+            if svg_p.is_file():
+                import ve_story as _vstory
+                raw_svg = svg_p.read_text(encoding='utf-8')
+                if _vstory.ANIMATE_STYLE_ID not in raw_svg:
+                    anim_svg = _vstory.animate_svg(raw_svg, mode=eff_anim)
+                    if not job_ctx.standalone_svg:
+                        anim_sot = T.audit(anim_svg)
+                        if anim_sot:
+                            errs.append(f'non-token colors left after animate: {sorted(anim_sot)}')
+                    svg_p.write_text(anim_svg, encoding='utf-8')
+                    if resp.get('svg'):
+                        resp['svg'] = anim_svg
+        if eff_anim and resp.get('svg'):
+            import ve_story as _vstory
+            if _vstory.ANIMATE_STYLE_ID not in resp['svg']:
+                resp['svg'] = _vstory.animate_svg(resp['svg'], mode=eff_anim)
+
+        rec_ok = bool(resp.get('ok')) and not errs and (not strict or not warns)
+        all_ok = all_ok and rec_ok
+        w_val = float(resp.get('width') or 0)
+        h_val = float(resp.get('height') or 0)
+        if resp.get('svg') and co.get('--page') and len(jobs_targets) > 1:
+            hinh.append((ten, resp['svg'], w_val or 666.0, job.get('cap')))
+        if not job_ctx.svg_only:
+            if outputs.get('lightPng'):
+                xem.append(pathlib.Path(outputs['lightPng']))
+            if outputs.get('darkPng'):
+                xem.append(pathlib.Path(outputs['darkPng']))
+
+        if json_records is not None:
+            rec_out = {
+                'spec': str(src),
+                'name': ten,
+                'ok': rec_ok,
+                'dryRun': False,
+                'daemon': True,
+                'elements': int(resp.get('elements') or 0),
+                'width': w_val,
+                'height': h_val,
+                'scale': resp.get('scale'),
+                'smallestText': resp.get('smallestText'),
+                'palette': resp.get('palette', (job_ctx.palette or {}).get('name', 'default')),
+                'style': resp.get('style', job_ctx.style),
+                'errors': errs,
+                'warnings': warns,
+                'outputs': outputs,
+            }
+            if diff_result is not None:
+                rec_out['diffSummary'] = diff_result.summary.to_dict()
+                rec_out['markdown'] = diff_result.summary.format_markdown(diff_title)
+            json_records.append(rec_out)
+        else:
+            ms_val = resp.get('elapsed_ms')
+            if ms_val is None:
+                ms_val = resp.get('render_ms')
+            ms_tag = f' ({ms_val}ms daemon)' if ms_val is not None else ' (daemon)'
+            print(
+                f"{'✗' if not rec_ok else '✓'} {ten}: {int(resp.get('elements') or 0)} elements · "
+                f"{w_val:.0f}×{h_val:.0f} · scale {resp.get('scale', 1)}× · "
+                f"smallest text {resp.get('smallestText', 0)}px{ms_tag}",
+                file=stream,
+            )
+            for c in errs:
+                print('  ✗', c, file=stream)
+            for c in warns:
+                print('  •', c, file=stream)
+            if job_ctx.svg_only and outputs.get('svg'):
+                print(f"  → SVG: {outputs['svg']}", file=stream)
+            elif outputs.get('lightPng'):
+                print(f"  → LOOK: {outputs['lightPng']}", file=stream)
+                if outputs.get('darkPng'):
+                    print(f"          {outputs['darkPng']}", file=stream)
+            if diff_result is not None:
+                print(f'  • diff: {diff_result.summary.headline()}', file=stream)
+
+    if co.get('--page') and len(jobs_targets) > 1 and hinh:
+        f = pathlib.Path(co['--page']).resolve()
+        f.parent.mkdir(parents=True, exist_ok=True)
+        if f.suffix.lower() != '.pdf':
+            page_ctx = last_ctx or RenderContext()
+            doc = trang(hinh, f, co.get('--title'), co.get('--caption'), lang or 'vi',
+                        pal=cli_pal or page_ctx.palette, ctx=page_ctx)
+            f.write_text(doc, encoding='utf-8')
+            if not json_mode:
+                print(f'✓ page with {len(hinh)} figures: {f}', file=stream)
+            xem = [f]
+
+    if json_mode:
+        print(json.dumps(json_records, ensure_ascii=False, indent=2))
+    elif co.get('--open') and xem:
+        mo(xem)
+    return True, (0 if all_ok else 1)
+
+
+def _handle_fix_cli(co, specs, cli_col, cli_pal, dry_run, strict, json_mode):
+    """Handle `ve.py <spec.json> [...] --fix`."""
+    import ve_autofix as _vaf
+
+    if not specs:
+        chet('no spec file given for --fix: ve.py <spec.json> --fix')
+    for a in specs:
+        if not pathlib.Path(a).is_file():
+            chet(f'spec file not found: {a}')
+
+    in_place = bool(co.get('--fix-in-place') or co.get('--in-place'))
+    out_raw = co.get('--out')
+    if in_place and out_raw:
+        chet('cannot combine --fix-in-place / --in-place with --out / -o')
+
+    aggressive = bool(co.get('--fix-aggressive'))
+    max_rounds = 4
+    if co.get('--fix-rounds') is not None:
+        if not str(co['--fix-rounds']).isdigit() or int(co['--fix-rounds']) < 1:
+            chet(f"--fix-rounds takes a positive integer, got '{co['--fix-rounds']}'")
+        max_rounds = int(co['--fix-rounds'])
+
+    has_ctx_override = any(co.get(k) is not None for k in ('--style', '--target', '--col', '--palette'))
+    records = []
+    all_ok = True
+
+    for a in specs:
+        src = pathlib.Path(a).resolve()
+        out_target = None
+        if not dry_run and not in_place:
+            if out_raw:
+                op = pathlib.Path(out_raw).resolve()
+                if len(specs) > 1 or op.is_dir():
+                    op.mkdir(parents=True, exist_ok=True)
+                    out_target = op / f'{src.stem}.fixed.json'
+                else:
+                    out_target = op
+            else:
+                out_target = src.with_name(f'{src.stem}.fixed.json')
+
+        spec_ctx = None
+        if has_ctx_override:
+            try:
+                sp_loaded = json.loads(src.read_text(encoding='utf-8'))
+                if isinstance(sp_loaded, dict):
+                    spec_ctx = RenderContext.from_spec(
+                        sp_loaded, cli_flags=co, cli_col=cli_col, cli_pal=cli_pal, base_dir=src.parent
+                    )
+            except Exception:
+                spec_ctx = None
+
+        res = _vaf.autofix_file(
+            src,
+            output=out_target,
+            in_place=in_place,
+            dry_run=dry_run,
+            max_rounds=max_rounds,
+            aggressive=aggressive,
+            ctx=spec_ctx,
+        )
+        written = None
+        if not dry_run and res.compile_error is None:
+            if out_target is not None:
+                written = str(out_target)
+            elif in_place and res.changed:
+                written = str(src)
+
+        load_failed = bool(res.compile_error) or (not res.spec and bool(res.warnings_after))
+        item_ok = (not load_failed) and (not strict or not res.warnings_after)
+        all_ok = all_ok and item_ok
+
+        rec = {
+            'spec': str(src),
+            'output': written,
+            'dryRun': dry_run,
+            'ok': item_ok,
+            **_vaf.AutoFixResult.to_dict(res),
+        }
+        records.append(rec)
+
+        if not json_mode:
+            hdr = f'{src.name} (dry-run)' if dry_run else src.name
+            print(f'── {hdr} ──')
+            print(_vaf.format_fix_report(res))
+            if written:
+                label = 'updated in place' if in_place else 'wrote'
+                print(f'  → {label}: {written}')
+            elif dry_run and res.changed:
+                print('  → dry-run: no files written')
+
+    if json_mode:
+        payload = records[0] if len(records) == 1 else records
+        print(json.dumps(payload, ensure_ascii=False, indent=2))
+    return 0 if all_ok else 1
+
+
+def _handle_sync_layout_cli(co, specs, dry_run, json_mode):
+    """Handle `ve.py <spec.json> --sync-layout <file.excalidraw>`."""
+    import ve_sync_layout as _vsync
+
+    if len(specs) != 1:
+        chet('--sync-layout requires exactly one spec JSON file: ve.py <spec.json> --sync-layout <file.excalidraw>')
+    spec_p = pathlib.Path(specs[0]).resolve()
+    exca_p = pathlib.Path(co['--sync-layout']).resolve()
+    if not spec_p.is_file():
+        chet(f'spec file not found: {specs[0]}')
+    if not exca_p.is_file():
+        chet(f'excalidraw file not found: {co["--sync-layout"]}')
+
+    in_place = bool(co.get('--in-place') or co.get('--fix-in-place'))
+    out_raw = co.get('--out')
+    if in_place and out_raw:
+        chet('cannot combine --in-place / --fix-in-place with --out / -o')
+
+    out_target = None
+    if not dry_run and not in_place:
+        if out_raw:
+            op = pathlib.Path(out_raw).resolve()
+            out_target = (op / f'{spec_p.stem}.synced.json') if op.is_dir() else op
+        else:
+            out_target = spec_p.with_name(f'{spec_p.stem}.synced.json')
+
+    try:
+        res = _vsync.sync_layout_files(
+            spec_p,
+            exca_p,
+            output=out_target,
+            in_place=in_place,
+            dry_run=dry_run,
+            sync_size=not bool(co.get('--no-sync-size')),
+            detach_relative=bool(co.get('--detach-relative')),
+            pin_dag=not bool(co.get('--no-pin-dag')),
+        )
+    except (ValueError, OSError, json.JSONDecodeError) as exc:
+        chet(f'sync-layout failed: {exc}')
+
+    written = None
+    if not dry_run:
+        if out_target is not None:
+            written = str(out_target)
+        elif in_place and res.changed:
+            written = str(spec_p)
+
+    if json_mode:
+        payload = {
+            'ok': True,
+            'spec': str(spec_p),
+            'excalidraw': str(exca_p),
+            'output': written,
+            'dryRun': dry_run,
+            'changed': res.changed,
+            'matched': res.matched,
+            'unmatchedSpecIds': list(res.unmatched_spec_ids),
+            'skippedDeleted': res.skipped_deleted,
+            'changes': [
+                {
+                    'id': c.item_id,
+                    'mode': c.mode,
+                    'oldRect': list(c.old_rect),
+                    'newRect': list(c.new_rect),
+                    'fieldsUpdated': list(c.fields_updated),
+                }
+                for c in res.changes
+            ],
+        }
+        print(json.dumps(payload, ensure_ascii=False, indent=2))
+    else:
+        tag = ' (dry-run)' if dry_run else ''
+        print(
+            f'✓ sync-layout{tag}: matched {res.matched} item(s) · '
+            f'{len(res.changes)} updated'
+            + (f' · {len(res.unmatched_spec_ids)} unmatched' if res.unmatched_spec_ids else '')
+        )
+        for ch in res.changes:
+            flds = ', '.join(ch.fields_updated)
+            print(f'  • {ch.item_id} ({ch.mode}: {flds}): {ch.old_rect} -> {ch.new_rect}')
+        if written:
+            label = 'updated in place' if in_place else 'wrote'
+            print(f'  → {label}: {written}')
+        elif dry_run and res.changed:
+            print('  → dry-run: no files written')
+    return 0
+
+
+def _handle_steps_cli(targets_list, imported_specs, co, cli_col, cli_pal, lang, scale,
+                      svg_only, dry_run, strict, json_mode, eff_libs, ctx,
+                      schema_mod, engine_fn, cli_animate, out_stream=None):
+    """Handle `ve.py <spec.json> --steps` (dry-run planning or single-session batch render)."""
+    import ve_story as _vstory
+
+    stream = out_stream if out_stream is not None else sys.stdout
+    dim_future = bool(co.get('--steps-dim'))
+    html_deck = not bool(co.get('--no-steps-html'))
+    standalone = bool(co.get('--standalone-svg'))
+    all_ok = True
+    json_records = []
+    open_paths = []
+
+    for src, out, ten in targets_list:
+        job = _prepare_spec(
+            src, co, cli_col, cli_pal, lang, strict,
+            scale=scale, svg_only=svg_only, libs=eff_libs,
+            base_ctx=ctx, schema_mod=schema_mod,
+            preloaded_spec=imported_specs.get(src),
+        )
+        if not job['ok']:
+            all_ok = False
+            if json_mode:
+                json_records.append({
+                    'spec': str(src), 'name': ten, 'ok': False, 'dryRun': dry_run,
+                    'errors': job['errors'], 'warnings': job['warnings'], 'steps': [],
+                })
+            else:
+                for err in job['errors']:
+                    print(f'✗ {ten}: {err}', file=stream)
+                for w in job['warnings']:
+                    print(f'  • {w}', file=stream)
+            continue
+
+        spec_dict = copy.deepcopy(job['spec'])
+        if lang:
+            spec_dict['elements'] = copy.deepcopy(job['els'])
+            for _k in ('extends', 'remove', 'dimBase'):
+                spec_dict.pop(_k, None)
+            if job.get('cap') is not None:
+                spec_dict['caption'] = job['cap']
+            bang = job.get('labels') or {}
+            if bang:
+                if isinstance(spec_dict.get('title'), str) and spec_dict['title'] in bang:
+                    spec_dict['title'] = bang[spec_dict['title']]
+                if isinstance(spec_dict.get('steps'), list):
+                    for st_item in spec_dict['steps']:
+                        if isinstance(st_item, dict) and isinstance(st_item.get('title'), str) and st_item['title'] in bang:
+                            st_item['title'] = bang[st_item['title']]
+        job_ctx = job['ctx']
+        eff_anim = _resolve_animate_mode(cli_animate, spec_dict)
+
+        if dry_run:
+            try:
+                step_specs = _vstory.build_step_specs(
+                    spec_dict,
+                    dim_future=dim_future,
+                    ctx=job_ctx,
+                    base_dir=src.parent,
+                )
+            except (Loi, ValueError) as exc:
+                msg = str(exc)[2:] if str(exc).startswith('✗ ') else str(exc)
+                all_ok = False
+                if json_mode:
+                    json_records.append({
+                        'spec': str(src), 'name': ten, 'ok': False, 'dryRun': True,
+                        'errors': [msg], 'warnings': [], 'steps': [],
+                    })
+                else:
+                    print(f'✗ {ten}: {msg}', file=stream)
+                continue
+
+            step_rows = []
+            spec_ok = True
+            step_ctx = job_ctx.copy(layout=None)
+            for ss in step_specs:
+                s_errs, s_warns = _validate_spec_with_libs(
+                    ss.spec, schema_mod, strict_keys=strict, base_dir=src.parent, libs=eff_libs
+                )
+                if not s_errs:
+                    try:
+                        dung(ss.spec['elements'], ctx=step_ctx)
+                    except Loi as exc:
+                        msg = str(exc)[2:] if str(exc).startswith('✗ ') else str(exc)
+                        s_errs.append(msg)
+                s_ok = (not s_errs and not s_warns) if strict else (not s_errs)
+                spec_ok = spec_ok and s_ok
+                step_rows.append({
+                    'step': ss.step,
+                    'total': ss.total,
+                    'title': ss.title,
+                    'subtitle': ss.subtitle,
+                    'show': list(ss.plan.show),
+                    'highlight': list(ss.plan.highlight),
+                    'dim': list(ss.plan.dim),
+                    'bounds': list(ss.bounds),
+                    'ok': s_ok,
+                    'errors': s_errs,
+                    'warnings': s_warns,
+                })
+            all_ok = all_ok and spec_ok
+            rec = {
+                'spec': str(src),
+                'name': ten,
+                'ok': spec_ok,
+                'dryRun': True,
+                'stepCount': len(step_specs),
+                'dimFuture': dim_future,
+                'htmlDeck': html_deck,
+                'animate': eff_anim,
+                'steps': step_rows,
+            }
+            json_records.append(rec)
+            if not json_mode:
+                icon = '✓' if spec_ok else '✗'
+                print(f'{icon} {ten}: {len(step_specs)} steps validated (dry-run)', file=stream)
+                for row in step_rows:
+                    print(f"  Step {row['step']}/{row['total']}: {row['title']} ({len(row['show'])} shown)", file=stream)
+                    for e_msg in row['errors']:
+                        print(f'    ✗ {e_msg}', file=stream)
+                    for w_msg in row['warnings']:
+                        print(f'    • {w_msg}', file=stream)
+        else:
+            res = _vstory.render_steps(
+                spec_dict,
+                out,
+                name=ten,
+                ctx=job_ctx,
+                dim_future=dim_future,
+                html_deck=html_deck,
+                animate=eff_anim,
+                svg_only=svg_only,
+                standalone=standalone,
+                strict=strict,
+                base_dir=src.parent,
+                lang=lang,
+                quiet=True,
+                engine_fn=engine_fn,
+            )
+            all_ok = all_ok and bool(res.get('ok'))
+            if res.get('html_deck'):
+                open_paths.append(pathlib.Path(res['html_deck']))
+            compact_steps = [
+                {k: v for k, v in sr.items() if k != 'svg'}
+                for sr in res.get('steps', [])
+            ]
+            json_records.append({
+                'spec': str(src),
+                'name': ten,
+                'ok': bool(res.get('ok')),
+                'dryRun': False,
+                'outDir': res.get('out_dir'),
+                'stepCount': res.get('step_count', 0),
+                'htmlDeck': res.get('html_deck'),
+                'animate': eff_anim,
+                'steps': compact_steps,
+                'outputs': res.get('outputs'),
+            })
+            if not json_mode:
+                icon = '✓' if res.get('ok') else '✗'
+                print(f"{icon} {ten}: {res.get('step_count', 0)} steps rendered -> {res.get('out_dir')}", file=stream)
+                for sr in compact_steps:
+                    print(f"  Step {sr['step']}/{sr['total']}: {sr['title']}", file=stream)
+                    for e_msg in sr.get('errors', []):
+                        print(f'    ✗ {e_msg}', file=stream)
+                    for w_msg in sr.get('warnings', []):
+                        print(f'    • {w_msg}', file=stream)
+                if res.get('html_deck'):
+                    print(f"  → DECK: {res['html_deck']}", file=stream)
+
+    if json_mode:
+        payload = json_records[0] if len(json_records) == 1 else json_records
+        print(json.dumps(payload, ensure_ascii=False, indent=2))
+    elif co.get('--open') and open_paths:
+        mo(open_paths)
+    return 0 if all_ok else 1
 
 
 def chay(co, specs, *, ctx: RenderContext | None = None, engine_fn=None, legacy_mod=None):
@@ -861,6 +1440,18 @@ def chay(co, specs, *, ctx: RenderContext | None = None, engine_fn=None, legacy_
     studio_mode = bool(co.get('--studio'))
     import_fmt = co.get('--from')
     emit_spec = co.get('--emit-spec')
+    emit_to_stdout = emit_spec == '-'
+    status_stream = sys.stderr if emit_to_stdout else sys.stdout
+    cli_animate = _resolve_animate_mode(co.get('--animate-mode') or co.get('--animate'))
+    daemon_idle_timeout = 300.0
+    if co.get('--daemon-idle-timeout') is not None:
+        try:
+            daemon_idle_timeout = float(co['--daemon-idle-timeout'])
+        except ValueError:
+            chet(f"--daemon-idle-timeout takes seconds >= 0, got '{co['--daemon-idle-timeout']}'")
+        if not math.isfinite(daemon_idle_timeout) or daemon_idle_timeout < 0:
+            chet(f"--daemon-idle-timeout must be >= 0, got '{co['--daemon-idle-timeout']}'")
+    daemon_sock = co.get('--daemon-socket')
     studio_port = 4321
     if co.get('--port') is not None:
         if not str(co['--port']).isdigit():
@@ -875,6 +1466,8 @@ def chay(co, specs, *, ctx: RenderContext | None = None, engine_fn=None, legacy_
         eff_libs = list(ctx.libs) + extra_libs
     else:
         eff_libs = extra_libs
+
+    # ── Info & daemon lifecycle commands (no positional spec required) ──
     if co.get('--presets'):
         print(VC.format_presets_cli())
         return 0
@@ -886,95 +1479,262 @@ def chay(co, specs, *, ctx: RenderContext | None = None, engine_fn=None, legacy_
         print(f'\n{len(ic)} hand-drawn vector icons (assets/icons.json):\n'
               + '\n'.join(f"  {k:28} {v.get('src', '')}" for k, v in sorted(ic.items())))
         return 0
-    if co.get('--check'):
-        return kiem_tra(engine_fn=engine_fn)
-    if not specs:
-        chet('no spec file given: ve.py <spec.json> [...]')
-    for a in specs:
-        if not pathlib.Path(a).is_file():
-            chet(f'spec file not found: {a}')
-    if co.get('--extract-labels'):
-        for a in specs:
-            rut_nhan(pathlib.Path(a).resolve(), co['--extract-labels'])
+    if co.get('--daemon-status'):
+        import ve_daemon as _vd
+        st = _vd.daemon_status(socket_path=daemon_sock)
+        if json_mode:
+            print(json.dumps(st, ensure_ascii=False, indent=2))
+        elif st['running']:
+            print(
+                f"✓ daemon running: pid={st['pid']} · uptime={st['uptime_s']:.1f}s · "
+                f"renders={st['renders']} · idle={st['idle_s']:.1f}s · socket={st['socket']}"
+            )
+        else:
+            print(f"• daemon stopped (socket={st['socket']})")
+        return 0
+    if co.get('--daemon-start'):
+        import ve_daemon as _vd
+        try:
+            st = _vd.start_daemon_background(socket_path=daemon_sock, idle_timeout=daemon_idle_timeout)
+        except Exception as exc:
+            if json_mode:
+                print(json.dumps({'ok': False, 'error': str(exc)}, ensure_ascii=False, indent=2))
+            else:
+                print(f'✗ failed to start daemon: {exc}', file=sys.stderr)
+            return 1
+        if json_mode:
+            print(json.dumps(st, ensure_ascii=False, indent=2))
+        else:
+            print(f"✓ daemon running (pid={st['pid']}, socket={st['socket']})")
+        return 0
+    if co.get('--daemon-stop'):
+        import ve_daemon as _vd
+        stopped = _vd.stop_daemon(socket_path=daemon_sock)
+        sock_s = str(pathlib.Path(daemon_sock) if daemon_sock else _vd.default_socket_path())
+        if json_mode:
+            print(json.dumps({'stopped': stopped, 'socket': sock_s}, ensure_ascii=False, indent=2))
+        elif stopped:
+            print(f'✓ daemon stopped ({sock_s})')
+        else:
+            print(f'• daemon was not running ({sock_s})')
         return 0
 
-    if studio_mode:
-        import ve_studio as _vs_ui
-        return _vs_ui.run_studio(
-            pathlib.Path(specs[0]).resolve(),
-            port=studio_port,
-            style=co.get('--style'),
-            palette=cli_pal,
-            target=co.get('--target'),
-            col=cli_col,
-            scale=scale,
-            lang=co.get('--lang'),
-            strict=strict,
-            libs=eff_libs,
-            import_format=import_fmt,
-            open_browser=bool(co.get('--open')),
+    # ── Markdown Auto-Sync (--sync-md MUST precede standalone --check!) ──
+    if co.get('--sync-md'):
+        import ve_sync_md as _vsmd
+        if not specs:
+            chet('no Markdown file given for --sync-md: ve.py --sync-md <file.md> [...]')
+        md_fmt = str(co.get('--md-format') or 'png').strip().lower()
+        if md_fmt not in _vsmd.VALID_FORMATS:
+            chet(f"--md-format '{md_fmt}' is not valid. Use: {' '.join(_vsmd.VALID_FORMATS)}")
+        summary = _vsmd.sync_markdown_files(
+            specs,
+            assets_dir=co.get('--assets-dir'),
+            format=md_fmt,
+            include_mermaid=bool(co.get('--include-mermaid')),
+            check=bool(co.get('--check')),
             dry_run=dry_run,
+            force=bool(co.get('--force')),
+            default_style=co.get('--style'),
+            default_palette=co.get('--palette'),
+            default_target=co.get('--target'),
+            collapse_source=bool(co.get('--collapse-source')),
+            strict=strict,
+            scale=scale,
             engine_fn=engine_fn,
         )
+        if json_mode:
+            print(json.dumps(summary.to_dict(), ensure_ascii=False, indent=2))
+        else:
+            print(_vsmd.format_sync_summary(summary))
+        return summary.exit_code
 
+    # ── Standalone environment readiness check (--check without --sync-md) ──
+    if co.get('--check'):
+        return kiem_tra(engine_fn=engine_fn)
+
+    # ── Architecture Diff (--diff OLD NEW or --diff-git ...) ──
+    diff_opt = co.get('--diff')
+    diff_git_opt = co.get('--diff-git')
+    diff_result = None
+    diff_title = co.get('--diff-title') or (co.get('--title') if not co.get('--page') else None)
+    hide_unchanged = bool(co.get('--diff-hide-unchanged'))
     lang = co.get('--lang')
     ra = pathlib.Path(co['--out']).resolve() if co.get('--out') else None
-    targets_list = []
-    seen_out = set()
-    for a in specs:
-        src = pathlib.Path(a).resolve()
-        out = ra or src.parent
-        ten = f'{src.stem}-{lang}' if lang else src.stem
-        out_key = (out, ten)
-        if out_key in seen_out:
-            alt = f'{src.parent.name}-{ten}'
-            n_dup = 2
-            while (out, alt) in seen_out:
-                alt = f'{src.parent.name}-{ten}-{n_dup}'
-                n_dup += 1
-            if not json_mode:
-                print(f'  • duplicate output stem "{ten}" in {out}: writing {src} as "{alt}" to avoid overwriting')
-            ten = alt
-        seen_out.add((out, ten))
-        targets_list.append((src, out, ten))
-
     imported_specs: dict[pathlib.Path, dict] = {}
-    emit_to_stdout = emit_spec == '-'
-    if emit_spec and not import_fmt:
-        chet('--emit-spec requires --from <mermaid|compose|sql|auto>')
-    if emit_to_stdout and json_mode:
-        chet('--emit-spec - cannot be combined with --json (both write JSON to stdout; pass a file path to --emit-spec <file.json>)')
-    if watch_mode and dry_run:
-        chet('--watch cannot be combined with --dry-run / --validate (use --studio --dry-run for live validation)')
-    if import_fmt:
-        import ve_importers as _vi
-        emitted_payloads = []
-        for src, _out, ten in targets_list:
-            raw_text = src.read_text(encoding='utf-8')
-            imp_title = co.get('--title') if (co.get('--title') and not co.get('--page')) else None
-            sp_obj = _vi.import_source(import_fmt, raw_text, filename=src.name, title=imp_title)
-            imported_specs[src] = sp_obj
-            emitted_payloads.append((ten, sp_obj))
+    targets_list = []
+
+    if diff_opt and diff_git_opt:
+        chet('specify either --diff or --diff-git, not both')
+    if (diff_opt or diff_git_opt) and watch_mode:
+        chet('--watch cannot be combined with --diff or --diff-git')
+
+    if diff_opt or diff_git_opt:
+        import ve_diff as _vdiff
+        if diff_opt:
+            if isinstance(diff_opt, list) and len(diff_opt) == 2:
+                old_arg, new_arg = diff_opt
+            elif diff_opt is True and len(specs) == 2:
+                old_arg, new_arg = specs[0], specs[1]
+            else:
+                chet('--diff requires two file paths: ve.py --diff <old> <new>')
+            try:
+                diff_result = _vdiff.diff_files(
+                    old_arg,
+                    new_arg,
+                    fmt=import_fmt,
+                    title=diff_title,
+                    hide_unchanged=hide_unchanged,
+                )
+            except (ValueError, FileNotFoundError, OSError) as exc:
+                chet(str(exc))
+            op = pathlib.Path(old_arg).resolve()
+            np = pathlib.Path(new_arg).resolve()
+            v_src = np
+            out_dir = ra or np.parent
+            stem = f'{op.stem}-vs-{np.stem}-diff'
+        else:
+            g_args = list(diff_git_opt) if isinstance(diff_git_opt, list) else [str(diff_git_opt)]
+            try:
+                if len(g_args) == 1:
+                    rev_a, rev_b, rel_path = _vdiff.parse_git_diff_arg(g_args[0])
+                elif len(g_args) == 3:
+                    rev_a, rev_b, rel_path = g_args[0], g_args[1], g_args[2]
+                else:
+                    chet('--diff-git takes <revA>..<revB>:<path> or <revA> <revB> <path>')
+                diff_result = _vdiff.diff_git(
+                    rev_a,
+                    rev_b,
+                    rel_path,
+                    fmt=import_fmt,
+                    title=diff_title,
+                    hide_unchanged=hide_unchanged,
+                )
+            except (ValueError, FileNotFoundError, OSError) as exc:
+                chet(str(exc))
+            v_src = (pathlib.Path.cwd() / rel_path).resolve()
+            out_dir = ra or pathlib.Path.cwd()
+            stem = f'{pathlib.Path(rel_path).stem}-diff'
+
+        if lang:
+            stem = f'{stem}-{lang}'
+        emit_to_stdout = emit_spec == '-'
+        if emit_to_stdout and json_mode:
+            chet('--emit-spec - cannot be combined with --json')
         if emit_spec:
             if emit_to_stdout:
-                out_obj = emitted_payloads[0][1] if len(emitted_payloads) == 1 else [p[1] for p in emitted_payloads]
-                print(json.dumps(out_obj, ensure_ascii=False, indent=2))
+                print(json.dumps(diff_result.spec, ensure_ascii=False, indent=2))
             else:
                 ep = pathlib.Path(emit_spec).resolve()
-                if len(emitted_payloads) > 1 or ep.is_dir():
+                if ep.is_dir():
                     ep.mkdir(parents=True, exist_ok=True)
-                    for ten, sp_obj in emitted_payloads:
-                        (ep / f'{ten}.json').write_text(
-                            json.dumps(sp_obj, ensure_ascii=False, indent=2) + '\n', encoding='utf-8'
-                        )
+                    ep = ep / f'{stem}.json'
                 else:
                     ep.parent.mkdir(parents=True, exist_ok=True)
-                    ep.write_text(
-                        json.dumps(emitted_payloads[0][1], ensure_ascii=False, indent=2) + '\n', encoding='utf-8'
-                    )
+                ep.write_text(json.dumps(diff_result.spec, ensure_ascii=False, indent=2) + '\n', encoding='utf-8')
+        imported_specs[v_src] = diff_result.spec
+        targets_list = [(v_src, out_dir, stem)]
+        # If --emit-spec - was requested without explicit render output flags, validate only so stdout stays pure JSON
+        if emit_to_stdout and not ra and not co.get('--page') and not co.get('--open') and not co.get('--steps'):
+            dry_run = True
+    else:
+        if not specs:
+            chet('no spec file given: ve.py <spec.json> [...]')
+        for a in specs:
+            if not pathlib.Path(a).is_file():
+                chet(f'spec file not found: {a}')
+        if co.get('--extract-labels'):
+            for a in specs:
+                rut_nhan(pathlib.Path(a).resolve(), co['--extract-labels'])
+            return 0
+        if co.get('--fix'):
+            return _handle_fix_cli(co, specs, cli_col, cli_pal, dry_run, strict, json_mode)
+        if co.get('--sync-layout'):
+            return _handle_sync_layout_cli(co, specs, dry_run, json_mode)
+        if studio_mode:
+            import ve_studio as _vs_ui
+            return _vs_ui.run_studio(
+                pathlib.Path(specs[0]).resolve(),
+                port=studio_port,
+                style=co.get('--style'),
+                palette=cli_pal,
+                target=co.get('--target'),
+                col=cli_col,
+                scale=scale,
+                lang=co.get('--lang'),
+                strict=strict,
+                libs=eff_libs,
+                import_format=import_fmt,
+                open_browser=bool(co.get('--open')),
+                dry_run=dry_run,
+                engine_fn=engine_fn,
+            )
+
+        seen_out = set()
+        for a in specs:
+            src = pathlib.Path(a).resolve()
+            out = ra or src.parent
+            ten = f'{src.stem}-{lang}' if lang else src.stem
+            out_key = (out, ten)
+            if out_key in seen_out:
+                alt = f'{src.parent.name}-{ten}'
+                n_dup = 2
+                while (out, alt) in seen_out:
+                    alt = f'{src.parent.name}-{ten}-{n_dup}'
+                    n_dup += 1
+                if not json_mode:
+                    print(f'  • duplicate output stem "{ten}" in {out}: writing {src} as "{alt}" to avoid overwriting', file=status_stream)
+                ten = alt
+            seen_out.add((out, ten))
+            targets_list.append((src, out, ten))
+
+        emit_to_stdout = emit_spec == '-'
+        if emit_spec and not import_fmt:
+            chet('--emit-spec requires --from <mermaid|compose|sql|k8s|gha|prisma|openapi|terraform|auto> or --diff/--diff-git')
+        if emit_to_stdout and json_mode:
+            chet('--emit-spec - cannot be combined with --json (both write JSON to stdout; pass a file path to --emit-spec <file.json>)')
+        if watch_mode and dry_run:
+            chet('--watch cannot be combined with --dry-run / --validate (use --studio --dry-run for live validation)')
+        if import_fmt:
+            import ve_importers as _vi
+            emitted_payloads = []
+            for src, _out, ten in targets_list:
+                raw_text = src.read_text(encoding='utf-8')
+                imp_title = co.get('--title') if (co.get('--title') and not co.get('--page')) else None
+                sp_obj = _vi.import_source(import_fmt, raw_text, filename=src.name, title=imp_title)
+                imported_specs[src] = sp_obj
+                emitted_payloads.append((ten, sp_obj))
+            if emit_spec:
+                if emit_to_stdout:
+                    out_obj = emitted_payloads[0][1] if len(emitted_payloads) == 1 else [p[1] for p in emitted_payloads]
+                    print(json.dumps(out_obj, ensure_ascii=False, indent=2))
+                    if not ra and not co.get('--page') and not co.get('--open') and not watch_mode and not co.get('--steps'):
+                        dry_run = True
+                else:
+                    ep = pathlib.Path(emit_spec).resolve()
+                    if len(emitted_payloads) > 1 or ep.is_dir():
+                        ep.mkdir(parents=True, exist_ok=True)
+                        for ten, sp_obj in emitted_payloads:
+                            (ep / f'{ten}.json').write_text(
+                                json.dumps(sp_obj, ensure_ascii=False, indent=2) + '\n', encoding='utf-8'
+                            )
+                    else:
+                        ep.parent.mkdir(parents=True, exist_ok=True)
+                        ep.write_text(
+                            json.dumps(emitted_payloads[0][1], ensure_ascii=False, indent=2) + '\n', encoding='utf-8'
+                        )
+
+    schema_mod = legacy_mod if legacy_mod is not None else _vc
+
+    # ── Progressive Storytelling Slides (--steps) ──
+    if co.get('--steps'):
+        return _handle_steps_cli(
+            targets_list, imported_specs, co, cli_col, cli_pal, lang, scale,
+            svg_only, dry_run, strict, json_mode, eff_libs, ctx,
+            schema_mod, engine_fn, cli_animate, out_stream=status_stream,
+        )
 
     json_records = [] if json_mode else None
-    schema_mod = legacy_mod if legacy_mod is not None else _vc
 
     # Pre-flight: parse JSON, validate schema, resolve `extends`, and run `dung` BEFORE launching Chromium!
     if not watch_mode:
@@ -985,11 +1745,16 @@ def chay(co, specs, *, ctx: RenderContext | None = None, engine_fn=None, legacy_
                 for src, out, ten in targets_list]
         if dry_run:
             ok = True
-            dry_stream = sys.stderr if emit_to_stdout else sys.stdout
+            dry_stream = status_stream
             for _src, _out, ten, job in jobs:
                 if sync_legacy and job['ok']:
                     apply_ctx_to_module(job['ctx'], legacy_mod)
                 ok = _dry_run_job(job, ten, strict, json_records, stream=dry_stream) and ok
+                if diff_result is not None and json_records is not None and json_records:
+                    json_records[-1]['diffSummary'] = diff_result.summary.to_dict()
+                    json_records[-1]['markdown'] = diff_result.summary.format_markdown(diff_title)
+            if diff_result is not None and not json_mode:
+                print(f'  • diff: {diff_result.summary.headline()}', file=dry_stream)
             if json_mode and not emit_to_stdout:
                 print(json.dumps(json_records, ensure_ascii=False, indent=2))
             return 0 if ok else 1
@@ -1002,12 +1767,24 @@ def chay(co, specs, *, ctx: RenderContext | None = None, engine_fn=None, legacy_
                     })
                 elif not job['ok']:
                     for err in job['errors']:
-                        print(f'✗ {ten}: {err}')
+                        print(f'✗ {ten}: {err}', file=status_stream)
                     for w in job['warnings']:
-                        print(f'  • {w}')
+                        print(f'  • {w}', file=status_stream)
             if json_mode:
                 print(json.dumps(json_records, ensure_ascii=False, indent=2))
             return 1
+
+        # ── Warm Playwright Daemon Route (--daemon) ──
+        if co.get('--daemon'):
+            handled, rc = _render_via_daemon_batch(
+                jobs, co, cli_col, cli_pal, lang, scale, svg_only, strict,
+                json_mode, eff_libs, imported_specs, daemon_idle_timeout,
+                daemon_sock, cli_animate, out_stream=status_stream,
+                diff_result=diff_result, diff_title=diff_title,
+                emit_to_stdout=emit_to_stdout,
+            )
+            if handled:
+                return rc
 
     eng = (engine_fn or _engine)()
     from playwright.sync_api import sync_playwright
@@ -1071,19 +1848,20 @@ def chay(co, specs, *, ctx: RenderContext | None = None, engine_fn=None, legacy_
                     try:
                         if sync_legacy:
                             apply_ctx_to_module(job['ctx'], legacy_mod)
+                        eff_anim = _resolve_animate_mode(cli_animate, job.get('spec'))
                         ve(exca_pg, base, ten, job['els'], out, job['strat'], job['nguon'], job['them_nhac'],
                            preview_pg=preview_pg, strict=strict, precomputed=job['precomputed'],
-                           ctx=job['ctx'], engine_fn=engine_fn)
+                           ctx=job['ctx'], engine_fn=engine_fn, animate=eff_anim, stream=status_stream)
                     except Loi as e:
-                        print(f'✗ {ten}: {str(e)[2:]}')
+                        print(f'✗ {ten}: {str(e)[2:]}', file=status_stream)
                     except Exception as e:
-                        print(f'✗ {ten}: {type(e).__name__}: {str(e)[:300]}' + (f' | {loi[-1][:200]}' if loi else ''))
+                        print(f'✗ {ten}: {type(e).__name__}: {str(e)[:300]}' + (f' | {loi[-1][:200]}' if loi else ''), file=status_stream)
 
                 last_mt = {}
                 for src, out, ten in targets_list:
                     _render_watch_one(src, out, ten)
                     last_mt[src] = _mtimes(_watch_deps(src, lang, cli_palette=cli_pal_file))
-                print(f'▸ watching {len(targets_list)} spec(s) for changes (Ctrl+C to stop)')
+                print(f'▸ watching {len(targets_list)} spec(s) for changes (Ctrl+C to stop)', file=status_stream)
                 try:
                     while True:
                         time.sleep(0.25)
@@ -1093,7 +1871,7 @@ def chay(co, specs, *, ctx: RenderContext | None = None, engine_fn=None, legacy_
                                 last_mt[src] = cur
                                 _render_watch_one(src, out, ten)
                 except KeyboardInterrupt:
-                    print('\n✓ watch stopped')
+                    print('\n✓ watch stopped', file=status_stream)
                 return 0
 
             for src, out, ten, job in jobs:
@@ -1103,11 +1881,18 @@ def chay(co, specs, *, ctx: RenderContext | None = None, engine_fn=None, legacy_
                     last_ctx = job_ctx
                     if sync_legacy:
                         apply_ctx_to_module(job_ctx, legacy_mod)
+                    eff_anim = _resolve_animate_mode(cli_animate, job.get('spec'))
                     good, svg, w = ve(exca_pg, base, ten, job['els'], out, job['strat'], job['nguon'], job['them_nhac'],
                                       preview_pg=preview_pg, strict=strict, precomputed=job['precomputed'],
-                                      json_records=json_records, ctx=job_ctx, engine_fn=engine_fn)
+                                      json_records=json_records, ctx=job_ctx, engine_fn=engine_fn, animate=eff_anim,
+                                      stream=status_stream)
                     if json_records is not None and json_records:
                         json_records[-1]['spec'] = str(src)
+                        if diff_result is not None:
+                            json_records[-1]['diffSummary'] = diff_result.summary.to_dict()
+                            json_records[-1]['markdown'] = diff_result.summary.format_markdown(diff_title)
+                    elif diff_result is not None:
+                        print(f'  • diff: {diff_result.summary.headline()}', file=status_stream)
                     ok = good and ok
                     hinh.append((ten, svg, w, job['cap']))
                     if not job_ctx.svg_only:
@@ -1120,7 +1905,7 @@ def chay(co, specs, *, ctx: RenderContext | None = None, engine_fn=None, legacy_
                             'elements': 0, 'errors': [msg], 'warnings': [], 'outputs': {},
                         })
                     else:
-                        print(f'✗ {ten}: {msg}')
+                        print(f'✗ {ten}: {msg}', file=status_stream)
                     ok = False
                 except Exception as e:
                     msg = f'{type(e).__name__}: {str(e)[:300]}' + (f' | {loi[-1][:200]}' if loi else '')
@@ -1130,7 +1915,7 @@ def chay(co, specs, *, ctx: RenderContext | None = None, engine_fn=None, legacy_
                             'elements': 0, 'errors': [msg], 'warnings': [], 'outputs': {},
                         })
                     else:
-                        print(f'✗ {ten}: {msg}')
+                        print(f'✗ {ten}: {msg}', file=status_stream)
                     ok = False
             if co.get('--page') and hinh:
                 f = pathlib.Path(co['--page']).resolve()
@@ -1150,7 +1935,7 @@ def chay(co, specs, *, ctx: RenderContext | None = None, engine_fn=None, legacy_
                 else:
                     f.write_text(doc, encoding='utf-8')
                 if not json_mode:
-                    print(f'✓ page with {len(hinh)} figure{"s" if len(hinh) > 1 else ""}: {f}')
+                    print(f'✓ page with {len(hinh)} figure{"s" if len(hinh) > 1 else ""}: {f}', file=status_stream)
                 xem = [f]
         finally:
             if bctx is not None:
@@ -1174,7 +1959,8 @@ def render_spec(spec, out_dir, *, name: str = 'figure', ctx: RenderContext | Non
                 page: bool | str | pathlib.Path = False, standalone: bool = False,
                 dry_run: bool = False, strict: bool = False, base_dir=None,
                 lang: str | None = None, labels: dict | None = None,
-                source=None, quiet: bool = True, engine_fn=None, _pages=None) -> dict:
+                source=None, quiet: bool = True, engine_fn=None, _pages=None,
+                animate: str | bool | None = None, root_dir=None) -> dict:
     """Render a spec (dict, element list, or JSON path) to `out_dir` cleanly without mutating globals.
 
     Designed for in-process callers (Live Studio, MCP servers, tests, pipelines).
@@ -1198,6 +1984,7 @@ def render_spec(spec, out_dir, *, name: str = 'figure', ctx: RenderContext | Non
         active_ctx = ctx.copy() if ctx is not None else RenderContext.from_spec(spec_dict, base_dir=eff_base)
         if standalone:
             active_ctx = active_ctx.copy(standalone_svg=True)
+        eff_anim = _resolve_animate_mode(animate, spec_dict)
     except Loi as e:
         msg = str(e)[2:] if str(e).startswith('✗ ') else str(e)
         return {'ok': False, 'name': name, 'dryRun': dry_run, 'elements': 0,
@@ -1210,7 +1997,8 @@ def render_spec(spec, out_dir, *, name: str = 'figure', ctx: RenderContext | Non
 
     try:
         built = build_spec(src_path if src_path is not None else spec_dict, ctx=active_ctx,
-                           base_dir=eff_base, lang=lang, labels=labels, strict=strict, validate=False)
+                           base_dir=eff_base, lang=lang, labels=labels, strict=strict, validate=False,
+                           root_dir=root_dir)
     except Loi as e:
         msg = str(e)[2:] if str(e).startswith('✗ ') else str(e)
         return {'ok': False, 'name': name, 'dryRun': dry_run, 'elements': 0,
@@ -1259,7 +2047,7 @@ def render_spec(spec, out_dir, *, name: str = 'figure', ctx: RenderContext | Non
         is_ok, svg_raw, w = ve(
             exca_pg, GOC_WEB, name, built['elements'], out_path, built['strategy'], nguon, built['warnings'],
             preview_pg=preview_pg, strict=strict, precomputed=built['precomputed'],
-            json_records=records, ctx=active_ctx, engine_fn=engine_fn,
+            json_records=records, ctx=active_ctx, engine_fn=engine_fn, animate=eff_anim,
         )
         rec = dict(records[-1]) if records else {'ok': is_ok, 'name': name, 'outputs': {}}
         svg_final = embed_standalone_tokens(svg_raw, pal=active_ctx.palette, ctx=active_ctx) if active_ctx.standalone_svg else svg_raw
@@ -1324,3 +2112,156 @@ def render_spec(spec, out_dir, *, name: str = 'figure', ctx: RenderContext | Non
         for w_msg in rec.get('warnings', []):
             print('  •', w_msg)
     return rec
+
+
+# ───────────────────────── Unified CLI Option Parsing & Main ─────────────────────────
+CO = {
+    # Single-value options
+    '--out': 1, '--col': 1, '--lib': 1, '--lang': 1, '--extract-labels': 1, '--page': 1,
+    '--title': 1, '--caption': 1, '--source': 1, '--style': 1, '--target': 1, '--scale': 1,
+    '--palette': 1, '--from': 1, '--emit-spec': 1, '--port': 1,
+    '--daemon-idle-timeout': 1, '--daemon-socket': 1,
+    '--assets-dir': 1, '--md-format': 1,
+    '--diff-title': 1, '--sync-layout': 1, '--fix-rounds': 1, '--animate-mode': 1,
+    # Multi-value / optional-value options
+    '--diff': 'diff',
+    '--diff-git': 'diff-git',
+    '--animate': 'animate',
+    # Boolean flags
+    '--icons': 0, '--presets': 0, '--check': 0, '--open': 0,
+    '--transparent': 0, '--frameless': 0, '--standalone-svg': 0,
+    '--validate': 0, '--dry-run': 0, '--strict': 0, '--watch': 0, '--studio': 0,
+    '--svg-only': 0, '--no-png': 0, '--json': 0,
+    '--fix': 0, '--fix-in-place': 0, '--in-place': 0, '--fix-aggressive': 0,
+    '--daemon': 0, '--daemon-start': 0, '--daemon-stop': 0, '--daemon-status': 0,
+    '--sync-md': 0, '--include-mermaid': 0, '--force': 0, '--collapse-source': 0,
+    '--diff-hide-unchanged': 0,
+    '--no-sync-size': 0, '--detach-relative': 0, '--no-pin-dag': 0,
+    '--steps': 0, '--steps-dim': 0, '--steps-html': 0, '--no-steps-html': 0,
+}
+
+_ANIMATE_CHOICES = frozenset({'flow', 'pulse', 'steps'})
+
+
+def _is_cli_flag(tok: str) -> bool:
+    return tok.startswith('--') or tok in ('-o', '-h')
+
+
+def doc_co(args):
+    """Split argv into `(flags, positional_paths)`.
+
+    Handles:
+      - `-o` alias for `--out`, `--flag=value`, and `--` end-of-flags separator
+      - `--diff OLD NEW` (2 args, or trailing `--diff` with 2 positional paths)
+      - `--diff-git revA..revB:path` (1 arg) OR `--diff-git revA revB path` (3 args)
+      - `--animate [flow|pulse|steps]` (never consumes positional spec paths like `spec.json`)
+    """
+    co, specs, i = {'--lib': []}, [], 0
+    end_flags = False
+    while i < len(args):
+        a = args[i]
+        if end_flags:
+            specs.append(a)
+            i += 1
+            continue
+        if a == '--':
+            end_flags = True
+            i += 1
+            continue
+        if a == '-o':
+            a = '--out'
+        if not a.startswith('--'):
+            specs.append(a)
+            i += 1
+            continue
+        eq_val = None
+        if '=' in a:
+            flag, eq_val = a.split('=', 1)
+            if flag in CO and CO[flag]:
+                a = flag
+        if a not in CO:
+            chet(f"unknown option {a}. Options: {' '.join(CO)}{VS._suggest(a, CO)}")
+        spec_kind = CO[a]
+        if spec_kind == 'animate':
+            if eq_val is not None:
+                mv = eq_val.strip().lower()
+                if mv not in _ANIMATE_CHOICES:
+                    chet(f"--animate '{eq_val}' is not valid. Use: flow pulse steps")
+                co[a] = mv
+            elif (
+                i + 1 < len(args)
+                and args[i + 1].strip().lower() in _ANIMATE_CHOICES
+                and not pathlib.Path(args[i + 1]).is_file()
+            ):
+                i += 1
+                co[a] = args[i].strip().lower()
+            else:
+                co[a] = 'flow'
+        elif spec_kind == 'diff':
+            if eq_val is not None:
+                chet('--diff takes two paths: --diff <old> <new>')
+            if (
+                i + 2 < len(args)
+                and not _is_cli_flag(args[i + 1])
+                and not _is_cli_flag(args[i + 2])
+            ):
+                co[a] = [args[i + 1], args[i + 2]]
+                i += 2
+            elif i + 1 < len(args) and not _is_cli_flag(args[i + 1]):
+                chet('--diff needs two file paths: --diff <old> <new>')
+            else:
+                co[a] = True
+        elif spec_kind == 'diff-git':
+            if eq_val is not None:
+                co[a] = [eq_val]
+            else:
+                if i + 1 >= len(args) or _is_cli_flag(args[i + 1]):
+                    chet('--diff-git needs <revA>..<revB>:<path> or <revA> <revB> <path>')
+                first_v = args[i + 1]
+                if ':' in first_v:
+                    co[a] = [first_v]
+                    i += 1
+                elif (
+                    i + 3 < len(args)
+                    and not _is_cli_flag(args[i + 2])
+                    and not _is_cli_flag(args[i + 3])
+                ):
+                    co[a] = [first_v, args[i + 2], args[i + 3]]
+                    i += 3
+                else:
+                    co[a] = [first_v]
+                    i += 1
+        elif spec_kind == 1:
+            if eq_val is not None:
+                val = eq_val
+            else:
+                if i + 1 >= len(args) or _is_cli_flag(args[i + 1]):
+                    chet(f'{a} needs a value' + (': the source text file. A spec with a "source" key is already checked'
+                                                 ' against that file, no flag needed' if a == '--source' else ''))
+                i += 1
+                val = args[i]
+            if a == '--lib':
+                co[a].append(val)
+            else:
+                co[a] = val
+        else:
+            co[a] = True
+        i += 1
+    return co, specs
+
+
+def main(argv: list[str] | None = None, *, help_text: str | None = None, engine_fn=None, legacy_mod=None) -> int:
+    """Unified CLI entrypoint for `ve` / `scripts/ve.py` / `scripts/ve_render.py`."""
+    args = list(sys.argv[1:] if argv is None else argv)
+    if not args or '-h' in args or '--help' in args:
+        if help_text is not None:
+            print(help_text)
+        else:
+            print(__doc__)
+        return 0
+    try:
+        co, specs = doc_co(args)
+        return chay(co, specs, engine_fn=engine_fn, legacy_mod=legacy_mod)
+    except Loi as e:
+        print(e, file=sys.stderr)
+        return 1

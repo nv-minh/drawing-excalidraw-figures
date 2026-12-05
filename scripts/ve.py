@@ -6,7 +6,14 @@
     python3 scripts/ve.py <spec.json> [--palette default|warm|slate|ocean|pastel|PATH] [--scale N]
     python3 scripts/ve.py <spec.json> [--transparent] [--frameless] [--standalone-svg] [--svg-only|--no-png]
     python3 scripts/ve.py <spec.json> [--validate|--dry-run] [--strict] [--json] [--watch]
-    python3 scripts/ve.py <input> --from mermaid|compose|sql|auto [--emit-spec PATH|-] [--out DIR] [--dry-run]
+    python3 scripts/ve.py <spec.json> --fix [--fix-in-place|-o PATH] [--fix-aggressive] [--dry-run] [--json]
+    python3 scripts/ve.py <spec.json> --daemon [--daemon-idle-timeout 300] | --daemon-start|--daemon-stop|--daemon-status
+    python3 scripts/ve.py --sync-md <doc.md> [...] [--assets-dir DIR] [--include-mermaid] [--md-format png|svg] [--check] [--dry-run] [--force] [--collapse-source]
+    python3 scripts/ve.py <input> --from mermaid|compose|sql|k8s|gha|prisma|openapi|terraform|auto [--emit-spec PATH|-] [--out DIR] [--dry-run]
+    python3 scripts/ve.py --diff <old> <new> [--from FMT] [--diff-hide-unchanged] [--diff-title T] [--emit-spec PATH|-] [--dry-run]
+    python3 scripts/ve.py --diff-git <revA..revB:path> [--diff-hide-unchanged] [--emit-spec PATH|-] [--dry-run]
+    python3 scripts/ve.py <spec.json> --sync-layout <file.excalidraw> [--in-place|-o PATH] [--no-sync-size] [--detach-relative] [--dry-run]
+    python3 scripts/ve.py <spec.json> --steps [--steps-dim] [--steps-html|--no-steps-html] [--animate [flow|pulse|steps]] [--out DIR]
     python3 scripts/ve.py <spec.json> --studio [--port 4321] [--style S] [--palette P] [--open]
     python3 scripts/ve.py --check            check Python, Node, bundle freshness, Playwright, Chromium
     python3 scripts/ve.py --icons            list the available brand logos and vector icons
@@ -62,10 +69,10 @@ from ve_lint import (  # noqa: E402, F401
     _vung, duong_doc, so_voi_nguon,
 )
 from ve_render import (  # noqa: E402, F401
-    DIGIT_FONT, JS, JS_INIT_RENDERER, TRANG, XEM, XEM_FRAMELESS, XEM_SHELL, _dry_run_job,
+    CO, DIGIT_FONT, JS, JS_INIT_RENDERER, TRANG, XEM, XEM_FRAMELESS, XEM_SHELL, _dry_run_job,
     _font_css, _init_browser_pages, _khong_chay, _launch, _mtimes, _phuc_vu,
     _prepare_spec, _resolve_spec_palette, _swap_exca_sentinels, _swap_svg_attr_hex,
-    _watch_deps, code_bg_rects, digits_to_tspans, mask_rects_to_paths, mo, render_spec,
+    _watch_deps, code_bg_rects, digits_to_tspans, doc_co, mask_rects_to_paths, mo, render_spec,
 )
 
 # ───────────────────────── legacy mutable module globals ─────────────────────────
@@ -159,11 +166,11 @@ def kiem_tra():
 
 
 def ve(pg, base, ten, els, ra, strat=None, nguon=None, them_nhac=(), *,
-       preview_pg=None, strict=False, precomputed=None, json_records=None, ctx=None):
+       preview_pg=None, strict=False, precomputed=None, json_records=None, ctx=None, animate=None, stream=None):
     active = ctx if ctx is not None else ctx_from_module(sys.modules[__name__])
     return _vr.ve(pg, base, ten, els, ra, strat, nguon, them_nhac,
                   preview_pg=preview_pg, strict=strict, precomputed=precomputed,
-                  json_records=json_records, ctx=active, engine_fn=_engine)
+                  json_records=json_records, ctx=active, engine_fn=_engine, animate=animate, stream=stream)
 
 
 def _apply_cfg(cfg):
@@ -176,72 +183,9 @@ def chay(co, specs, *, ctx=None):
     return _vr.chay(co, specs, ctx=ctx, engine_fn=_engine, legacy_mod=sys.modules[__name__])
 
 
-# ───────────────────────── CLI parsing & entrypoint ─────────────────────────
-CO = {'--out': 1, '--col': 1, '--lib': 1, '--lang': 1, '--extract-labels': 1, '--page': 1, '--title': 1, '--caption': 1,
-      '--source': 1, '--style': 1, '--target': 1, '--scale': 1, '--palette': 1,
-      '--from': 1, '--emit-spec': 1, '--port': 1,
-      '--icons': 0, '--presets': 0, '--check': 0, '--open': 0,
-      '--transparent': 0, '--frameless': 0, '--standalone-svg': 0,
-      '--validate': 0, '--dry-run': 0, '--strict': 0, '--watch': 0, '--studio': 0,
-      '--svg-only': 0, '--no-png': 0, '--json': 0}
-
-
-def doc_co(args):
-    """Split argv into (flags, spec paths). Unknown flags and missing values are errors, not tracebacks."""
-    co, specs, i = {'--lib': []}, [], 0
-    end_flags = False
-    while i < len(args):
-        a = args[i]
-        if end_flags:
-            specs.append(a)
-            i += 1
-            continue
-        if a == '--':
-            end_flags = True
-            i += 1
-            continue
-        if a == '-o':
-            a = '--out'
-        if not a.startswith('--'):
-            specs.append(a)
-            i += 1
-            continue
-        eq_val = None
-        if '=' in a:
-            flag, eq_val = a.split('=', 1)
-            if flag in CO and CO[flag]:
-                a = flag
-        if a not in CO:
-            chet(f"unknown option {a}. Options: {' '.join(CO)}{VS._suggest(a, CO)}")
-        elif CO[a]:
-            if eq_val is not None:
-                val = eq_val
-            else:
-                if i + 1 >= len(args) or args[i + 1].startswith('--'):
-                    chet(f'{a} needs a value' + (': the source text file. A spec with a "source" key is already checked'
-                                                 ' against that file, no flag needed' if a == '--source' else ''))
-                i += 1
-                val = args[i]
-            if a == '--lib':
-                co[a].append(val)
-            else:
-                co[a] = val
-        else:
-            co[a] = True
-        i += 1
-    return co, specs
-
-
-def main():
-    args = sys.argv[1:]
-    if not args or '-h' in args or '--help' in args:
-        print(__doc__)
-        return 0
-    try:
-        return chay(*doc_co(args))
-    except Loi as e:
-        print(e, file=sys.stderr)
-        return 1
+# ───────────────────────── CLI entrypoint ─────────────────────────
+def main(argv: list[str] | None = None) -> int:
+    return _vr.main(argv=argv, help_text=__doc__, engine_fn=_engine, legacy_mod=sys.modules[__name__])
 
 
 if __name__ == '__main__':
