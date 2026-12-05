@@ -11,12 +11,13 @@ The cases measure what it cannot: whether the figure says the right thing, and w
 | Case | Source | Reader | Main question |
 |---|---|---|---|
 | `kafka-lag-partition`, `mvcc-isolation-level`, `oom-killer-137` | Technical lesson | Developer | Does the figure show the mechanism with real values? |
+| `kien-truc-order-pipeline` | System architecture spec | Onboarding backend dev | Does the rendered PNG (`-light` & `-dark`) show distinct semantic shapes, embedded tech logos, real metrics, and sync vs async paths? |
 | `ghi-chu-ca-nhan`, `giang-day-khai-niem`, `quy-trinh-to-chuc`, `y-tuong-kinh-doanh` | Rough idea, note, process | Varies | Does the figure show the writer's idea in the writer's words? |
 | `nguoi-moi-mat-khau-salt` | Security-adjacent article | Newcomer (parents, high school students) | Can a reader who never programmed answer three questions from the image alone? |
 
 Two kinds of grader:
 
-- **Figure quality** (most graders): files produced, not boxes-and-arrows, real values, color discipline, legible in the column, shows the mechanism or idea.
+- **Figure quality (visual + trace):** `kien-truc-order-pipeline` uses fixed output paths (`hinh-ve/order-pipeline-light.png` and `hinh-ve/order-pipeline-dark.png`) with `focus: { source: file, path: ... }` so LLM graders inspect both light and dark rendered PNGs directly for semantic silhouettes, embedded brand logos, real values, sync/async styling, and dark-mode contrast; the older cases inspect traces for files produced, real values, and color discipline.
 - **Reader understanding** (`nguoi-moi-mat-khau-salt`): the judge is shown the rendered PNG itself, not the trace, and answers as the named reader.
   `03-newcomer-retell` asks the three questions the article answers; it passes only if a parent can read the answers off the image in words the image gives.
   `04-terms-explained` fails any technical term shown with only its name.
@@ -63,4 +64,4 @@ A skill that raises "legible in column" but not "newcomer retell" helps the draw
 - An `llm` grader sees an image when its `focus` is that file: `focus: { source: file, path: hinh-ve/<name>-light.png }`. With `focus: trace` it only sees the first and last messages of the run.
 - Write each `llm` grader as `PASS if ...` / `FAIL if ...`, one property per grader, so a failure names one thing to fix.
 - For a reader-understanding grader, name the reader and what they do NOT know, then ask questions whose answers are in the source.
-- Record what a run taught in `references/lessons-from-runs.md`.
+- Record what a run taught in `docs/design-notes.md` (and distilled rules in `references/lessons-from-runs.md`).

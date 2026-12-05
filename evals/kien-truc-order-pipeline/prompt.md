@@ -5,7 +5,7 @@ timeout_seconds: 900
 allowed_tools: [Read, Glob, Grep, Skill, Write, Edit, Bash]
 ---
 
-Đoạn mô tả kiến trúc hệ thống xử lý đơn hàng dưới đây đang toàn chữ. Hãy vẽ giúp tôi một hình Excalidraw (nhãn tiếng Việt) cho một backend developer mới vào team nhìn phát nhận ra ngay từng loại thành phần (edge/LB, API, cache, database, message queue/stream, object storage, observability) và luồng đồng bộ vs bất đồng bộ. Lưu spec và các file xuất ra vào thư mục `hinh-ve/` ở thư mục làm việc.
+Đoạn mô tả kiến trúc hệ thống xử lý đơn hàng dưới đây đang toàn chữ. Hãy vẽ giúp tôi một hình Excalidraw (nhãn tiếng Việt) cho một backend developer mới vào team nhìn phát nhận ra ngay từng loại thành phần (edge/LB, API, cache, database, message queue/stream, object storage, observability) và luồng đồng bộ vs bất đồng bộ. Đặt tên spec là `order-pipeline.json`, lưu spec và các file xuất ra vào thư mục `hinh-ve/` ở thư mục làm việc.
 
 <bai>
 ## Kiến trúc xử lý đơn hàng (Order Pipeline)

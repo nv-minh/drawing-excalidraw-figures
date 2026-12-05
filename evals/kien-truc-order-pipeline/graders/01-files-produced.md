@@ -1,7 +1,4 @@
 ---
-type: llm
-focus: trace
-weight: 1
+type: file_exists
+path: hinh-ve/order-pipeline-light.png
 ---
-
-There is one .excalidraw file, one .svg file and two preview images -light.png and -dark.png for the same figure.
