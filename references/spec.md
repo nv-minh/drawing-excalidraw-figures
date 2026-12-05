@@ -10,6 +10,11 @@ Contents: [File skeleton](#file-skeleton) · [Common properties](#common-propert
   "caption": "câu 'người đọc THẤY ...' của bước 1",
   "strategy": "vulnerability",
   "iconStyle": "brand",
+  "style": "sketch",
+  "target": "article",
+  "elbow": true,
+  "autoRoute": false,
+  "jumps": false,
   "source": "../bai-goc.md",
   "extends": "buoc-1.json",
   "dimBase": true,
@@ -24,6 +29,12 @@ Contents: [File skeleton](#file-skeleton) · [Common properties](#common-propert
 - `extends`, `dimBase`, `remove` are only for progressive figure series, see [Layout and reuse](#layout-and-reuse).
 - `strategy` is optional: the kind of content (`process-flow` `interaction` `incident` `vulnerability` `architecture` `mechanism` `data-model` `decision` `concept` `knowledge-summary` `note` `life-problem` `idea`). It switches on that kind's checks; see `references/strategies.md`.
 - `iconStyle` is optional: `"brand"` (default — embeds crisp offline SVG brand logos from `assets/tech-logos.json` on a dark-mode-safe `lit-light` pill, falling back to hand-drawn vectors in `assets/icons.json`), `"vector"` (prefers hand-drawn Excalidraw strokes recolored to the active token), or `"none"` (suppresses logo badges, keeping only the geometric silhouette and internal glyph).
+- `style` is optional: `"sketch"` (default — hand-drawn Patrick Hand + `rough: 1`), `"clean"` (crisp architectural `rough: 0` + Nunito + auto rounded `10px` elbow corners, ideal for RFCs, PRDs, slides), or `"blueprint"` (crisp `rough: 0` + sharp schematic rectangles + chamfered `4px` corners). Also settable via `--style`.
+- `target` is optional: `"article"` (default `666px` column, max 888×900), `"docs"` (`1040px`, max 1280×960 for Confluence/Notion/README), `"slide"` (`1180px`, max 1280×680 for 16:9 decks), or `"wide"` (`1200px`, max 1440×960). Also settable via `--target`.
+- `elbow` / `corner` (spec-level or per-arrow): rounds orthogonal turns (`hv`, `vh`, `hvh`, `vhv`, `u-*`, `auto`) with smooth tangent arcs while keeping straight legs dead-straight (`elbow: true` → radius `10`).
+- `autoRoute` (spec-level `true`) / `autoSpread` (default `true`): automatically steers unobstructed `from`/`to` arrows around shapes and distributes multiple unpinned arrows sharing one edge cleanly without overlapping strokes.
+- `jumps` (spec-level `true`) / `jump: true` (per-arrow): inserts a crisp 6px bridge arc where an arrow crosses another arrow.
+- `transparent` / `frameless` / `standaloneSvg` (or CLI `--transparent`, `--frameless`, `--standalone-svg`): export alpha-transparent PNGs (for slides/Figma/Notion), frameless solid PNGs, or self-contained SVGs with inline `@media (prefers-color-scheme: dark)` CSS tokens.
 - `source` is optional: the source text, relative to the spec. The tool lists every number in the figure that it does not contain.
 - `caption` is optional: the step 1 sentence. `--page` prints it under the figure; it is translated with the labels.
 
@@ -71,7 +82,10 @@ An all-caps label such as a Redis command is wider than the 0.52 rule: count cap
 | `fromSide` `toSide` | Force an edge: `top` `right` `bottom` `left` |
 | `fromAt` `toAt` | Position along the edge, 0 to 1, default 0.5. Always name the side too (`fromSide`/`toSide`) when you pin a position: with `fromAt` alone the tool picks the side itself and the arrow can leave from a different edge than planned (three arrows left a container frame from mid-bottom at wrong x and one crossed a neighbouring label) Use when several arrows share one edge. When only one end is pinned, the free end aims at that pinned point, so `toSide: "left"` + `toAt` on a tall target gives a level arrow from a box at that height (before this rule the free end aimed at the target's centre and the arrow sloped) |
 | `bend` | Offset in units to curve the arrow, negative curves the other way. Two opposite arrows between two shapes: give both the same `bend` |
-| `route` | Orthogonal routing: `hv` `vh` `hvh` `vhv`. Add `shift` to move the middle segment |
+| `route` | Orthogonal routing: `hv` `vh` `hvh` `vhv`, U-turn detours `u-top` `u-bottom` `u-left` `u-right` (with `clearance`, default 36), or obstacle-avoiding `auto`. Add `shift` to move the middle segment |
+| `elbow` `corner` | `elbow: true` (or `corner: 10`) rounds 90° turns on routed/multi-point arrows with smooth tangent arcs while keeping straight segments straight |
+| `step` `pill` `protocol` | `step: 1` (optional `stepColor`/`stepAt`) draws a circular numbered step badge on the edge; `protocol: "gRPC"` / `pill: "TLS"` (or `labelStyle: "pill"`) renders a crisp rounded protocol chip on the wire (auto-docks beside `step` on short arrows) |
+| `double` `jump` | `double: true` draws a dual parallel-rail arrow (replication, mTLS tunnel, high-bandwidth channel); `jump: true` inserts a 6px bridge arc over crossing arrows |
 | `points` | Replaces `from`/`to`: a list of absolute coordinates. The path is straight between its points (a flow with corners); add `smooth: true` to round it into a curve |
 | `labelColor` | Color of the label when it should differ from the line (a `muted` amount on a `hot` path) |
 | `text` | Label at the middle of the arrow. Three words at most; an identifier, an endpoint or a step number counts as one word. `\n` gives a second line |
@@ -79,6 +93,18 @@ An all-caps label such as a Redis command is wider than the 0.52 rule: count cap
 | `labelAt` `labelDx` `labelDy` | Any of these turns the label into free text beside the line instead of a label that breaks the line. `labelAt` is a position along the whole drawn path, corners included: 0 to 1 is a fraction of its length, above 1 is units from the start (default 0.5). On a routed arrow check which segment that lands on. `labelDx` `labelDy` offset the label centre from that point; the default puts it above a horizontal segment (4 units clear, measured on Excalidraw's real 1.35 line height) and right of a vertical one. A hand-set `labelDy` on a horizontal segment needs at least half the label's height + 4: 15 for one line at size 16, 26 for two lines. Use on short arrows, on routed arrows whose midpoint is a corner, and on ER edges so the feet stay visible |
 | `id` | With an id, a `note` can point at the arrow's midpoint. Declare the arrow before the note |
 | `axis` | `true` marks the arrow as an axis (a scale, not a relation), so the unlabelled-arrow check of strategies `knowledge-summary`, `life-problem`, `idea` skips it. The `axis` and `plot` macros set it |
+
+### `fanout` `fanin` `pair`: high-level architecture connectors
+
+```json
+{"t":"fanout","from":"lb","to":[{"id":"s1","text":"/orders"},{"id":"s2","text":"/items"}],"color":"l4","step":2,"corner":10}
+{"t":"fanin","from":["s1","s2","s3"],"to":"pg","text":"SQL","labelStyle":"pill"}
+{"t":"pair","from":"api","to":"rd","req":"GET","res":"HIT 2ms","color":"l4","resColor":"node"}
+```
+
+- `fanout` draws one shared trunk + spine with cleanly aligned rounded branches to `to: [...]` (strings or `{"id", "text", "color", "dashed", "step", "pill"}`).
+- `fanin` mirrors it: merges `from: [...]` into one spine and enters `to` with a single clean trunk arrowhead.
+- `pair` draws two parallel (or `curved: true` symmetric) request/reply arrows (`req`, `res`, `reqColor`, `resColor`, `reqDashed`, `resDashed`, `reqStep`, `resStep`, `reqPill`, `resPill`).
 
 ### `line`
 
@@ -134,8 +160,12 @@ See `references/component-catalog.md` and `python3 scripts/ve.py --presets` for 
 | `cluster` | Cloud-native / CNCF orchestration | `kind`: `pod` (hexagon enclosing 2 containers), `controlplane` (hexagon hub + 6 spokes), `nodegroup` (dashed elastic frame + `↔` scale bar). `labelPos`, `icon` |
 | `bus` | Realtime channels, event backbones & IPC | `kind`: `eventbus` (thick double-railed bar + top/bottom tap stubs), `socket` (full-duplex `⇄` pill conduit), `ipc` (6-slot circular ring buffer). `labelPos`, `icon` |
 | `person` | Stick figure | No `w`, only `h`. Label sits below |
-| `doc` | Sheet with a folded corner: file, config, schema, document | `icon` |
-| `frame` | Boundary frame (VPC, K8s cluster, Region, Subnet, Zone), title at top-left | `title` `titleColor` `dashed` `icon` (placed neatly beside the title) |
+| `doc` | Sheet with a folded corner: file, config, schema, document | `icon` (anchored bottom-right), `tag`/`tags` |
+| `frame` | Boundary frame (VPC, K8s cluster, Region, Subnet, Zone), title at top-left | `title` `titleColor` `sub` (top-right CIDR/region tag) `zone` (`vpc` `subnet-public` `subnet-private` `dmz` `cluster` `region` `az` `external`) `contains` (auto-fit list of child ids, supports nesting + `padding`) `dashed` `icon` |
+| `boundary` | Trust Boundary / security perimeter divider line with pill badge | Vertical (`x`, `y1`, `y2`), horizontal (`dir: "x"`, `x1`, `x2`, `y`), or auto-placed `between: ["id1", "id2"]` (`extend`, `text`, `color`, `labelPos`) |
+| `callout` | Zoom-in magnifier cone joining an overview element to a detail `frame` | `from`, `to`, `color`, `weight` (emits two dashed corner-to-corner projection lines) |
+
+Every component and shape (`node`, `box`, `db`, `cache`, `service`, etc.) also accepts **`tag` / `tags`** (`"tag": "PRIMARY"` or `"tags": [{"text": "×3", "color": "l4", "pos": "tl"}]`) to attach compact status/metric pills that auto-avoid corner icons and group with the component in `.excalidraw`. Every composite component automatically receives Excalidraw `groupIds` and every `from`/`to` arrow receives native `startBinding`/`endBinding` + `boundElements` in `.excalidraw` so dragging any component on excalidraw.com moves its parts and arrows together.
 
 ```json
 {"t":"node","preset":"postgres","id":"pg","x":560,"y":14,"text":"PostgreSQL\norders"}
@@ -304,6 +334,7 @@ Fragments and separators are entries in the same `messages` list:
   A self-message right after a frame opens moves up 20 units, since it has no label above its line (ds3 queue 2: a `break` holding one self-message had an empty band under its header).
   Anywhere else it moves up 12 units, so the loop sits as close to the call that triggers it as to the reply after it.
 - `"lost": true` on a message draws a request that stops short with an X: the call that never gets a reply. Use it for timeouts, then a self-message or a `note` for what the caller does next.
+- **Activation bars & sync/async arrowheads:** Add `{"activate": "api", "color": "l4"}` / `{"deactivate": "api"}` entries, or inline `"activate": true` / `"deactivate": true` on call/reply messages to draw crisp 12px vertical activation bars centered on the lifeline (arrowheads auto-dock to the bar's outer edge). Set `"sync": true` for filled UML `triangle` arrowheads or `"async": true` for open dashed arrowheads.
 - A `note` entry takes `over` (default: first to last actor), `color` and `fill`. It is a dashed `muted` box reaching 40 units past the lifelines it covers on each side; inside a fragment it shrinks to stay within the frame.
   Its width comes from `over`, not from the text: over one actor it is only 80 wide, so a longer note needs a second actor in `over`.
   Note text may take `\n`: the box grows by 15 × 1.35 per line and the next message moves down with it (before the aws1 run it stayed 34 tall and Excalidraw grew it over the next message).
@@ -383,7 +414,7 @@ Place other elements on top using normal coordinates.
 ```
 
 - A node sits at the centre of its `lane` column on grid row `row`. `dx` `dy` nudge it. Two nodes may share a row in different lanes.
-- `kind`: `step` (default, rounded box), `decision` (diamond), `merge` (small diamond), `start` (filled dot), `end` (ringed dot), `bar` (a solid fork/join bar, 90 × 8 unless `w` `h` say otherwise).
+- `kind`: `step` (default, rounded box), `decision` (diamond), `merge` (small diamond), `start` (filled dot), `end` (ringed dot), `bar` (a solid fork/join bar, 90 × 8 unless `w` `h` say otherwise), or any semantic component kind (`db`, `cache`, `bucket`, `queue`, `pipe`, `service`, `gateway`, `window`, `cloud`, `monitor`, `ai`, etc.). Nodes also accept `preset` (e.g. `"preset": "postgres"`), `icon`/`logo`, and `tag`/`tags`.
 - A `bar` marks work that runs in parallel: one edge into it and several out is a fork, several in and one out is a join. Centre it on the middle of the branches with `dx` and widen it with `w` so it spans them. Edges that meet at a bar share the trunk on purpose, so the same-direction nudge skips them.
 - Nodes take `text w h size color fill fillStyle dashed textColor`. Macro defaults: `nw` 150, `nh` 56, `size` 16; `nh` is a minimum, a node grows with its lines (two lines at size 15 come out 64 tall), so compute row gaps from the grown height.
 - `n` on a node puts a numbered `badge` on its top-left corner (`badgeColor`, default `l2`; `badgeSize`, default 15, which stays at 12px or more up to about 830 units wide): the step numbers strategy `process-flow` asks for, without writing `1.` into the text.
@@ -425,6 +456,21 @@ Put `cross` and `check` at a shape's **corner**, never on top of text.
 A top-right corner sits right under any title written above the box: the tool reports a mark lying on free text (the cross ran over the end of a section title).
 
 ## Layout and reuse
+
+### Relative positioning & auto-fit `frame`
+
+Instead of hand-computing every `x, y`, any element can position relative to an earlier placed element's `id`:
+
+```json
+{"t":"node","preset":"browser","id":"cl","x":0,"y":100}
+{"t":"node","preset":"nginx","id":"lb","rightOf":"cl","gap":80}
+{"t":"node","preset":"nestjs","id":"api","rightOf":"lb","gap":80}
+{"t":"node","preset":"postgres","id":"pg","below":"api","gap":40}
+{"t":"frame","id":"vpc","zone":"vpc","title":"Prod VPC","sub":"10.0.0.0/16","contains":["lb","api","pg"],"padding":24}
+```
+
+- Directives: `rightOf`, `leftOf`, `below`, `above` (with `gap`, default 64 horizontal / 48 vertical), `alignX`/`alignY`/`alignLeft`/`alignRight`/`alignTop`/`alignBottom`, `centerX`/`centerY` (list of ids), plus `dx`/`dy` fine nudge. `below` automatically clears bottom labels on shapes like `db`/`gateway`.
+- Auto-fit `frame` with `contains: [...]` computes its own bounding box (including top header headroom and minimum header width for `title` + `sub`), supports nested frames topologically, and draws behind its children (`under: true`).
 
 ### `row` / `col`: even spacing
 
@@ -484,6 +530,9 @@ python3 scripts/ve.py a.json --lib aws.excalidrawlib
 python3 scripts/ve.py --icons                   # list 194 brand SVG logos + 188 vector icons
 python3 scripts/ve.py --presets                 # list 258 technical presets grouped by domain
 python3 scripts/ve.py a.json --col 1100          # preview and font check at another column width
+python3 scripts/ve.py a.json --style clean --target slide --transparent   # crisp Nunito style, 16:9 slide bounds, alpha PNG
+python3 scripts/ve.py a.json --style blueprint --frameless                # sharp CAD schematic, solid frameless PNG
+python3 scripts/ve.py a.json --standalone-svg    # embed light/dark CSS tokens directly inside .svg (works on GitHub/Notion)
 python3 scripts/ve.py a.json b.json --page bai.html --title "Base64" --caption "Hai hình cho người mới"
 python3 scripts/ve.py a.json --extract-labels en # writes a.en.labels.json
 python3 scripts/ve.py a.json --lang en           # renders a-en.svg, a-en-light.png ... from that file

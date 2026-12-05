@@ -207,6 +207,7 @@ Conventions for shapes, color, layout, arrows: `references/visual-language.md`.
 
 Five things to remember even before opening those files:
 
+- **Smart connectors & layout.** Use `elbow: true` (rounded orthogonal corners), `route: "auto"` or `u-top`/`u-bottom` detours, `fanout`/`fanin` bus connectors, `pair` (parallel request/reply), `step`/`protocol` edge badges, `double: true` (replication/mTLS), relative placement (`rightOf`/`below`/`centerY`), auto-fit `frame` (`contains`, `zone`, `sub`), `boundary` (Trust Boundary), `callout` (zoom cone), and `tag`/`tags` status pills instead of manually tweaking raw coordinates and colliding arrows. In `sequence`, use `activate`/`deactivate` bars and `sync`/`async` heads; in `swimlane`, use `preset` directly on technical nodes.
 - **Shape & icon match the component.** Never draw a database, cache, queue, stream, load balancer, gateway, object bucket, network appliance, CI/CD pipeline, data lakehouse, or client as identical rounded boxes. Use `{"t": "node", "preset": "..."}` (258 presets across 15 domains) or the 20 dedicated component macros (`db`, `cache`, `bucket`, `queue`, `pipe`, `gateway`, `service`, `stack`, `window`, `cloud`, `monitor`, `ai`, `rack`, `net`, `eip`, `repo`, `lake`, `ledger`, `cluster`, `bus`) with matching tech logos (`icon`/`logo`) — and type `sequence` actors (`preset`/`kind`/`icon`) too. Full table: `references/component-catalog.md` (`ve.py --presets`).
 - **Real values beat generic names.** `user:1`, `1 023`, `429`, `POST /orders` instead of "key", "n", "error", "request".
   A figure with real values teaches; a figure of generic labels only names things.
@@ -236,6 +237,9 @@ Many nudges carry the fix: a crossing arrow names the `route` or `bend` that cle
 
 Other options, all in `references/spec.md` under Command line:
 
+- `--style sketch|clean|blueprint` switches between whiteboard sketch (default Patrick Hand), crisp architectural Nunito (`clean`, great for RFCs/PRDs/slides), and sharp schematic `blueprint`.
+- `--target article|docs|slide|wide` sets column width and aspect limits (`article` 666px, `docs` 1040px, `slide` 16:9 1180×680, `wide` 1200px).
+- `--transparent` / `--frameless` exports clean PNGs without outer card frames (alpha-transparent PNG for slides/Notion/Figma); `--standalone-svg` inlines light/dark `@media` CSS tokens directly into `.svg`.
 - `--page out.html` (or `out.pdf`) puts every rendered figure on one page, each with its `caption`, under a shared `--title` and `--caption`.
 - `--extract-labels en` writes `<spec>.en.labels.json` with every label; translate its values, then `--lang en` renders `<spec>.en-*.png` without touching the spec.
 
@@ -287,9 +291,9 @@ Which file to hand over depends on where the figure goes:
 
 | Destination | Use |
 |---|---|
-| Markdown on GitHub, a chat, a slide, a doc tool | `-light.png` (or `-dark.png` for a dark slide) |
-| A web page you control | `.svg` plus `dist/assets/tokens.css`, which defines the color tokens for both themes |
-| Someone who will keep editing by hand | `.excalidraw`, opens on excalidraw.com |
+| Markdown on GitHub, a chat, a slide, a doc tool | `-light.png` (or `-dark.png` for a dark slide; add `--transparent` for slides/Notion/Figma or `--standalone-svg` for auto light/dark SVG) |
+| A web page you control | `.svg` plus `dist/assets/tokens.css`, which defines the color tokens for both themes (or `--standalone-svg` for self-contained SVG) |
+| Someone who will keep editing by hand | `.excalidraw`, opens on excalidraw.com with grouped components (`groupIds`) and bound arrows (`startBinding`/`endBinding`) |
 
 A site that already has its own figure pipeline and checker (for example a docs site that embeds token SVG through a fence and runs a contrast check) keeps its own rules: follow them, and run its checker after copying the SVG in.
 When the destination is unclear, ask the person who gave the task; when nobody can be asked, leave the files next to the spec and say so.

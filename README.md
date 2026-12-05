@@ -16,8 +16,9 @@ fig-dark.png     preview, dark theme
 
 **Why it is worth using:**
 
-- **Keeps editing** - `.excalidraw` opens on excalidraw.com, drag and tweak like any hand-drawn scene
-- **Two correct themes** - SVG colored by tokens, never wrong in dark mode
+- **Keeps editing smoothly** - `.excalidraw` opens on excalidraw.com with composite components grouped (`groupIds`) and arrows natively bound (`startBinding`/`endBinding`), so dragging any component moves its parts and connected arrows together
+- **Two correct themes & 3 visual styles** - SVG colored by tokens (plus `--standalone-svg` for self-contained light/dark SVG on GitHub/Notion), `--style sketch | clean | blueprint`, `--target article | docs | slide | wide`, and `--transparent` / `--frameless` PNGs for slides/Figma
+- **Smart connectors & layout** - rounded elbow bends (`elbow: true`), U-turn detours (`u-top`/`u-bottom`), obstacle-avoiding `route: "auto"`, automatic port spreading, `fanout`/`fanin` bus connectors, parallel `pair` req/res, `double` replication lines, `step`/`protocol` edge pills, line-jump bridges, relative positioning (`rightOf`/`below`/`centerY`), auto-fit `frame` (`contains`, `zone`, `sub`), `boundary` (Trust Boundary), `callout` zoom cones, component `tag` pills, `sequence` activation bars & sync/async heads, and semantic `preset` nodes in `swimlane`
 - **20 semantic technical shape families & 194 offline brand logos** - databases draw as 3-disc cylinders (`db`), caches as layered RAM slabs (`cache`), object stores as buckets (`bucket`), queues as EIP open-ended channels (`queue`), streams as partitioned pipes (`pipe`), load balancers as fan-out hexagons (`gateway`), plus hardware/GPU racks (`rack`), Cisco L2/L3 network symbols (`net`), EIP routers/splitters/filters/webhooks (`eip`), DevOps Git/CI-CD/registry/flags (`repo`), data warehouse/lakehouse/BI (`lake`), blockchain/WAL/Merkle (`ledger`), CNCF pods/fleets (`cluster`), and event buses/WebSockets/ring buffers (`bus`) — with 258 one-line `node` presets and typed sequence actors
 - **Fully offline after setup** - engine, fonts, 194 brand SVG logos, and 188 vector icons live in the repo; build the Excalidraw bundle once with Node, then rendering needs no API and no network
 - **A gatekeeping tool** - blocks overflowing text, arrows through boxes and off-token colors at render time; the rest is your eye's call
@@ -140,6 +141,8 @@ A few utilities come with it:
 python3 scripts/ve.py --presets                              # list 258 technical presets across 15 domains
 python3 scripts/ve.py --icons                                # list 194 offline brand SVG logos + 188 vector icons
 python3 scripts/ve.py spec.json --open                       # render, then open both PNGs
+python3 scripts/ve.py spec.json --style clean --target slide --transparent   # crisp Nunito, 16:9 slide bounds, alpha PNG
+python3 scripts/ve.py spec.json --style blueprint --frameless --standalone-svg # sharp schematic + self-contained light/dark SVG
 python3 scripts/ve.py a.json b.json --page post.html \
     --title "Base64 for newcomers" --caption "Two figures, read in order"   # several figures on one page; .pdf works too
 python3 scripts/ve.py spec.json --extract-labels en          # pull every label into spec.en.labels.json to translate
@@ -222,7 +225,7 @@ See all 32 figures on the [comparison page](https://drawing-excalidraw-figures.v
 
 ```
 SKILL.md            the full skill brief - the agent reads this file
-scripts/ve.py       renderer: spec JSON -> 4 files (plus scripts/ve_components.py semantic shapes & presets)
+scripts/ve.py       renderer: spec JSON -> 4 files (plus ve_components.py shapes/presets, ve_connectors.py routing/bindings, ve_layout.py smart layout/zones)
 engine/             the real render engine (Excalidraw + Playwright Chromium)
 .cache/             local Excalidraw bundle built via `npm install && npm run bundle` (`scripts/excalidraw-bundle.mjs`)
 assets/             tech-logos.json (194 brand SVG logos) + icons.json (188 vector icons) + Nunito, Patrick Hand, IBM Plex Mono fonts
@@ -236,7 +239,7 @@ docs/               landing page + the four-model comparison
 ## Tests
 
 Setup: `npm install && npm run bundle` and `pip install -r requirements.txt pytest` (the golden render additionally needs `playwright install chromium`).
-`python3 -m pytest` runs 239 tests: units for the color system (`engine/theme.py`), the token gate and spec compiler (`scripts/ve.py`), semantic shapes/presets/logos/typed sequence actors/lints (`scripts/ve_components.py`, `scripts/build_logos.py`), element-naming spec errors, fix suggestions, dark-mode contrast checks, untranslated-label detection, the flow macro, label translation, the multi-figure page, icon building (`scripts/build_icons.py`), and a golden render that runs the real `ve.py` over all 30 examples, then checks for off-token colors, raw lit hexes, valid `.excalidraw` scenes, and embedded SVG logo files.
+`python3 -m pytest` runs 284 tests: units for the color system (`engine/theme.py`), the token gate and spec compiler (`scripts/ve.py`), semantic shapes/presets/logos/typed sequence actors/lints (`scripts/ve_components.py`, `scripts/build_logos.py`), connectors/routing/auto-spread/edge-pills/Excalidraw bindings (`scripts/ve_connectors.py`), smart layout/zones/tags/sequence activations/swimlane presets (`scripts/ve_layout.py`), styles/targets/exports, element-naming spec errors, fix suggestions, dark-mode contrast checks, untranslated-label detection, the flow macro, label translation, the multi-figure page, icon building (`scripts/build_icons.py`), and a golden render that runs the real `ve.py` over all 30 examples, then checks for off-token colors, raw lit hexes, valid `.excalidraw` scenes, and embedded SVG logo files.
 Skip the render (~80 seconds): `python3 -m pytest -m "not slow"`.
 GitHub Actions runs the whole suite in `.github/workflows/tests.yml` (building the bundle with Node before running pytest).
 
