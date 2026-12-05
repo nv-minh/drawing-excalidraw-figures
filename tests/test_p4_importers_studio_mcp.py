@@ -569,7 +569,10 @@ class TestMcpServerInProcess:
         r_list = srv.handle_message({'jsonrpc': '2.0', 'id': 3, 'method': 'tools/list'})
         tools = r_list['result']['tools']
         tool_names = [t['name'] for t in tools]
-        assert tool_names == ['validate_spec', 'search_presets', 'import_source', 'render_diagram']
+        assert tool_names == [
+            'validate_spec', 'search_presets', 'import_source', 'render_diagram',
+            'autofix_spec', 'diff_diagrams',
+        ]
         for t in tools:
             assert 'inputSchema' in t and t['inputSchema']['type'] == 'object'
 
@@ -676,7 +679,7 @@ class TestMcpServerSubprocessStdio:
         assert [r['id'] for r in resps] == [1, 2, 3, 4]
         assert resps[0]['result']['serverInfo']['name'] == 'drawing-excalidraw-figures'
         assert resps[1]['result'] == {}
-        assert len(resps[2]['result']['tools']) == 4
+        assert len(resps[2]['result']['tools']) == 6
         imp_payload = json.loads(resps[3]['result']['content'][0]['text'])
         assert imp_payload['ok'] is True and imp_payload['spec']['layout'] == 'dag-lr'
 
