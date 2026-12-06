@@ -15,9 +15,38 @@ import copy
 import math
 import zlib
 
+import ve_routing as VROUTE
+
 ORTHO_ROUTES = ('hv', 'vh', 'hvh', 'vhv', 'u-top', 'u-bottom', 'u-left', 'u-right')
+ASTAR_ROUTE = 'astar'
 U_ROUTES = {'u-top': 'top', 'u-bottom': 'bottom', 'u-left': 'left', 'u-right': 'right'}
 BINDABLE_TYPES = ('rectangle', 'ellipse', 'diamond')
+
+
+def polyline_segments(pts):
+    """Return consecutive `(p0, p1)` segments from a polyline `pts`."""
+    if not pts or len(pts) < 2:
+        return []
+    return [(tuple(pts[k]), tuple(pts[k + 1])) for k in range(len(pts) - 1)]
+
+
+class SegmentTracker:
+    """Mutable tracker of already-routed arrow segments for parallel channel separation."""
+
+    def __init__(self, initial=None):
+        self._segments = list(initial) if initial else []
+
+    def add_polyline(self, pts):
+        self._segments.extend(polyline_segments(pts))
+
+    def __iter__(self):
+        return iter(self._segments)
+
+    def __len__(self):
+        return len(self._segments)
+
+    def __bool__(self):
+        return bool(self._segments)
 
 
 # ───────────────────────── geometry helpers ─────────────────────────
@@ -255,12 +284,154 @@ def _slides_along_border(pts, a, b):
     return _near_edge(pts[0], pts[1], a) or _near_edge(pts[-2], pts[-1], b)
 
 
-def auto_route_arrow(e, a, b, than, base_duong, xuyen_fn):
-    """Choose the shortest obstacle-free route for `route: "auto"`."""
+def _record_routed_segments(pts, existing_segments, record_segments):
+    if not pts or len(pts) < 2:
+        return
+    if isinstance(existing_segments, SegmentTracker):
+        existing_segments.add_polyline(pts)
+    elif record_segments and isinstance(existing_segments, list):
+        existing_segments.extend(polyline_segments(pts))
+
+
+def _try_astar_route(e, a, b, than, *, existing_segments=None, hinh=None, allow_strip_spread=True):
+    """Invoke `ve_routing.route_arrow_astar` for arrow spec `e` between shapes `a` and `b`."""
+    frm_id = e.get('from') or '__src'
+    to_id = e.get('to') or '__dst'
+    if frm_id == to_id:
+        return None
+    if isinstance(hinh, dict) and frm_id in hinh and to_id in hinh:
+        hinh_map = hinh
+    else:
+        hinh_map = {frm_id: a, to_id: b}
+
+    clr_raw = e.get('clearance', 14.0)
+    try:
+        clr = float(clr_raw) if not isinstance(clr_raw, bool) else 14.0
+        if not math.isfinite(clr) or clr < 0.0:
+            clr = 14.0
+    except (TypeError, ValueError):
+        clr = 14.0
+
+    max_exp = e.get('maxExpansions', 4000)
+    if isinstance(max_exp, bool) or not isinstance(max_exp, int) or max_exp <= 0:
+        max_exp = 4000
+
+    def _safe_at(raw_v):
+        if isinstance(raw_v, bool):
+            return 0.5
+        try:
+            fv = float(raw_v)
+            return fv if math.isfinite(fv) else 0.5
+        except (TypeError, ValueError):
+            return 0.5
+
+    fs = e.get('fromSide')
+    ts = e.get('toSide')
+    fa = _safe_at(e.get('fromAt', 0.5))
+    ta = _safe_at(e.get('toAt', 0.5))
+    pts = VROUTE.route_arrow_astar(
+        hinh_map,
+        frm_id,
+        to_id,
+        from_side=fs,
+        to_side=ts,
+        from_at=fa,
+        to_at=ta,
+        clearance=clr,
+        existing_segments=existing_segments,
+        obstacles=than,
+        max_expansions=max_exp,
+    )
+    if pts is not None and len(pts) >= 2:
+        return pts
+
+    if allow_strip_spread and (e.get('_spread_from') or e.get('_spread_to')):
+        fs2 = None if e.get('_spread_from') else fs
+        ts2 = None if e.get('_spread_to') else ts
+        fa2 = 0.5 if e.get('_spread_from') else fa
+        ta2 = 0.5 if e.get('_spread_to') else ta
+        pts2 = VROUTE.route_arrow_astar(
+            hinh_map,
+            frm_id,
+            to_id,
+            from_side=fs2,
+            to_side=ts2,
+            from_at=fa2,
+            to_at=ta2,
+            clearance=clr,
+            existing_segments=existing_segments,
+            obstacles=than,
+            max_expansions=max_exp,
+        )
+        if pts2 is not None and len(pts2) >= 2:
+            return pts2
+    return None
+
+
+def astar_route_arrow(
+    e,
+    a,
+    b,
+    than,
+    base_duong,
+    xuyen_fn,
+    *,
+    existing_segments=None,
+    hinh=None,
+    record_segments=False,
+):
+    """Route an arrow explicitly using Orthogonal A* (`route: "astar"`), falling back to `auto_route_arrow`."""
+    pts = _try_astar_route(e, a, b, than, existing_segments=existing_segments, hinh=hinh)
+    if pts is not None:
+        _record_routed_segments(pts, existing_segments, record_segments)
+        return pts, True
+    fallback = {k: v for k, v in e.items() if k != 'route'}
+    return auto_route_arrow(
+        fallback,
+        a,
+        b,
+        than,
+        base_duong,
+        xuyen_fn,
+        existing_segments=existing_segments,
+        hinh=hinh,
+        record_segments=record_segments,
+        _skip_astar=True,
+    )
+
+
+def auto_route_arrow(
+    e,
+    a,
+    b,
+    than,
+    base_duong,
+    xuyen_fn,
+    *,
+    existing_segments=None,
+    hinh=None,
+    record_segments=False,
+    _skip_astar=False,
+):
+    """Choose the shortest obstacle-free route for `route: "auto"` (or dispatch `route: "astar"`)."""
+    if e.get('route') == ASTAR_ROUTE and not _skip_astar:
+        return astar_route_arrow(
+            e,
+            a,
+            b,
+            than,
+            base_duong,
+            xuyen_fn,
+            existing_segments=existing_segments,
+            hinh=hinh,
+            record_segments=record_segments,
+        )
+
     base = {k: v for k, v in e.items() if k not in ('route', 'shift', 'bend', 'clearance')}
     # 1. Straight path first if completely unobstructed
     p_str, _ = base_duong(base, a, b)
     if xuyen_fn(p_str, a, b, than, co=-8) is None:
+        _record_routed_segments(p_str, existing_segments, record_segments)
         return p_str, False
 
     # Strip auto-spread synthetic sides when exploring alternate routing families so they never slide along borders
@@ -305,9 +476,25 @@ def auto_route_arrow(e, a, b, than, base_duong, xuyen_fn):
                 best_len = score
                 best = (pts, sharp)
     if best is not None:
+        _record_routed_segments(best[0], existing_segments, record_segments)
         return best
 
-    # Fallback: curved bend detours — test sampled quadratic Bezier curve (not just control polygon)
+    # Intelligent Orthogonal A* fallback when standard templates + shifts + U-turns still pierce an obstacle
+    if not _skip_astar:
+        astar_pts = _try_astar_route(
+            alt_base,
+            a,
+            b,
+            than,
+            existing_segments=existing_segments,
+            hinh=hinh,
+            allow_strip_spread=True,
+        )
+        if astar_pts is not None and xuyen_fn(astar_pts, a, b, than, co=0) is None:
+            _record_routed_segments(astar_pts, existing_segments, record_segments)
+            return astar_pts, True
+
+    # Fallback: curved bend detours -- test sampled quadratic Bezier curve (not just control polygon)
     for bnd in (55, -55, 95, -95, 145, -145, 200, -200):
         pts, sharp = base_duong(dict(alt_base, bend=bnd), a, b)
         if len(pts) == 3:
@@ -318,10 +505,13 @@ def auto_route_arrow(e, a, b, than, base_duong, xuyen_fn):
         else:
             curve_pts = pts
         if xuyen_fn(curve_pts, a, b, than, co=-8) is None:
+            _record_routed_segments(pts, existing_segments, record_segments)
             return pts, sharp
 
     # Final fallback: standard orthogonal route
-    return base_duong(dict(alt_base, route='hvh' if horiz else 'vhv'), a, b)
+    pts_fb, sharp_fb = base_duong(dict(alt_base, route='hvh' if horiz else 'vhv'), a, b)
+    _record_routed_segments(pts_fb, existing_segments, record_segments)
+    return pts_fb, sharp_fb
 
 
 # ───────────────────────── auto port spread ─────────────────────────
@@ -358,7 +548,7 @@ def spread_arrow_ports(els, hinh, auto_route=False):
         ca = (A['x'] + A['w'] / 2, A['y'] + A['h'] / 2)
         cb = (B['x'] + B['w'] / 2, B['y'] + B['h'] / 2)
         r = e.get('route')
-        is_ortho = (r in ORTHO_ROUTES) or (r == 'auto') or (auto_route and r is None)
+        is_ortho = (r in ORTHO_ROUTES) or (r in ('auto', ASTAR_ROUTE)) or (auto_route and r is None)
         # Source end
         if e.get('fromAt') is None:
             fs = e.get('fromSide') or (U_ROUTES[r] if r in U_ROUTES else _infer_side(A, *cb))

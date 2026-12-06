@@ -1,26 +1,33 @@
-"""Zero-dependency Sugiyama-style layered DAG auto-layout engine for `scripts/ve.py`.
+"""Zero-dependency auto-layout engine (`dag-lr`, `dag-tb`, `dag-auto`, `radial`, `grid`) for `scripts/ve.py`.
 
-Triggered when a spec specifies `"layout": "dag-lr"`, `"layout": "dag-tb"`, or
-`"layout": "dag-auto"` (or a config dict
-`{"mode": "dag-lr"|"dag-tb"|"dag-auto", "rankGap": 90, "nodeGap": 44, "pad": 24, "align": "center", "labelAwareGap": true}`).
+Triggered when a spec specifies `"layout": "dag-lr" | "dag-tb" | "dag-auto" | "radial" | "grid"`
+(or a config dict such as:
+  `{"mode": "dag-lr"|"dag-tb"|"dag-auto", "rankGap": 90, "nodeGap": 44, "pad": 24, "align": "center", "labelAwareGap": true}`
+  `{"mode": "radial", "center": "<node_id>", "radius": 220, "ringGap": 160}`
+  `{"mode": "grid", "cols": 3, "gapX": 60, "gapY": 50}`).
 
 Pipeline:
   1. Collect layable nodes (elements with an `id`, excluding connectors, zones, overlays, and
      relative-positioned elements) and measure their full visual bounds (including below-labels,
      icons, tags, and preset defaults).
   2. Extract directed edges from `arrow`, `pair`, `fanout`, and `fanin`.
-  3. Break cycles via deterministic DFS back-edge reversal strictly for topological ranking
-     (actual arrow `from`/`to` directions are never altered).
-  4. Partition weakly connected components, assign longest-path ranks (with source tightening),
-     and insert virtual dummy nodes for multi-rank edges.
-  5. Minimize edge crossings via >= 6 forward/backward barycenter sweeps + adjacent transpose swaps.
-  6. For `"dag-auto"`, simulate both `dag-lr` and `dag-tb` (plus 2+ row serpentine folding for
-     ultra-long pure chains that overflow both width and height) against the target column budget
-     to maximize readability scale while keeping smallest text >= 8.5px.
-  7. Compute collision-free coordinates with label-aware per-boundary inter-layer gaps and
-     zone-aware extra spacing so auto-fit `frame`/`cloudzone`/`k8s`/`state` wrappers never collide.
-  8. Assign clean default `fromSide`/`toSide`/`route`/`elbow` hints on forward, same-rank, and
-     back-edges (routing back-edges cleanly outside intermediate ranks).
+  3. For `radial` mode: pick explicit `center` or highest-degree hub node, partition BFS depth rings,
+     and place rings evenly on collision-free concentric circles.
+  4. For `grid` mode: arrange nodes in a balanced `cols`-column grid with uniform column widths
+     and uniform row heights.
+  5. For DAG modes (`dag-lr`, `dag-tb`, `dag-auto`):
+     - Break cycles via deterministic DFS back-edge reversal strictly for topological ranking
+       (actual arrow `from`/`to` directions are never altered).
+     - When compound containers (`frame`, `cloudzone`, `k8s`, `state`, `c4` with `contains: [...]`)
+       form multiple disjoint clusters or would otherwise interleave with outside nodes, run
+       recursive bottom-up compound cluster-aware Sugiyama packing so auto-fit zone bounding boxes
+       NEVER overlap each other.
+     - Minimize edge crossings via >= 6 forward/backward cluster-contiguous barycenter sweeps
+       plus adjacent transpose swaps.
+     - For `"dag-auto"`, simulate both `dag-lr` and `dag-tb` (plus serpentine folding for
+       ultra-long pure chains) against the target column budget to maximize readability scale.
+     - Assign clean default `fromSide`/`toSide`/`route`/`elbow` hints on forward, same-rank,
+       cross-cluster, and back-edges.
 """
 from __future__ import annotations
 
@@ -32,7 +39,7 @@ from collections import defaultdict, deque
 import ve_components as VC
 import ve_layout as VLAY
 
-VALID_LAYOUT_MODES = ('manual', 'dag-lr', 'dag-tb', 'dag-auto')
+VALID_LAYOUT_MODES = ('manual', 'dag-lr', 'dag-tb', 'dag-auto', 'radial', 'grid')
 VALID_LAYOUT_ALIGNS = ('center', 'start', 'end')
 
 _TARGET_BUDGETS: dict[str, dict[str, float]] = {
@@ -78,9 +85,9 @@ def parse_layout_config(layout, *, layout_gap=None, layout_rank_gap=None, layout
 
     if mode == 'manual':
         return None
-    if mode not in ('dag-lr', 'dag-tb', 'dag-auto'):
+    if mode not in ('dag-lr', 'dag-tb', 'dag-auto', 'radial', 'grid'):
         if chet:
-            chet(f"layout mode '{mode}' is not valid. Use: manual dag-lr dag-tb dag-auto")
+            chet(f"layout mode '{mode}' is not valid. Use: manual dag-lr dag-tb dag-auto radial grid")
         return None
 
     rank_gap_explicit = (cfg.get('rankGap') is not None) or (layout_rank_gap is not None)
@@ -92,21 +99,22 @@ def parse_layout_config(layout, *, layout_gap=None, layout_rank_gap=None, layout
     )
     pad_raw = cfg.get('pad') if cfg.get('pad') is not None else 24
 
-    def _validate_gap_num(raw_v, field_name: str) -> float:
+    def _validate_gap_num(raw_v, field_name: str, *, allow_zero: bool = True) -> float:
         if isinstance(raw_v, bool):
-            msg = f"layout {field_name} must be a finite number >= 0, got {raw_v!r}"
+            msg = f"layout {field_name} must be a finite number {'>=' if allow_zero else '>'} 0, got {raw_v!r}"
             if chet:
                 chet(msg)
             raise ValueError(msg)
         try:
             fval = float(raw_v)
         except (TypeError, ValueError) as exc:
-            msg = f"layout {field_name} must be a finite number >= 0, got {raw_v!r}"
+            msg = f"layout {field_name} must be a finite number {'>=' if allow_zero else '>'} 0, got {raw_v!r}"
             if chet:
                 chet(msg)
             raise ValueError(msg) from exc
-        if not (math.isfinite(fval) and fval >= 0.0):
-            msg = f"layout {field_name} must be a finite number >= 0, got {raw_v!r}"
+        ok = math.isfinite(fval) and (fval >= 0.0 if allow_zero else fval > 0.0)
+        if not ok:
+            msg = f"layout {field_name} must be a finite number {'>=' if allow_zero else '>'} 0, got {raw_v!r}"
             if chet:
                 chet(msg)
             raise ValueError(msg)
@@ -128,7 +136,7 @@ def parse_layout_config(layout, *, layout_gap=None, layout_rank_gap=None, layout
     if label_aware is not None:
         label_aware = bool(label_aware)
 
-    return {
+    parsed: dict = {
         'mode': mode,
         'rankGap': rank_gap,
         'nodeGap': node_gap,
@@ -137,6 +145,68 @@ def parse_layout_config(layout, *, layout_gap=None, layout_rank_gap=None, layout
         'rankGapExplicit': rank_gap_explicit,
         'labelAwareGap': label_aware,
     }
+
+    if mode == 'radial':
+        center_raw = cfg.get('center')
+        if center_raw is not None:
+            if not isinstance(center_raw, str) or not center_raw.strip():
+                msg = f"layout center must be a non-empty string node id, got {center_raw!r}"
+                if chet:
+                    chet(msg)
+                raise ValueError(msg)
+            center_val: str | None = center_raw.strip()
+        else:
+            center_val = None
+        radius_val = _validate_gap_num(cfg.get('radius') if cfg.get('radius') is not None else 220, 'radius', allow_zero=False)
+        ring_gap_val = _validate_gap_num(cfg.get('ringGap') if cfg.get('ringGap') is not None else 160, 'ringGap', allow_zero=False)
+        start_angle_raw = cfg.get('startAngle') if cfg.get('startAngle') is not None else -90.0
+        if isinstance(start_angle_raw, bool):
+            msg = f"layout startAngle must be a finite number, got {start_angle_raw!r}"
+            if chet:
+                chet(msg)
+            raise ValueError(msg)
+        try:
+            start_angle_val = float(start_angle_raw)
+        except (TypeError, ValueError) as exc:
+            msg = f"layout startAngle must be a finite number, got {start_angle_raw!r}"
+            if chet:
+                chet(msg)
+            raise ValueError(msg) from exc
+        if not math.isfinite(start_angle_val):
+            msg = f"layout startAngle must be a finite number, got {start_angle_raw!r}"
+            if chet:
+                chet(msg)
+            raise ValueError(msg)
+        parsed.update({
+            'center': center_val,
+            'radius': radius_val,
+            'ringGap': ring_gap_val,
+            'startAngle': start_angle_val,
+        })
+    elif mode == 'grid':
+        cols_raw = cfg.get('cols')
+        if cols_raw is not None:
+            if isinstance(cols_raw, bool) or not isinstance(cols_raw, int) or cols_raw < 1:
+                msg = f"layout cols must be an integer >= 1, got {cols_raw!r}"
+                if chet:
+                    chet(msg)
+                raise ValueError(msg)
+            cols_val: int | None = int(cols_raw)
+        else:
+            cols_val = None
+        gap_x_raw = cfg.get('gapX') if cfg.get('gapX') is not None else (
+            layout_gap if layout_gap is not None else 60
+        )
+        gap_y_raw = cfg.get('gapY') if cfg.get('gapY') is not None else (
+            layout_gap if layout_gap is not None else 50
+        )
+        parsed.update({
+            'cols': cols_val,
+            'gapX': _validate_gap_num(gap_x_raw, 'gapX'),
+            'gapY': _validate_gap_num(gap_y_raw, 'gapY'),
+        })
+
+    return parsed
 
 
 def _is_contains_container(e: dict) -> bool:
@@ -470,22 +540,52 @@ def _minimize_crossings(
     def _bary_sort(r: int, neighbor_layer: list[str], nbr_map: dict[str, list[str]]):
         pos_nbr = {n: i for i, n in enumerate(neighbor_layer)}
         cur_pos = {n: i for i, n in enumerate(layers[r])}
-        scored = []
+        raw_bary: dict[str, float] = {}
         for n in layers[r]:
             nbrs = [pos_nbr[x] for x in nbr_map.get(n, ()) if x in pos_nbr]
-            bary = (sum(nbrs) / len(nbrs)) if nbrs else float(cur_pos[n])
-            scored.append((bary, node_zone_sig.get(n, ()), ext_order.get(n, 0), n))
-        scored.sort(key=lambda it: (it[0], it[1], it[2]))
-        layers[r] = [it[3] for it in scored]
+            raw_bary[n] = (sum(nbrs) / len(nbrs)) if nbrs else float(cur_pos[n])
+
+        real_sigs = {node_zone_sig.get(n, ()) for n in layers[r] if n not in dummy_set}
+        enforce_clusters = len(real_sigs) > 1 and any(bool(s) for s in real_sigs)
+
+        if enforce_clusters:
+            # Keep every container's nodes strictly contiguous within the layer by sorting
+            # clusters as blocks using each cluster's mean barycenter.
+            sig_vals: dict[tuple[str, ...], list[float]] = defaultdict(list)
+            for n in layers[r]:
+                if n not in dummy_set:
+                    sig_vals[node_zone_sig.get(n, ())].append(raw_bary[n])
+            sig_bary = {s: (sum(vs) / len(vs)) for s, vs in sig_vals.items()}
+            scored = []
+            for n in layers[r]:
+                sig = node_zone_sig.get(n, ())
+                grp_b = raw_bary[n] if n in dummy_set else sig_bary[sig]
+                scored.append((grp_b, sig, raw_bary[n], ext_order.get(n, 0), n))
+            scored.sort(key=lambda it: (it[0], it[1], it[2], it[3]))
+            layers[r] = [it[4] for it in scored]
+        else:
+            scored = [
+                (raw_bary[n], node_zone_sig.get(n, ()), ext_order.get(n, 0), n)
+                for n in layers[r]
+            ]
+            scored.sort(key=lambda it: (it[0], it[1], it[2]))
+            layers[r] = [it[3] for it in scored]
 
     def _transpose_layer(r: int):
         lay = layers[r]
         if len(lay) < 2:
             return
+        real_sigs = {node_zone_sig.get(n, ()) for n in lay if n not in dummy_set}
+        enforce_clusters = len(real_sigs) > 1 and any(bool(s) for s in real_sigs)
         improved = True
         while improved:
             improved = False
             for i in range(len(lay) - 1):
+                if enforce_clusters:
+                    u_n, v_n = lay[i], lay[i + 1]
+                    if u_n not in dummy_set and v_n not in dummy_set:
+                        if node_zone_sig.get(u_n, ()) != node_zone_sig.get(v_n, ()):
+                            continue
                 before = 0
                 if r > 0:
                     before += _count_layer_crossings(layers[r - 1], lay, step_edges[r - 1])
@@ -795,17 +895,49 @@ def _compute_boundary_rank_gaps(
     return gaps
 
 
-def _estimate_canvas_bounds_with_zones(
+def _compute_container_metrics(f: dict) -> tuple[float, float, float, float, float]:
+    """Return `(padLeft, padRight, padTop, padBottom, min_head_w)` matching `ve_layout.resolve_layout`."""
+    pad_raw = f.get('padding', 26)
+    if isinstance(pad_raw, (list, tuple)) and len(pad_raw) == 2:
+        px, py = float(pad_raw[0]), float(pad_raw[1])
+    else:
+        px = py = float(pad_raw)
+    px = float(f.get('padX', px))
+    py = float(f.get('padY', py))
+    eff_zone = VLAY.resolve_cloud_zone(f)
+    cmeta = VLAY.CLOUD_ZONE_META.get(eff_zone) or {}
+    has_cloud_meta = bool(cmeta)
+    ft = f.get('t')
+    head_title = f.get('title') or (f.get('text') if ft in ('k8s', 'state', 'c4', 'cloudzone') else None) or f.get('name')
+    has_head = bool(head_title or f.get('icon') or f.get('logo') or f.get('sub') or f.get('tag')
+                    or has_cloud_meta or ft in ('k8s', 'state', 'c4', 'cloudzone'))
+    extra_top = 34.0 if (has_cloud_meta or ft in ('k8s', 'state', 'c4', 'cloudzone')) else (24.0 if has_head else 0.0)
+    pl = float(f.get('padLeft', px))
+    pr = float(f.get('padRight', px))
+    pt = float(f.get('padTop', py + extra_top))
+    pb = float(f.get('padBottom', py))
+
+    pill_txt = cmeta.get('pill') or ('ns' if ft == 'k8s' else '')
+    pill_w = (len(pill_txt) * 13 * 0.62 + 24.0) if pill_txt else 0.0
+    title_w = len(str(head_title or '')) * float(f.get('size', 16)) * 0.58 if head_title else 0.0
+    raw_tag = f.get('tag')
+    tag_txt = raw_tag if isinstance(raw_tag, str) else (raw_tag.get('text', '') if isinstance(raw_tag, dict) else '')
+    sub_txt = f.get('sub') or tag_txt
+    sub_w = len(str(sub_txt)) * 14 * 0.58 if sub_txt else 0.0
+    ic_w = 36.0 if (f.get('icon') or f.get('logo') or cmeta.get('icon')) else 12.0
+    min_head_w = ic_w + pill_w + (10.0 if pill_w else 0.0) + title_w + (26.0 + sub_w if sub_w else 0.0) + 18.0
+    return pl, pr, pt, pb, min_head_w
+
+
+def _compute_zone_bboxes(
     els: list,
     placed_full: dict[str, tuple[float, float, float, float]],
-) -> tuple[float, float]:
-    """Estimate rendered SVG `(width, height)` including auto-fit zone frames and exportPadding."""
-    if not placed_full:
-        return _EXPORT_PAD_TOTAL, _EXPORT_PAD_TOTAL
-
+) -> dict[str, tuple[float, float, float, float]]:
+    """Compute auto-fit bounding boxes `(x0, y0, x1, y1)` for all `contains` containers bottom-up."""
     boxes: dict[str, tuple[float, float, float, float]] = dict(placed_full)
+    zone_boxes: dict[str, tuple[float, float, float, float]] = {}
     pending = [
-        e for e in (els or ())
+        (idx, e) for idx, e in enumerate(els or ())
         if isinstance(e, dict) and _is_contains_container(e) and isinstance(e.get('contains'), list) and e['contains']
     ]
     for _ in range(len(pending) + 1):
@@ -813,56 +945,897 @@ def _estimate_canvas_bounds_with_zones(
             break
         nxt = []
         progressed = False
-        for f in pending:
+        for idx, f in pending:
             kids = [k for k in f['contains'] if isinstance(k, str)]
             if not kids or not all(k in boxes for k in kids):
-                nxt.append(f)
+                nxt.append((idx, f))
                 continue
             progressed = True
             fulls = [boxes[k] for k in kids]
-            pad_raw = f.get('padding', 26)
-            if isinstance(pad_raw, (list, tuple)) and len(pad_raw) == 2:
-                px, py = float(pad_raw[0]), float(pad_raw[1])
-            else:
-                px = py = float(pad_raw)
-            px = float(f.get('padX', px))
-            py = float(f.get('padY', py))
-            eff_zone = VLAY.resolve_cloud_zone(f)
-            cmeta = VLAY.CLOUD_ZONE_META.get(eff_zone) or {}
-            has_cloud_meta = bool(cmeta)
-            ft = f.get('t')
-            head_title = f.get('title') or (f.get('text') if ft in ('k8s', 'state', 'c4', 'cloudzone') else None) or f.get('name')
-            has_head = bool(head_title or f.get('icon') or f.get('logo') or f.get('sub') or f.get('tag')
-                            or has_cloud_meta or ft in ('k8s', 'state', 'c4', 'cloudzone'))
-            extra_top = 34.0 if (has_cloud_meta or ft in ('k8s', 'state', 'c4', 'cloudzone')) else (24.0 if has_head else 0.0)
-            pl = float(f.get('padLeft', px))
-            pr = float(f.get('padRight', px))
-            pt = float(f.get('padTop', py + extra_top))
-            pb = float(f.get('padBottom', py))
+            pl, pr, pt, pb, min_head_w = _compute_container_metrics(f)
             fx = min(b[0] for b in fulls) - pl
             fy = min(b[1] for b in fulls) - pt
             fw = max(b[2] for b in fulls) + pr - fx
             fh = max(b[3] for b in fulls) + pb - fy
-            pill_txt = cmeta.get('pill') or ('ns' if ft == 'k8s' else '')
-            pill_w = (len(pill_txt) * 13 * 0.62 + 24.0) if pill_txt else 0.0
-            title_w = len(str(head_title or '')) * float(f.get('size', 16)) * 0.58 if head_title else 0.0
-            ic_w = 36.0 if (f.get('icon') or f.get('logo') or cmeta.get('icon')) else 12.0
-            min_head_w = ic_w + pill_w + (10.0 if pill_w else 0.0) + title_w + 18.0
             if fw < min_head_w:
                 cx_f = fx + fw / 2.0
                 fw = min_head_w
                 fx = cx_f - fw / 2.0
-            fid = f.get('id') or f'__sim_zone_{id(f)}'
-            boxes[fid] = (fx, fy, fx + fw, fy + fh)
+            fid = f.get('id') or f'__zone_{idx}'
+            zbox = (fx, fy, fx + fw, fy + fh)
+            boxes[fid] = zbox
+            zone_boxes[fid] = zbox
         pending = nxt
         if not progressed:
             break
+    return zone_boxes
 
-    min_x = min(b[0] for b in boxes.values())
-    min_y = min(b[1] for b in boxes.values())
-    max_x = max(b[2] for b in boxes.values())
-    max_y = max(b[3] for b in boxes.values())
+
+def _estimate_canvas_bounds_with_zones(
+    els: list,
+    placed_full: dict[str, tuple[float, float, float, float]],
+) -> tuple[float, float]:
+    """Estimate rendered SVG `(width, height)` including auto-fit zone frames and exportPadding."""
+    if not placed_full:
+        return _EXPORT_PAD_TOTAL, _EXPORT_PAD_TOTAL
+    all_boxes = dict(placed_full)
+    all_boxes.update(_compute_zone_bboxes(els, placed_full))
+    min_x = min(b[0] for b in all_boxes.values())
+    min_y = min(b[1] for b in all_boxes.values())
+    max_x = max(b[2] for b in all_boxes.values())
+    max_y = max(b[3] for b in all_boxes.values())
     return (max_x - min_x) + _EXPORT_PAD_TOTAL, (max_y - min_y) + _EXPORT_PAD_TOTAL
+
+
+def _boxes_overlap(
+    b1: tuple[float, float, float, float],
+    b2: tuple[float, float, float, float],
+    margin: float = 4.0,
+) -> bool:
+    ov_x = min(b1[2], b2[2]) - max(b1[0], b2[0])
+    ov_y = min(b1[3], b2[3]) - max(b1[1], b2[1])
+    return ov_x > -margin and ov_y > -margin
+
+
+def _segment_crosses_box(
+    p: tuple[float, float],
+    q: tuple[float, float],
+    box: tuple[float, float, float, float],
+    margin: float = 4.0,
+) -> bool:
+    """Return True if segment `p-q` intersects rectangle `box` expanded outward by `margin`."""
+    x0, y0, x1, y1 = box[0] - margin, box[1] - margin, box[2] + margin, box[3] + margin
+    if x1 <= x0 or y1 <= y0:
+        return False
+    dx, dy = q[0] - p[0], q[1] - p[1]
+    t0, t1 = 0.0, 1.0
+    for d, a, b in ((dx, x0 - p[0], x1 - p[0]), (dy, y0 - p[1], y1 - p[1])):
+        if abs(d) < 1e-9:
+            if a > 0.0 or b < 0.0:
+                return False
+        else:
+            ta, tb = a / d, b / d
+            if ta > tb:
+                ta, tb = tb, ta
+            t0, t1 = max(t0, ta), min(t1, tb)
+            if t0 > t1:
+                return False
+    return (t1 - t0) > 0.01
+
+
+_COMPOUND_ROOT = '__compound_root__'
+
+
+def _collect_container_hierarchy(els: list, node_ids: list[str]) -> dict | None:
+    """Build rooted container hierarchy for compound cluster-aware DAG layout."""
+    layable_set = set(node_ids)
+    zone_elems: dict[str, dict] = {}
+    zone_order: list[str] = []
+    direct_contains: dict[str, list[str]] = {}
+
+    for idx, e in enumerate(els or ()):
+        if isinstance(e, dict) and _is_contains_container(e) and isinstance(e.get('contains'), list) and e['contains']:
+            zid = e.get('id') or f'__zone_{idx}'
+            if zid in zone_elems:
+                continue
+            zone_elems[zid] = e
+            zone_order.append(zid)
+            direct_contains[zid] = [k for k in e['contains'] if isinstance(k, str)]
+
+    if not zone_order:
+        return None
+
+    # Resolve transitive layable leaf descendants for each container (cycle-safe)
+    zone_leaves: dict[str, set[str]] = {}
+    visiting: set[str] = set()
+
+    def _resolve_leaves(zid: str) -> set[str]:
+        if zid in zone_leaves:
+            return zone_leaves[zid]
+        if zid in visiting:
+            return set()
+        visiting.add(zid)
+        leaves: set[str] = set()
+        for k in direct_contains.get(zid, ()):
+            if k in layable_set:
+                leaves.add(k)
+            elif k in zone_elems:
+                leaves |= _resolve_leaves(k)
+        visiting.discard(zid)
+        zone_leaves[zid] = leaves
+        return leaves
+
+    for zid in zone_order:
+        _resolve_leaves(zid)
+
+    # Keep only containers that wrap at least one layable node
+    active_zones = [zid for zid in zone_order if zone_leaves.get(zid)]
+    if not active_zones:
+        return None
+    active_set = set(active_zones)
+
+    # Identify disjoint container pairs (must never overlap each other)
+    disjoint_pairs: list[tuple[str, str]] = []
+    for i in range(len(active_zones)):
+        z1 = active_zones[i]
+        l1 = zone_leaves[z1]
+        for j in range(i + 1, len(active_zones)):
+            z2 = active_zones[j]
+            l2 = zone_leaves[z2]
+            if l1.isdisjoint(l2):
+                disjoint_pairs.append((z1, z2))
+
+    # Build strict tree parent for each container (smallest strict superset container, else root)
+    z_rank = {zid: i for i, zid in enumerate(active_zones)}
+    parent_of: dict[str, str] = {}
+    for zid in active_zones:
+        l_cur = zone_leaves[zid]
+        cands = []
+        for other in active_zones:
+            if other == zid:
+                continue
+            l_oth = zone_leaves[other]
+            is_direct_parent = zid in direct_contains.get(other, ())
+            if is_direct_parent or (l_cur < l_oth) or (l_cur == l_oth and is_direct_parent):
+                cands.append((len(l_oth), 0 if is_direct_parent else 1, z_rank[other], other))
+        parent_of[zid] = min(cands)[3] if cands else _COMPOUND_ROOT
+
+    # Guard against accidental cycles in parent_of
+    for zid in active_zones:
+        seen = {zid}
+        cur = parent_of[zid]
+        while cur != _COMPOUND_ROOT:
+            if cur in seen:
+                parent_of[zid] = _COMPOUND_ROOT
+                break
+            seen.add(cur)
+            cur = parent_of.get(cur, _COMPOUND_ROOT)
+
+    # Assign each layable node to its deepest (smallest-cardinality) containing container
+    owner_of: dict[str, str] = {}
+    for nid in node_ids:
+        holders = [
+            (len(zone_leaves[zid]), z_rank[zid], zid)
+            for zid in active_zones
+            if nid in zone_leaves[zid]
+        ]
+        owner_of[nid] = min(holders)[2] if holders else _COMPOUND_ROOT
+
+    # Direct ordered children of each container (both sub-containers and direct leaf nodes)
+    children_of: dict[str, list[str]] = defaultdict(list)
+    # Order items inside each parent by earliest leaf order in spec
+    node_pos = {nid: i for i, nid in enumerate(node_ids)}
+    item_order: dict[str, int] = dict(node_pos)
+    for zid in active_zones:
+        item_order[zid] = min((node_pos[n] for n in zone_leaves[zid]), default=len(node_ids) + z_rank[zid])
+
+    for zid in active_zones:
+        children_of[parent_of[zid]].append(zid)
+    for nid in node_ids:
+        children_of[owner_of[nid]].append(nid)
+    for pid in list(children_of.keys()):
+        children_of[pid].sort(key=lambda it: (item_order.get(it, 0), 0 if it in active_set else 1, it))
+
+    return {
+        'active_zones': active_zones,
+        'active_set': active_set,
+        'zone_elems': zone_elems,
+        'zone_leaves': zone_leaves,
+        'disjoint_pairs': disjoint_pairs,
+        'parent_of': parent_of,
+        'owner_of': owner_of,
+        'children_of': dict(children_of),
+        'item_order': item_order,
+    }
+
+
+def _has_zone_overlap(
+    els: list,
+    placed_full: dict[str, tuple[float, float, float, float]],
+    hierarchy: dict | None,
+    *,
+    margin: float = 4.0,
+) -> bool:
+    """Return True if any disjoint auto-fit containers overlap, or any outside node intrudes into a container."""
+    if not hierarchy or not placed_full:
+        return False
+    zone_boxes = _compute_zone_bboxes(els, placed_full)
+    if not zone_boxes:
+        return False
+
+    for z1, z2 in hierarchy['disjoint_pairs']:
+        b1 = zone_boxes.get(z1)
+        b2 = zone_boxes.get(z2)
+        if b1 is not None and b2 is not None and _boxes_overlap(b1, b2, margin=margin):
+            return True
+
+    for zid in hierarchy['active_zones']:
+        zb = zone_boxes.get(zid)
+        if zb is None:
+            continue
+        inside = hierarchy['zone_leaves'][zid]
+        for nid, nb in placed_full.items():
+            if nid not in inside and _boxes_overlap(zb, nb, margin=margin):
+                return True
+    return False
+
+
+def _place_compound_clusters(
+    hierarchy: dict,
+    geom: dict[str, dict],
+    node_map: dict[str, dict],
+    pinned_ids: set[str],
+    edge_pairs: list[tuple[str, str]],
+    labeled_edges: list[tuple[str, str, str, float, bool, bool]],
+    *,
+    is_lr: bool,
+    base_rank_gap: float,
+    node_gap: float,
+    pad: float,
+    align: str,
+    label_aware: bool,
+):
+    """Recursive bottom-up compound cluster-aware Sugiyama placement.
+
+    Treats every auto-fit container (`frame`, `cloudzone`, `k8s`, `state`, `c4`) as a compound
+    supernode whose exact auto-fit dimensions (including padding and header width) are respected
+    during parent ranking and packing, guaranteeing zero bounding-box overlap between disjoint
+    containers and zero intrusion of outside nodes into any container.
+    """
+    active_set = hierarchy['active_set']
+    zone_elems = hierarchy['zone_elems']
+    zone_leaves = hierarchy['zone_leaves']
+    children_of = hierarchy['children_of']
+    item_order = hierarchy['item_order']
+
+    # Memoized layout result per container: (outer_w, outer_h, rel_leaf_boxes, rel_leaf_coords)
+    # where rel_leaf_boxes[nid] = (x0, y0, x1, y1) relative to container outer top-left (0, 0)
+    sub_cache: dict[str, tuple[float, float, dict[str, tuple[float, float, float, float]]]] = {}
+
+    def _layout_container(cid: str) -> tuple[float, float, dict[str, tuple[float, float, float, float]]]:
+        if cid in sub_cache:
+            return sub_cache[cid]
+
+        items = list(children_of.get(cid, ()))
+        if not items:
+            sub_cache[cid] = (0.0, 0.0, {})
+            return sub_cache[cid]
+
+        # 1. Recursively lay out child containers first and gather exact item dimensions
+        item_size: dict[str, tuple[float, float]] = {}
+        item_rel_leaves: dict[str, dict[str, tuple[float, float, float, float]]] = {}
+        desc_to_item: dict[str, str] = {}
+        for it in items:
+            if it in active_set:
+                sw, sh, s_leaves = _layout_container(it)
+                item_size[it] = (sw, sh)
+                item_rel_leaves[it] = s_leaves
+                for lf in zone_leaves[it]:
+                    desc_to_item[lf] = it
+            else:
+                g = geom[it]
+                item_size[it] = (g['fw'], g['fh'])
+                item_rel_leaves[it] = {it: (0.0, 0.0, g['fw'], g['fh'])}
+                desc_to_item[it] = it
+
+        # 2. Lift edges & labeled edges to direct items of `cid`
+        edge_counts: dict[tuple[str, str], int] = defaultdict(int)
+        for u, v in edge_pairs:
+            iu = desc_to_item.get(u)
+            iv = desc_to_item.get(v)
+            if iu and iv and iu != iv:
+                edge_counts[(iu, iv)] += 1
+
+        local_edges: list[tuple[str, str]] = []
+        seen_unordered: set[tuple[str, str]] = set()
+        for (a_it, b_it), cnt_ab in list(edge_counts.items()):
+            pair_key = (a_it, b_it) if a_it < b_it else (b_it, a_it)
+            if pair_key in seen_unordered:
+                continue
+            seen_unordered.add(pair_key)
+            cnt_ba = edge_counts.get((b_it, a_it), 0)
+            if cnt_ab > 0 and cnt_ba == 0:
+                local_edges.append((a_it, b_it))
+            elif cnt_ba > 0 and cnt_ab == 0:
+                local_edges.append((b_it, a_it))
+            else:
+                # Bidirectional cross-edges: stack sibling containers in parallel (same rank),
+                # while keeping leaf-to-leaf cycles for DFS cycle-breaking.
+                if a_it in active_set and b_it in active_set:
+                    continue
+                if cnt_ab >= cnt_ba:
+                    local_edges.append((a_it, b_it))
+                    local_edges.append((b_it, a_it))
+                else:
+                    local_edges.append((b_it, a_it))
+                    local_edges.append((a_it, b_it))
+
+        lifted_labeled: list[tuple[str, str, str, float, bool, bool]] = []
+        for u, v, txt, sz, is_bidir, is_pill in labeled_edges:
+            iu = desc_to_item.get(u)
+            iv = desc_to_item.get(v)
+            if iu and iv and iu != iv:
+                lifted_labeled.append((iu, iv, txt, sz, is_bidir, is_pill))
+
+        # 3. Rank & order direct items via Sugiyama
+        local_order = {it: item_order.get(it, i) for i, it in enumerate(items)}
+        local_dag, _ = _break_cycles_dfs(items, local_edges)
+
+        if local_edges:
+            comps = _connected_components(items, local_edges, {})
+            comp_plans_loc: list[tuple[list[list[str]], dict[str, int]]] = []
+            for comp in comps:
+                cset = set(comp)
+                cdag = [(u, v) for u, v in local_dag if u in cset and v in cset]
+                crk = _assign_ranks(comp, cdag, local_order)
+                clays = _minimize_crossings(comp, crk, cdag, local_order, {}, passes=6)
+                comp_plans_loc.append((clays, crk))
+        else:
+            # No internal edges between items: place as a single clean rank (stacked along cross axis
+            # inside a parent cluster, or along primary axis only if uncontained root with no zones)
+            comp_plans_loc = [([list(items)], {it: 0 for it in items})]
+
+        # 4. Compute exact non-overlapping local item top-left coordinates `(lx, ly)`
+        local_pos: dict[str, tuple[float, float]] = {}
+        comp_cross_offset = 0.0
+        comp_gap = max(node_gap + 36.0, 64.0)
+
+        for clays, crk in comp_plans_loc:
+            n_ranks = len(clays)
+            rank_primary: list[float] = []
+            rank_cross_spans: list[float] = []
+            rank_inner_gaps: list[list[float]] = []
+
+            for lay in clays:
+                if not lay:
+                    rank_primary.append(0.0)
+                    rank_cross_spans.append(0.0)
+                    rank_inner_gaps.append([])
+                    continue
+                rp = max((item_size[it][0] if is_lr else item_size[it][1]) for it in lay)
+                rank_primary.append(rp)
+                gaps_r: list[float] = []
+                tot_c = 0.0
+                for idx_i, it in enumerate(lay):
+                    tot_c += item_size[it][1] if is_lr else item_size[it][0]
+                    if idx_i < len(lay) - 1:
+                        nxt_it = lay[idx_i + 1]
+                        is_zone_adj = (it in active_set) or (nxt_it in active_set)
+                        g_val = max(node_gap, 36.0) if is_zone_adj else node_gap
+                        gaps_r.append(g_val)
+                        tot_c += g_val
+                rank_cross_spans.append(tot_c)
+                rank_inner_gaps.append(gaps_r)
+
+            max_cross = max(rank_cross_spans, default=0.0)
+            b_gaps = _compute_boundary_rank_gaps(
+                lifted_labeled, crk, n_ranks, base_rank_gap, is_lr=is_lr, enabled=label_aware,
+            )
+            rank_pos = [0.0]
+            for r in range(1, n_ranks):
+                has_zone_boundary = any(it in active_set for it in clays[r - 1]) or any(it in active_set for it in clays[r])
+                rg = b_gaps[r - 1]
+                if has_zone_boundary:
+                    rg = max(rg, min(base_rank_gap, 52.0) if base_rank_gap < 52.0 else max(rg, 44.0))
+                rank_pos.append(rank_pos[-1] + rank_primary[r - 1] + rg)
+
+            for r, lay in enumerate(clays):
+                span = rank_cross_spans[r]
+                if align == 'start':
+                    c_cur = comp_cross_offset
+                elif align == 'end':
+                    c_cur = comp_cross_offset + (max_cross - span)
+                else:
+                    c_cur = comp_cross_offset + (max_cross - span) / 2.0
+                for idx_i, it in enumerate(lay):
+                    iw, ih = item_size[it]
+                    if is_lr:
+                        ix = rank_pos[r] + (rank_primary[r] - iw) / 2.0
+                        iy = c_cur
+                    else:
+                        ix = c_cur
+                        iy = rank_pos[r] + (rank_primary[r] - ih) / 2.0
+                    local_pos[it] = (ix, iy)
+                    c_cur += (ih if is_lr else iw) + (rank_inner_gaps[r][idx_i] if idx_i < len(lay) - 1 else 0.0)
+
+            comp_cross_offset += max_cross + comp_gap
+
+        # 5. Shift child leaf boxes into `cid`'s coordinate frame and wrap with `cid`'s auto-fit padding
+        raw_leaves: dict[str, tuple[float, float, float, float]] = {}
+        item_boxes: list[tuple[float, float, float, float]] = []
+        for it in items:
+            ox, oy = local_pos[it]
+            iw, ih = item_size[it]
+            item_boxes.append((ox, oy, ox + iw, oy + ih))
+            for lf, (lx0, ly0, lx1, ly1) in item_rel_leaves[it].items():
+                raw_leaves[lf] = (ox + lx0, oy + ly0, ox + lx1, oy + ly1)
+
+        min_x = min(b[0] for b in item_boxes)
+        min_y = min(b[1] for b in item_boxes)
+        max_x = max(b[2] for b in item_boxes)
+        max_y = max(b[3] for b in item_boxes)
+
+        if cid == _COMPOUND_ROOT:
+            origin_x, origin_y = min_x, min_y
+            out_w = max_x - min_x
+            out_h = max_y - min_y
+        else:
+            pl, pr, pt, pb, min_head_w = _compute_container_metrics(zone_elems[cid])
+            fx = min_x - pl
+            fy = min_y - pt
+            fw = (max_x + pr) - fx
+            fh = (max_y + pb) - fy
+            if fw < min_head_w:
+                cx_f = fx + fw / 2.0
+                fw = min_head_w
+                fx = cx_f - fw / 2.0
+            origin_x, origin_y = fx, fy
+            out_w, out_h = fw, fh
+
+        shifted_leaves = {
+            lf: (b[0] - origin_x, b[1] - origin_y, b[2] - origin_x, b[3] - origin_y)
+            for lf, b in raw_leaves.items()
+        }
+        sub_cache[cid] = (out_w, out_h, shifted_leaves)
+        return sub_cache[cid]
+
+    _, _, root_leaves = _layout_container(_COMPOUND_ROOT)
+
+    coords: dict[str, tuple[float, float]] = {}
+    placed_full: dict[str, tuple[float, float, float, float]] = {}
+    for nid, (lx0, ly0, lx1, ly1) in root_leaves.items():
+        g = geom[nid]
+        if nid in pinned_ids:
+            if node_map[nid].get('t') == 'group':
+                px, py = float(node_map[nid]['dx']), float(node_map[nid]['dy'])
+            else:
+                px, py = float(node_map[nid]['x']), float(node_map[nid]['y'])
+            placed_full[nid] = (px - g['left_over'], py - g['top_over'],
+                                px - g['left_over'] + g['fw'], py - g['top_over'] + g['fh'])
+            continue
+        dx_nudge = float(node_map[nid].get('dx', 0)) if node_map[nid].get('t') != 'group' else 0.0
+        dy_nudge = float(node_map[nid].get('dy', 0)) if node_map[nid].get('t') != 'group' else 0.0
+        fx = pad + lx0 + dx_nudge
+        fy = pad + ly0 + dy_nudge
+        nx = fx + g['left_over']
+        ny = fy + g['top_over']
+        coords[nid] = (round(nx, 2), round(ny, 2))
+        placed_full[nid] = (fx, fy, fx + g['fw'], fy + g['fh'])
+
+    return coords, placed_full
+
+
+def _assign_compound_edge_hints(
+    out: list,
+    placed_full: dict[str, tuple[float, float, float, float]],
+    *,
+    is_lr: bool,
+) -> None:
+    """Assign clean geometric `fromSide`/`toSide`/`route`/`elbow` hints after compound cluster placement."""
+    def _poly_obstructed(pts: list[tuple[float, float]], u_id: str, v_id: str) -> bool:
+        for wid, ob in placed_full.items():
+            if wid == u_id or wid == v_id:
+                continue
+            for k in range(len(pts) - 1):
+                if _segment_crosses_box(pts[k], pts[k + 1], ob, margin=8.0):
+                    return True
+        return False
+
+    for e in out:
+        if not isinstance(e, dict):
+            continue
+        t = e.get('t')
+        if t in ('arrow', 'pair'):
+            u, v = e.get('from'), e.get('to')
+            if u not in placed_full or v not in placed_full or u == v:
+                continue
+            if any(k in e for k in ('route', 'bend', 'fromSide', 'toSide')):
+                continue
+            bu, bv = placed_full[u], placed_full[v]
+            ucx, ucy = (bu[0] + bu[2]) / 2.0, (bu[1] + bu[3]) / 2.0
+            vcx, vcy = (bv[0] + bv[2]) / 2.0, (bv[1] + bv[3]) / 2.0
+            if is_lr:
+                if bv[0] >= bu[2] - 4.0:
+                    e['fromSide'], e['toSide'] = 'right', 'left'
+                    mx = (bu[2] + bv[0]) / 2.0
+                    cand = [(bu[2], ucy), (mx, ucy), (mx, vcy), (bv[0], vcy)] if abs(vcy - ucy) > 10.0 else [(bu[2], ucy), (bv[0], vcy)]
+                    if _poly_obstructed(cand, u, v):
+                        e['_spread_from'] = True
+                        e['_spread_to'] = True
+                        e['route'] = 'auto'
+                        e.setdefault('elbow', True)
+                    elif abs(vcy - ucy) > 10.0:
+                        e['route'] = 'hvh'
+                        e.setdefault('elbow', True)
+                elif bu[0] >= bv[2] - 4.0:
+                    e['fromSide'], e['toSide'] = 'left', 'right'
+                    e['_spread_from'] = True
+                    e['_spread_to'] = True
+                    e['route'] = 'auto'
+                    e.setdefault('elbow', True)
+                else:
+                    if vcy >= ucy:
+                        e['fromSide'], e['toSide'] = 'bottom', 'top'
+                        my = (bu[3] + bv[1]) / 2.0
+                        cand = [(ucx, bu[3]), (ucx, my), (vcx, my), (vcx, bv[1])] if abs(vcx - ucx) > 10.0 else [(ucx, bu[3]), (vcx, bv[1])]
+                    else:
+                        e['fromSide'], e['toSide'] = 'top', 'bottom'
+                        my = (bu[1] + bv[3]) / 2.0
+                        cand = [(ucx, bu[1]), (ucx, my), (vcx, my), (vcx, bv[3])] if abs(vcx - ucx) > 10.0 else [(ucx, bu[1]), (vcx, bv[3])]
+                    if _poly_obstructed(cand, u, v):
+                        e['_spread_from'] = True
+                        e['_spread_to'] = True
+                        e['route'] = 'auto'
+                        e.setdefault('elbow', True)
+                    elif abs(vcx - ucx) > 10.0:
+                        e['route'] = 'vhv'
+                        e.setdefault('elbow', True)
+            else:
+                if bv[1] >= bu[3] - 4.0:
+                    e['fromSide'], e['toSide'] = 'bottom', 'top'
+                    my = (bu[3] + bv[1]) / 2.0
+                    cand = [(ucx, bu[3]), (ucx, my), (vcx, my), (vcx, bv[1])] if abs(vcx - ucx) > 10.0 else [(ucx, bu[3]), (vcx, bv[1])]
+                    if _poly_obstructed(cand, u, v):
+                        e['_spread_from'] = True
+                        e['_spread_to'] = True
+                        e['route'] = 'auto'
+                        e.setdefault('elbow', True)
+                    elif abs(vcx - ucx) > 10.0:
+                        e['route'] = 'vhv'
+                        e.setdefault('elbow', True)
+                elif bu[1] >= bv[3] - 4.0:
+                    e['fromSide'], e['toSide'] = 'top', 'bottom'
+                    e['_spread_from'] = True
+                    e['_spread_to'] = True
+                    e['route'] = 'auto'
+                    e.setdefault('elbow', True)
+                else:
+                    if vcx >= ucx:
+                        e['fromSide'], e['toSide'] = 'right', 'left'
+                        mx = (bu[2] + bv[0]) / 2.0
+                        cand = [(bu[2], ucy), (mx, ucy), (mx, vcy), (bv[0], vcy)] if abs(vcy - ucy) > 10.0 else [(bu[2], ucy), (bv[0], vcy)]
+                    else:
+                        e['fromSide'], e['toSide'] = 'left', 'right'
+                        mx = (bu[0] + bv[2]) / 2.0
+                        cand = [(bu[0], ucy), (mx, ucy), (mx, vcy), (bv[2], vcy)] if abs(vcy - ucy) > 10.0 else [(bu[0], ucy), (bv[2], vcy)]
+                    if _poly_obstructed(cand, u, v):
+                        e['_spread_from'] = True
+                        e['_spread_to'] = True
+                        e['route'] = 'auto'
+                        e.setdefault('elbow', True)
+                    elif abs(vcy - ucy) > 10.0:
+                        e['route'] = 'hvh'
+                        e.setdefault('elbow', True)
+        elif t == 'fanout':
+            u = e.get('from')
+            if u in placed_full:
+                e.setdefault('dir', 'right' if is_lr else 'down')
+                e.setdefault('elbow', True)
+        elif t == 'fanin':
+            v = e.get('to')
+            if v in placed_full:
+                e.setdefault('dir', 'right' if is_lr else 'down')
+                e.setdefault('elbow', True)
+
+
+def _apply_radial_layout(
+    out: list,
+    prep: dict,
+    layout_cfg: dict,
+    apply_coords_fn,
+    place_overlays_fn,
+) -> list:
+    """Place root/highest-degree hub at center and lay out BFS depth rings evenly around concentric circles."""
+    node_map = prep['node_map']
+    node_ids = prep['node_ids']
+    pinned_ids = prep['pinned_ids']
+    geom = prep['geom']
+    edge_pairs = prep['edge_pairs']
+
+    pad = float(layout_cfg['pad'])
+    node_gap = float(layout_cfg['nodeGap'])
+    radius = float(layout_cfg.get('radius', 220.0))
+    ring_gap = float(layout_cfg.get('ringGap', 160.0))
+    start_angle_rad = math.radians(float(layout_cfg.get('startAngle', -90.0)))
+    order_idx = {nid: i for i, nid in enumerate(node_ids)}
+
+    # Build undirected adjacency & degree counts
+    undir: dict[str, list[str]] = defaultdict(list)
+    seen_undir: set[tuple[str, str]] = set()
+    in_deg: dict[str, int] = {nid: 0 for nid in node_ids}
+    out_deg: dict[str, int] = {nid: 0 for nid in node_ids}
+    for u, v in edge_pairs:
+        if u not in node_map or v not in node_map or u == v:
+            continue
+        out_deg[u] += 1
+        in_deg[v] += 1
+        pair = (u, v) if u < v else (v, u)
+        if pair not in seen_undir:
+            seen_undir.add(pair)
+            undir[u].append(v)
+            undir[v].append(u)
+    for nid in node_ids:
+        undir[nid].sort(key=lambda x: order_idx[x])
+
+    # Choose center hub: explicit `center` id if present, else highest total degree (root tie-break)
+    explicit_center = layout_cfg.get('center')
+    if explicit_center and explicit_center in node_map:
+        center_id = explicit_center
+    else:
+        center_id = max(
+            node_ids,
+            key=lambda n: (in_deg[n] + out_deg[n], -in_deg[n], out_deg[n], -order_idx[n]),
+        )
+
+    # Partition nodes into BFS depth rings starting from `center_id`
+    depth: dict[str, int] = {center_id: 0}
+    q = deque([center_id])
+    while q:
+        cur = q.popleft()
+        for nb in undir[cur]:
+            if nb not in depth:
+                depth[nb] = depth[cur] + 1
+                q.append(nb)
+
+    max_d = max(depth.values(), default=0)
+    rings: list[list[str]] = [[] for _ in range(max_d + 1)]
+    for nid in node_ids:
+        if nid in depth:
+            rings[depth[nid]].append(nid)
+    unreachable = [nid for nid in node_ids if nid not in depth]
+    if unreachable:
+        rings.append(unreachable)
+
+    # Place ring 0 at origin (0, 0), then each concentric ring d >= 1 collision-free
+    centers: dict[str, tuple[float, float]] = {center_id: (0.0, 0.0)}
+    node_angle: dict[str, float] = {center_id: start_angle_rad}
+    ring_radii: list[float] = [0.0]
+
+    def _box_at(nid: str, cx: float, cy: float) -> tuple[float, float, float, float]:
+        fw, fh = geom[nid]['fw'], geom[nid]['fh']
+        return (cx - fw * 0.5, cy - fh * 0.5, cx + fw * 0.5, cy + fh * 0.5)
+
+    placed_raw: dict[str, tuple[float, float, float, float]] = {
+        center_id: _box_at(center_id, 0.0, 0.0),
+    }
+    min_clear = max(8.0, min(18.0, node_gap * 0.45))
+
+    for d in range(1, len(rings)):
+        ring = list(rings[d])
+        if not ring:
+            ring_radii.append(ring_radii[-1])
+            continue
+
+        # Order nodes in ring d >= 2 by circular mean angle of already-placed neighbors in ring d - 1
+        if d >= 2:
+            prev_set = set(rings[d - 1])
+
+            def _ring_sort_key(nid: str) -> tuple[float, int]:
+                angs = [node_angle[nb] for nb in undir[nid] if nb in prev_set and nb in node_angle]
+                if not angs:
+                    return (1e9, order_idx[nid])
+                mx = sum(math.cos(a) for a in angs)
+                my = sum(math.sin(a) for a in angs)
+                ang = math.atan2(my, mx) - start_angle_rad
+                ang = ang % (2.0 * math.pi)
+                return (round(ang, 6), order_idx[nid])
+
+            ring.sort(key=_ring_sort_key)
+
+        prev_ring = rings[d - 1]
+        prev_r = ring_radii[-1]
+        max_half_prev = max((0.5 * math.hypot(geom[n]['fw'], geom[n]['fh']) for n in prev_ring), default=0.0)
+        max_half_cur = max((0.5 * math.hypot(geom[n]['fw'], geom[n]['fh']) for n in ring), default=0.0)
+        nom_r = radius if d == 1 else (prev_r + ring_gap)
+        min_radial = prev_r + max_half_prev + max_half_cur + max(20.0, node_gap * 0.5)
+        r_cur = max(nom_r, min_radial)
+
+        k = len(ring)
+        if k >= 2:
+            circum = sum(max(geom[n]['fw'], geom[n]['fh']) + node_gap for n in ring)
+            r_cur = max(r_cur, circum / (2.0 * math.pi))
+
+        # Guarantee exact zero overlap with inner rings and within ring `d`
+        ring_boxes: dict[str, tuple[float, float, float, float]] = {}
+        ring_centers: dict[str, tuple[float, float]] = {}
+        ring_angles: dict[str, float] = {}
+        for _attempt in range(18):
+            ring_boxes.clear()
+            ring_centers.clear()
+            ring_angles.clear()
+            for idx_i, nid in enumerate(ring):
+                theta = start_angle_rad + (2.0 * math.pi * idx_i) / float(k)
+                cx = r_cur * math.cos(theta)
+                cy = r_cur * math.sin(theta)
+                ring_centers[nid] = (cx, cy)
+                ring_angles[nid] = theta
+                ring_boxes[nid] = _box_at(nid, cx, cy)
+
+            collides = False
+            # Intra-ring overlap check
+            for i in range(k):
+                bi = ring_boxes[ring[i]]
+                for j in range(i + 1, k):
+                    if _boxes_overlap(bi, ring_boxes[ring[j]], margin=min_clear):
+                        collides = True
+                        break
+                if collides:
+                    break
+            # Cross-ring overlap check against already-placed inner rings
+            if not collides:
+                for nid_r, br in ring_boxes.items():
+                    for _pid, bp in placed_raw.items():
+                        if _boxes_overlap(br, bp, margin=min_clear):
+                            collides = True
+                            break
+                    if collides:
+                        break
+            if not collides:
+                break
+            r_cur = r_cur * 1.14 + 10.0
+
+        ring_radii.append(r_cur)
+        centers.update(ring_centers)
+        node_angle.update(ring_angles)
+        placed_raw.update(ring_boxes)
+
+    # Shift all unpinned boxes so min_x == pad and min_y == pad
+    unpinned_boxes = [placed_raw[nid] for nid in node_ids if nid not in pinned_ids and nid in placed_raw]
+    if unpinned_boxes:
+        shift_x = pad - min(b[0] for b in unpinned_boxes)
+        shift_y = pad - min(b[1] for b in unpinned_boxes)
+    else:
+        shift_x, shift_y = 0.0, 0.0
+
+    coords: dict[str, tuple[float, float]] = {}
+    placed_full: dict[str, tuple[float, float, float, float]] = {}
+    for nid in node_ids:
+        g = geom[nid]
+        if nid in pinned_ids:
+            if node_map[nid].get('t') == 'group':
+                px, py = float(node_map[nid]['dx']), float(node_map[nid]['dy'])
+            else:
+                px, py = float(node_map[nid]['x']), float(node_map[nid]['y'])
+            placed_full[nid] = (px - g['left_over'], py - g['top_over'],
+                                px - g['left_over'] + g['fw'], py - g['top_over'] + g['fh'])
+            continue
+        bx0, by0, bx1, by1 = placed_raw[nid]
+        dx_nudge = float(node_map[nid].get('dx', 0)) if node_map[nid].get('t') != 'group' else 0.0
+        dy_nudge = float(node_map[nid].get('dy', 0)) if node_map[nid].get('t') != 'group' else 0.0
+        fx = bx0 + shift_x + dx_nudge
+        fy = by0 + shift_y + dy_nudge
+        coords[nid] = (round(fx + g['left_over'], 2), round(fy + g['top_over'], 2))
+        placed_full[nid] = (fx, fy, fx + g['fw'], fy + g['fh'])
+
+    apply_coords_fn(coords)
+
+    # Route obstructed chords around intermediate boxes while keeping unobstructed spokes straight
+    for e in out:
+        if not isinstance(e, dict) or e.get('t') not in ('arrow', 'pair'):
+            continue
+        u, v = e.get('from'), e.get('to')
+        if u not in placed_full or v not in placed_full or u == v:
+            continue
+        if any(k in e for k in ('route', 'bend', 'fromSide', 'toSide')):
+            continue
+        bu, bv = placed_full[u], placed_full[v]
+        p_u = ((bu[0] + bu[2]) / 2.0, (bu[1] + bu[3]) / 2.0)
+        p_v = ((bv[0] + bv[2]) / 2.0, (bv[1] + bv[3]) / 2.0)
+        if any(_segment_crosses_box(p_u, p_v, ob, margin=6.0) for wid, ob in placed_full.items() if wid != u and wid != v):
+            e['route'] = 'auto'
+            e.setdefault('elbow', True)
+
+    place_overlays_fn(placed_full, is_lr_flag=False, back_lanes=0)
+    return out
+
+
+def _apply_grid_layout(
+    out: list,
+    prep: dict,
+    layout_cfg: dict,
+    apply_coords_fn,
+    place_overlays_fn,
+) -> list:
+    """Arrange layable nodes in a balanced `cols`-column grid with uniform column widths & row heights."""
+    node_map = prep['node_map']
+    node_ids = prep['node_ids']
+    pinned_ids = prep['pinned_ids']
+    geom = prep['geom']
+
+    pad = float(layout_cfg['pad'])
+    align = layout_cfg['align']
+    gap_x = float(layout_cfg.get('gapX', 60.0))
+    gap_y = float(layout_cfg.get('gapY', 50.0))
+    cols_cfg = layout_cfg.get('cols')
+
+    coords: dict[str, tuple[float, float]] = {}
+    placed_full: dict[str, tuple[float, float, float, float]] = {}
+    grid_pos: dict[str, tuple[int, int]] = {}
+
+    unpinned = [nid for nid in node_ids if nid not in pinned_ids]
+    for nid in pinned_ids:
+        g = geom[nid]
+        if node_map[nid].get('t') == 'group':
+            px, py = float(node_map[nid]['dx']), float(node_map[nid]['dy'])
+        else:
+            px, py = float(node_map[nid]['x']), float(node_map[nid]['y'])
+        placed_full[nid] = (px - g['left_over'], py - g['top_over'],
+                            px - g['left_over'] + g['fw'], py - g['top_over'] + g['fh'])
+
+    if unpinned:
+        n = len(unpinned)
+        cols = int(cols_cfg) if cols_cfg is not None else max(1, math.ceil(math.sqrt(n)))
+        cell_w = max(geom[nid]['fw'] for nid in unpinned)
+        cell_h = max(geom[nid]['fh'] for nid in unpinned)
+
+        for idx, nid in enumerate(unpinned):
+            r, c = divmod(idx, cols)
+            grid_pos[nid] = (r, c)
+            g = geom[nid]
+            cell_x = pad + c * (cell_w + gap_x)
+            cell_y = pad + r * (cell_h + gap_y)
+            if align == 'start':
+                fx, fy = cell_x, cell_y
+            elif align == 'end':
+                fx, fy = cell_x + (cell_w - g['fw']), cell_y + (cell_h - g['fh'])
+            else:
+                fx, fy = cell_x + (cell_w - g['fw']) * 0.5, cell_y + (cell_h - g['fh']) * 0.5
+            dx_nudge = float(node_map[nid].get('dx', 0)) if node_map[nid].get('t') != 'group' else 0.0
+            dy_nudge = float(node_map[nid].get('dy', 0)) if node_map[nid].get('t') != 'group' else 0.0
+            fx += dx_nudge
+            fy += dy_nudge
+            coords[nid] = (round(fx + g['left_over'], 2), round(fy + g['top_over'], 2))
+            placed_full[nid] = (fx, fy, fx + g['fw'], fy + g['fh'])
+
+    apply_coords_fn(coords)
+
+    # Clean default routing hints for edges between grid cells
+    for e in out:
+        if not isinstance(e, dict) or e.get('t') not in ('arrow', 'pair'):
+            continue
+        u, v = e.get('from'), e.get('to')
+        if u not in placed_full or v not in placed_full or u == v:
+            continue
+        if any(k in e for k in ('route', 'bend', 'fromSide', 'toSide')):
+            continue
+        if u in grid_pos and v in grid_pos:
+            ru, cu = grid_pos[u]
+            rv, cv = grid_pos[v]
+            if ru == rv and abs(cu - cv) == 1:
+                e['fromSide'], e['toSide'] = ('right', 'left') if cv > cu else ('left', 'right')
+                continue
+            if cu == cv and abs(ru - rv) == 1:
+                e['fromSide'], e['toSide'] = ('bottom', 'top') if rv > ru else ('top', 'bottom')
+                continue
+        bu, bv = placed_full[u], placed_full[v]
+        p_u = ((bu[0] + bu[2]) / 2.0, (bu[1] + bu[3]) / 2.0)
+        p_v = ((bv[0] + bv[2]) / 2.0, (bv[1] + bv[3]) / 2.0)
+        if any(_segment_crosses_box(p_u, p_v, ob, margin=6.0) for wid, ob in placed_full.items() if wid != u and wid != v):
+            e['route'] = 'auto'
+            e.setdefault('elbow', True)
+
+    place_overlays_fn(placed_full, is_lr_flag=False, back_lanes=0)
+    return out
 
 
 def _score_candidate_layout(
@@ -1326,7 +2299,30 @@ def choose_dag_orientation(
     lr_gap = float(lcfg['rankGap'])
     tb_gap = float(lcfg['rankGap']) if lcfg.get('rankGapExplicit') else _AUTO_TB_DEFAULT_RANK_GAP
 
-    if not prep['edge_pairs']:
+    hierarchy = _collect_container_hierarchy(out, prep['node_ids'])
+    has_pinned_in_zone = bool(
+        hierarchy and any(
+            nid in prep['pinned_ids']
+            for leaves in hierarchy['zone_leaves'].values()
+            for nid in leaves
+        )
+    )
+    force_compound = bool(hierarchy and hierarchy['disjoint_pairs'] and not has_pinned_in_zone)
+
+    if force_compound:
+        _, pf_lr = _place_compound_clusters(
+            hierarchy, prep['geom'], prep['node_map'], prep['pinned_ids'],
+            prep['edge_pairs'], prep['labeled_edges'],
+            is_lr=True, base_rank_gap=lr_gap, node_gap=lcfg['nodeGap'],
+            pad=lcfg['pad'], align=lcfg['align'], label_aware=label_aware,
+        )
+        _, pf_tb = _place_compound_clusters(
+            hierarchy, prep['geom'], prep['node_map'], prep['pinned_ids'],
+            prep['edge_pairs'], prep['labeled_edges'],
+            is_lr=False, base_rank_gap=tb_gap, node_gap=lcfg['nodeGap'],
+            pad=lcfg['pad'], align=lcfg['align'], label_aware=label_aware,
+        )
+    elif not prep['edge_pairs']:
         _, pf_lr = _place_edgeless(
             prep['node_ids'], prep['geom'], prep['node_map'], prep['pinned_ids'],
             is_lr=True, rank_gap=lr_gap, pad=lcfg['pad'], align=lcfg['align'],
@@ -1348,6 +2344,21 @@ def choose_dag_orientation(
             is_lr=False, base_rank_gap=tb_gap, node_gap=lcfg['nodeGap'],
             pad=lcfg['pad'], align=lcfg['align'], label_aware=label_aware,
         )
+        if hierarchy and not has_pinned_in_zone:
+            if _has_zone_overlap(out, pf_lr, hierarchy):
+                _, pf_lr = _place_compound_clusters(
+                    hierarchy, prep['geom'], prep['node_map'], prep['pinned_ids'],
+                    prep['edge_pairs'], prep['labeled_edges'],
+                    is_lr=True, base_rank_gap=lr_gap, node_gap=lcfg['nodeGap'],
+                    pad=lcfg['pad'], align=lcfg['align'], label_aware=label_aware,
+                )
+            if _has_zone_overlap(out, pf_tb, hierarchy):
+                _, pf_tb = _place_compound_clusters(
+                    hierarchy, prep['geom'], prep['node_map'], prep['pinned_ids'],
+                    prep['edge_pairs'], prep['labeled_edges'],
+                    is_lr=False, base_rank_gap=tb_gap, node_gap=lcfg['nodeGap'],
+                    pad=lcfg['pad'], align=lcfg['align'], label_aware=label_aware,
+                )
 
     w_lr, h_lr = _estimate_canvas_bounds_with_zones(out, pf_lr)
     w_tb, h_tb = _estimate_canvas_bounds_with_zones(out, pf_tb)
@@ -1374,12 +2385,12 @@ def apply_dag_layout(
     col: float | None = None,
     target: str | None = None,
 ):
-    """Apply Sugiyama DAG auto-layout (`dag-lr`, `dag-tb`, or `dag-auto`) to `spec_els`."""
+    """Apply auto-layout (`dag-lr`, `dag-tb`, `dag-auto`, `radial`, or `grid`) to `spec_els`."""
     if not layout_cfg or not spec_els:
         return spec_els
 
     out = [copy.deepcopy(e) if isinstance(e, dict) else e for e in spec_els]
-    mode = layout_cfg['mode']  # 'dag-lr' | 'dag-tb' | 'dag-auto'
+    mode = layout_cfg['mode']  # 'dag-lr' | 'dag-tb' | 'dag-auto' | 'radial' | 'grid'
     rank_gap = float(layout_cfg['rankGap'])
     node_gap = float(layout_cfg['nodeGap'])
     pad = float(layout_cfg['pad'])
@@ -1444,7 +2455,62 @@ def apply_dag_layout(
                 e.setdefault('dir', 'x')
                 overlay_y += 64.0
 
-    # Special case: edgeless graph (single row or column)
+    # Non-DAG layout modes: `radial` and `grid`
+    if mode == 'radial':
+        return _apply_radial_layout(out, prep, layout_cfg, _apply_coords, _place_overlays)
+    if mode == 'grid':
+        return _apply_grid_layout(out, prep, layout_cfg, _apply_coords, _place_overlays)
+
+    # Compound cluster-aware hierarchy check for DAG modes
+    hierarchy = _collect_container_hierarchy(out, node_ids)
+    has_pinned_in_zone = bool(
+        hierarchy and any(
+            nid in pinned_ids
+            for leaves in hierarchy['zone_leaves'].values()
+            for nid in leaves
+        )
+    )
+    force_compound = bool(hierarchy and hierarchy['disjoint_pairs'] and not has_pinned_in_zone)
+
+    def _place_dag_orientation(orient_lr: bool, orient_rank_gap: float):
+        """Place DAG in one orientation, using compound cluster packing whenever disjoint zones exist or overlap."""
+        if force_compound:
+            c_c, pf_c = _place_compound_clusters(
+                hierarchy, geom, node_map, pinned_ids, edge_pairs, labeled_edges,
+                is_lr=orient_lr, base_rank_gap=orient_rank_gap, node_gap=node_gap,
+                pad=pad, align=align, label_aware=label_aware,
+            )
+            return c_c, pf_c, {}, {}, {}, True
+
+        if not edge_pairs:
+            c_e, pf_e = _place_edgeless(
+                node_ids, geom, node_map, pinned_ids,
+                is_lr=orient_lr, rank_gap=orient_rank_gap, pad=pad, align=align,
+            )
+            if hierarchy and not has_pinned_in_zone and _has_zone_overlap(out, pf_e, hierarchy):
+                c_c, pf_c = _place_compound_clusters(
+                    hierarchy, geom, node_map, pinned_ids, edge_pairs, labeled_edges,
+                    is_lr=orient_lr, base_rank_gap=orient_rank_gap, node_gap=node_gap,
+                    pad=pad, align=align, label_aware=label_aware,
+                )
+                return c_c, pf_c, {}, {}, {}, True
+            return c_e, pf_e, {}, {}, {}, False
+
+        c_l, pf_l, gr_l, glp_l, gc_l = _place_layered_components(
+            comp_plans, geom, node_map, pinned_ids, node_zone_sig, labeled_edges,
+            is_lr=orient_lr, base_rank_gap=orient_rank_gap, node_gap=node_gap,
+            pad=pad, align=align, label_aware=label_aware,
+        )
+        if hierarchy and not has_pinned_in_zone and _has_zone_overlap(out, pf_l, hierarchy):
+            c_c, pf_c = _place_compound_clusters(
+                hierarchy, geom, node_map, pinned_ids, edge_pairs, labeled_edges,
+                is_lr=orient_lr, base_rank_gap=orient_rank_gap, node_gap=node_gap,
+                pad=pad, align=align, label_aware=label_aware,
+            )
+            return c_c, pf_c, {}, {}, {}, True
+        return c_l, pf_l, gr_l, glp_l, gc_l, False
+
+    # Special case: edgeless graph
     if not edge_pairs:
         if mode == 'dag-auto':
             eff_col, eff_max_w, eff_max_h, eff_target = _resolve_target_budget(
@@ -1452,12 +2518,8 @@ def apply_dag_layout(
             )
             min_fs = _estimate_min_font_size(out)
             tb_gap = rank_gap if rank_gap_explicit else _AUTO_TB_DEFAULT_RANK_GAP
-            c_lr, pf_lr = _place_edgeless(
-                node_ids, geom, node_map, pinned_ids, is_lr=True, rank_gap=rank_gap, pad=pad, align=align,
-            )
-            c_tb, pf_tb = _place_edgeless(
-                node_ids, geom, node_map, pinned_ids, is_lr=False, rank_gap=tb_gap, pad=pad, align=align,
-            )
+            c_lr, pf_lr, _, _, _, _ = _place_dag_orientation(True, rank_gap)
+            c_tb, pf_tb, _, _, _, _ = _place_dag_orientation(False, tb_gap)
             w_lr, h_lr = _estimate_canvas_bounds_with_zones(out, pf_lr)
             w_tb, h_tb = _estimate_canvas_bounds_with_zones(out, pf_tb)
             sc_lr = _score_candidate_layout(
@@ -1472,14 +2534,13 @@ def apply_dag_layout(
             coords, placed_full = (c_lr, pf_lr) if is_lr else (c_tb, pf_tb)
         else:
             is_lr = (mode == 'dag-lr')
-            coords, placed_full = _place_edgeless(
-                node_ids, geom, node_map, pinned_ids, is_lr=is_lr, rank_gap=rank_gap, pad=pad, align=align,
-            )
+            coords, placed_full, _, _, _, _ = _place_dag_orientation(is_lr, rank_gap)
         _apply_coords(coords)
         _place_overlays(placed_full, is_lr_flag=is_lr, back_lanes=0)
         return out
 
     serpentine_grid: dict[str, tuple[int, int]] | None = None
+    used_compound = False
     if mode == 'dag-auto':
         eff_col, eff_max_w, eff_max_h, eff_target = _resolve_target_budget(
             col=col, target=target, layout_cfg=layout_cfg,
@@ -1487,16 +2548,8 @@ def apply_dag_layout(
         min_fs = _estimate_min_font_size(out)
         tb_gap = rank_gap if rank_gap_explicit else _AUTO_TB_DEFAULT_RANK_GAP
 
-        c_lr, pf_lr, gr_lr, glp_lr, gc_lr = _place_layered_components(
-            comp_plans, geom, node_map, pinned_ids, node_zone_sig, labeled_edges,
-            is_lr=True, base_rank_gap=rank_gap, node_gap=node_gap,
-            pad=pad, align=align, label_aware=label_aware,
-        )
-        c_tb, pf_tb, gr_tb, glp_tb, gc_tb = _place_layered_components(
-            comp_plans, geom, node_map, pinned_ids, node_zone_sig, labeled_edges,
-            is_lr=False, base_rank_gap=tb_gap, node_gap=node_gap,
-            pad=pad, align=align, label_aware=label_aware,
-        )
+        c_lr, pf_lr, gr_lr, glp_lr, gc_lr, cmp_lr = _place_dag_orientation(True, rank_gap)
+        c_tb, pf_tb, gr_tb, glp_tb, gc_tb, cmp_tb = _place_dag_orientation(False, tb_gap)
         w_lr, h_lr = _estimate_canvas_bounds_with_zones(out, pf_lr)
         w_tb, h_tb = _estimate_canvas_bounds_with_zones(out, pf_tb)
         sc_lr = _score_candidate_layout(
@@ -1509,8 +2562,8 @@ def apply_dag_layout(
         )
         is_lr = sc_lr >= sc_tb
         best_score = sc_lr if is_lr else sc_tb
-        coords, placed_full, global_rank, global_layer_pos, global_comp = (
-            (c_lr, pf_lr, gr_lr, glp_lr, gc_lr) if is_lr else (c_tb, pf_tb, gr_tb, glp_tb, gc_tb)
+        coords, placed_full, global_rank, global_layer_pos, global_comp, used_compound = (
+            (c_lr, pf_lr, gr_lr, glp_lr, gc_lr, cmp_lr) if is_lr else (c_tb, pf_tb, gr_tb, glp_tb, gc_tb, cmp_tb)
         )
 
         # Ultra-long pure chain fallback: fold into 2+ serpentine rows when LR is too wide AND TB is too tall
@@ -1519,7 +2572,8 @@ def apply_dag_layout(
         lr_too_wide = (w_lr > eff_max_w) or (min_fs * scale_lr < _READABLE_FONT_PREF)
         tb_too_tall = (h_tb * scale_tb) > eff_max_h
         has_bus = any(isinstance(e, dict) and e.get('t') in ('fanout', 'fanin') for e in out)
-        if (lr_too_wide and tb_too_tall and len(comp_plans) == 1 and not pinned_ids and not back_pairs and not has_bus):
+        if (not used_compound and lr_too_wide and tb_too_tall and len(comp_plans) == 1
+                and not pinned_ids and not back_pairs and not has_bus):
             only_layers, only_ranks = comp_plans[0]
             if len(only_layers) >= 6 and all(len(lay) == 1 for lay in only_layers):
                 chain = [lay[0] for lay in only_layers]
@@ -1541,13 +2595,16 @@ def apply_dag_layout(
                         is_lr = True
     else:
         is_lr = (mode == 'dag-lr')
-        coords, placed_full, global_rank, global_layer_pos, global_comp = _place_layered_components(
-            comp_plans, geom, node_map, pinned_ids, node_zone_sig, labeled_edges,
-            is_lr=is_lr, base_rank_gap=rank_gap, node_gap=node_gap,
-            pad=pad, align=align, label_aware=label_aware,
+        coords, placed_full, global_rank, global_layer_pos, global_comp, used_compound = _place_dag_orientation(
+            is_lr, rank_gap,
         )
 
     _apply_coords(coords)
+
+    if used_compound:
+        _assign_compound_edge_hints(out, placed_full, is_lr=is_lr)
+        _place_overlays(placed_full, is_lr_flag=is_lr, back_lanes=0)
+        return out
 
     # 6. Assign clean default routing hints (`fromSide`, `toSide`, `route`, `elbow`) on auto-laid-out edges
     if serpentine_grid is not None:
@@ -1724,7 +2781,7 @@ def apply_autolayout(
     shapes=None,
     chet=None,
 ) -> dict:
-    """High-level helper: apply `layout` (`dag-lr` / `dag-tb` / `dag-auto`) directly to a spec dict.
+    """High-level helper: apply `layout` (`dag-lr`/`dag-tb`/`dag-auto`/`radial`/`grid`) directly to a spec dict.
 
     Returns a new spec dict with concrete laid-out `'elements'` without mutating the input `spec`.
     """
@@ -1753,3 +2810,38 @@ def apply_autolayout(
         col=eff_col, target=eff_target,
     )
     return out_spec
+
+
+def apply_layout(
+    spec_or_els,
+    layout_cfg=None,
+    bung_fn=None,
+    shapes=None,
+    chet=None,
+    *,
+    col: float | None = None,
+    target: str | None = None,
+):
+    """Unified layout entrypoint supporting both `apply_layout(spec_dict)` and `apply_layout(els, cfg, ...)`."""
+    if isinstance(spec_or_els, dict):
+        if layout_cfg is not None:
+            patched = copy.deepcopy(spec_or_els)
+            patched['layout'] = layout_cfg
+            return apply_autolayout(
+                patched, col=col, target=target, bung_fn=bung_fn, shapes=shapes, chet=chet,
+            )
+        return apply_autolayout(
+            spec_or_els, col=col, target=target, bung_fn=bung_fn, shapes=shapes, chet=chet,
+        )
+
+    if not isinstance(spec_or_els, list):
+        raise TypeError(f'spec_or_els must be a dict or list, got {type(spec_or_els).__name__}')
+    eff_bung, eff_shapes, eff_chet = _default_bung_and_shapes(bung_fn, shapes, chet)
+    cfg = parse_layout_config(layout_cfg, chet=eff_chet) if not (
+        isinstance(layout_cfg, dict) and 'rankGap' in layout_cfg and 'nodeGap' in layout_cfg and 'pad' in layout_cfg
+    ) else layout_cfg
+    if cfg is None:
+        return [copy.deepcopy(e) if isinstance(e, dict) else e for e in spec_or_els]
+    return apply_dag_layout(
+        spec_or_els, cfg, eff_bung, eff_shapes, eff_chet, col=col, target=target,
+    )
