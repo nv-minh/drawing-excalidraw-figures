@@ -1252,7 +1252,6 @@ def _import_mermaid_er(lines: list[str], *, title: str | None = None) -> dict:
             'tail': r['tail'],
             'head': r['head'],
             'size': 15,
-            'labelDy': -20,
         }
         if r['dashed']:
             arr['dashed'] = True
@@ -1260,11 +1259,13 @@ def _import_mermaid_er(lines: list[str], *, title: str | None = None) -> dict:
             arr['text'] = r['label']
         elements.append(arr)
 
+    max_lbl_len = max((len(r['label']) for r in rels if r['label']), default=0)
+    rank_gap = max(140, min(220, int(max_lbl_len * 10 + 56)))
     spec: dict = {
         'strategy': 'data-model',
         'layout': layout_mode,
-        'layoutRankGap': 108,
-        'layoutGap': 54,
+        'layoutRankGap': rank_gap,
+        'layoutGap': 64,
         'elements': elements,
     }
     if title:

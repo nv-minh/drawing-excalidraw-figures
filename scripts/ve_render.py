@@ -1291,9 +1291,10 @@ def _handle_upgrade_dir_cli(co, dry_run, strict, json_mode):
     else:
         print(_vupg.format_upgrade_report_md(report))
         rep_files = report.get('report_files') or {}
-        for rk in ('markdown', 'html', 'json'):
+        for rk in ('md', 'markdown', 'html', 'json'):
             if rep_files.get(rk):
-                print(f'  → {rk}: {rep_files[rk]}')
+                lbl = 'markdown' if rk == 'md' else rk
+                print(f'  → {lbl}: {rep_files[rk]}')
         if dry_run:
             print('  → dry-run: no report files written')
         elif co.get('--open') and rep_files.get('html'):
@@ -1587,11 +1588,21 @@ def _render_via_daemon_batch(jobs_targets, co, cli_col, cli_pal, lang, scale, sv
         page_opt = None
         if co.get('--page') and len(jobs_targets) == 1:
             page_opt = str(pathlib.Path(co['--page']).resolve())
+        eff_daemon_pal = co.get('--palette')
+        if eff_daemon_pal is None and isinstance(job_ctx.palette, dict):
+            jp_name = job_ctx.palette.get('name')
+            if jp_name in VS.PALETTES and jp_name != 'default':
+                eff_daemon_pal = jp_name
+            elif job_ctx.palette.get('tokens') or job_ctx.palette.get('fills'):
+                eff_daemon_pal = {
+                    'tokens': {k: list(v) for k, v in (job_ctx.palette.get('tokens') or {}).items()},
+                    'fills': {k: list(v) for k, v in (job_ctx.palette.get('fills') or {}).items()},
+                }
         daemon_kw = dict(
             out_dir=out,
             name=ten,
             style=co.get('--style') or job_ctx.style,
-            palette=co.get('--palette'),
+            palette=eff_daemon_pal,
             scale=scale if (co.get('--scale') is not None or scale != 1.0) else None,
             svg_only=svg_only,
             strict=strict,

@@ -365,6 +365,131 @@ class TestConfigDslYamlUpgradeCli:
         assert rc_strict == 1
         capsys.readouterr()
 
+    def test_upgrade_dir_cli_text_output_prints_markdown_html_json_paths(self, tmp_path, capsys):
+        repo = tmp_path / 'text_repo'
+        repo.mkdir()
+        (repo / 'ok.json').write_text(
+            json.dumps({
+                'elements': [
+                    {'t': 'box', 'id': 'a', 'x': 20, 'y': 20, 'w': 120, 'h': 50, 'text': 'API'},
+                ],
+            }),
+            encoding='utf-8',
+        )
+        rep_dir = tmp_path / 'text_reports'
+        rc = ve.main(['--upgrade-dir', str(repo), '--out', str(rep_dir)])
+        assert rc == 0
+        out = capsys.readouterr().out
+        assert 'upgrade-report.md' in out
+        assert 'upgrade-report.html' in out
+        assert 'upgrade-report.json' in out
+
+    def test_daemon_batch_forwards_project_config_palette_when_cli_palette_omitted(self, tmp_path, monkeypatch, capsys):
+        import ve_daemon as VD
+
+        proj = tmp_path / 'cfg_daemon_proj'
+        proj.mkdir()
+        (proj / 've.config.json').write_text(
+            json.dumps({'style': 'clean', 'palette': 'ocean', 'target': 'docs'}),
+            encoding='utf-8',
+        )
+        spec_p = proj / 'arch.json'
+        spec_p.write_text(
+            json.dumps({
+                'elements': [
+                    {'t': 'box', 'id': 'a', 'x': 20, 'y': 20, 'w': 120, 'h': 50, 'text': 'API'},
+                    {'t': 'box', 'id': 'b', 'x': 220, 'y': 20, 'w': 120, 'h': 50, 'text': 'DB'},
+                    {'t': 'arrow', 'from': 'a', 'to': 'b'},
+                ],
+            }),
+            encoding='utf-8',
+        )
+
+        captured_calls = []
+
+        def fake_render_via_daemon(spec_arg, **kwargs):
+            captured_calls.append((spec_arg, kwargs))
+            return {
+                'ok': True, 'elements': 3, 'width': 360.0, 'height': 90.0,
+                'scale': 1.0, 'smallestText': 16.0, 'palette': kwargs.get('palette') or 'default',
+                'style': kwargs.get('style') or 'sketch', 'errors': [], 'warnings': [],
+                'outputs': {'svg': str(proj / 'arch.svg'), 'excalidraw': str(proj / 'arch.excalidraw')},
+            }
+
+        monkeypatch.setattr(VD, 'render_via_daemon', fake_render_via_daemon)
+
+        rc = ve.main([str(spec_p), '--daemon', '--svg-only'])
+        assert rc == 0
+        capsys.readouterr()
+        assert len(captured_calls) == 1
+        _arg, kw = captured_calls[0]
+        assert kw['palette'] == 'ocean'
+        assert kw['style'] == 'clean'
+        assert kw['target'] == 'docs'
+
+        # Custom inline palette from ve.config.json also forwards as JSON-serializable dict
+        (proj / 've.config.json').write_text(
+            json.dumps({
+                'palette': {'tokens': {'l4': ['#1D4ED8', '#93C5FD']}},
+            }),
+            encoding='utf-8',
+        )
+        captured_calls.clear()
+        rc2 = ve.main([str(spec_p), '--daemon', '--svg-only'])
+        assert rc2 == 0
+        capsys.readouterr()
+        assert len(captured_calls) == 1
+        pal_sent = captured_calls[0][1]['palette']
+        assert isinstance(pal_sent, dict)
+        assert pal_sent['tokens']['l4'] == ['#1D4ED8', '#93C5FD']
+        json.dumps(pal_sent)  # must be strictly JSON-serializable for daemon RPC
+
+    def test_mermaid_er_diagram_widens_rank_gap_and_clears_long_edge_labels(self):
+        import ve_lint as VL
+
+        mmd = (
+            'erDiagram\n'
+            '    CUSTOMER ||--o{ ORDER : places\n'
+            '    ORDER ||--|{ LINE_ITEM : contains\n'
+            '    PRODUCT ||--o{ LINE_ITEM : "referenced by"\n'
+            '    CUSTOMER {\n'
+            '        int id PK\n'
+            '        string email UK\n'
+            '    }\n'
+            '    ORDER {\n'
+            '        int id PK\n'
+            '        int customer_id FK\n'
+            '    }\n'
+            '    LINE_ITEM {\n'
+            '        int id PK\n'
+            '        int order_id FK\n'
+            '        int product_id FK\n'
+            '        int qty\n'
+            '    }\n'
+            '    PRODUCT {\n'
+            '        int id PK\n'
+            '        string sku UK\n'
+            '    }\n'
+        )
+        spec = VI.import_mermaid(mmd)
+        assert spec['layout'] == 'dag-lr'
+        assert spec['layoutRankGap'] >= 140
+        assert spec['layoutGap'] >= 64
+
+        errs_schema, warns_schema = VS.validate_spec(spec, ve, strict_keys=True)
+        assert errs_schema == [] and warns_schema == []
+
+        built = ve.build_spec(spec)
+        sk, raw, hinh, lint_arrows, goc = built['precomputed']
+        conv = VL._synth_conv(sk, raw)
+        cung, nhac = ve.soat(
+            conv, hinh, lint_arrows, goc, sk, built['strategy'],
+            spec_raw=built['elements'], ctx=built['ctx'],
+        )
+        assert cung == []
+        assert not any('referenced by' in w for w in nhac), f'Unexpected label warnings: {nhac}'
+        assert nhac == []
+
 
 # ───────────────────────── 3. Importers v2 & MCP 14-Format Seams ─────────────────────────
 
