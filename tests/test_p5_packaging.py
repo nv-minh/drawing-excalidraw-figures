@@ -292,7 +292,7 @@ class TestVeCliEntrypoints:
         resps = [json.loads(ln) for ln in lines]
         assert [r['id'] for r in resps] == [1, 2, 3, 4]
         assert resps[0]['result']['serverInfo']['name'] == 'drawing-excalidraw-figures'
-        assert len(resps[2]['result']['tools']) == 6
+        assert len(resps[2]['result']['tools']) == 8
         search_res = json.loads(resps[3]['result']['content'][0]['text'])
         assert any(p['preset'] == 'redis' for p in search_res['presets'])
 

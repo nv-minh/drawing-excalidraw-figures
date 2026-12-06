@@ -571,7 +571,7 @@ class TestMcpServerInProcess:
         tool_names = [t['name'] for t in tools]
         assert tool_names == [
             'validate_spec', 'search_presets', 'import_source', 'render_diagram',
-            'autofix_spec', 'diff_diagrams',
+            'autofix_spec', 'diff_diagrams', 'scan_repository', 'audit_visual',
         ]
         for t in tools:
             assert 'inputSchema' in t and t['inputSchema']['type'] == 'object'
@@ -679,7 +679,7 @@ class TestMcpServerSubprocessStdio:
         assert [r['id'] for r in resps] == [1, 2, 3, 4]
         assert resps[0]['result']['serverInfo']['name'] == 'drawing-excalidraw-figures'
         assert resps[1]['result'] == {}
-        assert len(resps[2]['result']['tools']) == 6
+        assert len(resps[2]['result']['tools']) == 8
         imp_payload = json.loads(resps[3]['result']['content'][0]['text'])
         assert imp_payload['ok'] is True and imp_payload['spec']['layout'] == 'dag-lr'
 

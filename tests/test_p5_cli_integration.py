@@ -503,6 +503,7 @@ class TestMcpServerP5Tools:
         assert set(tools) == {
             'validate_spec', 'search_presets', 'import_source',
             'render_diagram', 'autofix_spec', 'diff_diagrams',
+            'scan_repository', 'audit_visual',
         }
 
         # import_source exposes all 9 formats
@@ -592,9 +593,9 @@ class TestMcpServerP5Tools:
         assert len(lines) == 5
         resps = {json.loads(ln)['id']: json.loads(ln) for ln in lines}
 
-        # tools/list includes autofix_spec and diff_diagrams
+        # tools/list includes autofix_spec, diff_diagrams, scan_repository, audit_visual
         names = [t['name'] for t in resps[2]['result']['tools']]
-        assert 'autofix_spec' in names and 'diff_diagrams' in names and len(names) == 6
+        assert 'autofix_spec' in names and 'diff_diagrams' in names and len(names) == 8
 
         # autofix_spec fixed overlap
         af_data = json.loads(resps[3]['result']['content'][0]['text'])
