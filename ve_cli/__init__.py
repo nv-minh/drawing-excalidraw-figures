@@ -3,7 +3,8 @@
 Works identically from:
   - a direct repository checkout (`python3 -m ve_cli ...`)
   - an editable install (`pip install -e .`, `pipx install -e .`, `uv tool install -e .`)
-  - a non-editable wheel install (`pip install .`, `pipx install .`, `uv tool install .`)
+  - a self-contained Zero-Node wheel install (`pip install .`, `pipx install .`, `uv tool install .`)
+    with prebuilt bundles embedded under `ve_cli/_bundles/`
 
 Optional overrides:
   - Set `VE_ROOT=/path/to/drawing-excalidraw-figures` to point a globally installed
@@ -25,9 +26,18 @@ __all__ = [
     'PACKAGE_NAME',
     '__version__',
     'bootstrap_paths',
+    'resolve_packaged_bundle_dir',
     'resolve_runtime_root',
     'resolve_share_dir',
 ]
+
+
+def resolve_packaged_bundle_dir() -> pathlib.Path | None:
+    """Return the wheel-embedded `ve_cli/_bundles` directory when it contains prebuilt JS bundles."""
+    bundle_dir = pathlib.Path(__file__).resolve().parent / '_bundles'
+    if (bundle_dir / 've.bundle.js').is_file() or (bundle_dir / 'exca.bundle.js').is_file():
+        return bundle_dir
+    return None
 
 
 def _has_runtime_layout(root: pathlib.Path) -> bool:

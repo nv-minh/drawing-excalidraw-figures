@@ -5,5 +5,9 @@ __pycache__/
 _out/
 .vercel/
 .cache/
+ve_cli/_bundles/
+*.egg-info/
+dist/*.whl
+dist/*.tar.gz
 
 node_modules/

@@ -1,0 +1,286 @@
+name: 'Excalidraw Architecture Diff & Docs Gate'
+description: 'Generate Excalidraw architecture diff diagrams on pull requests and enforce Markdown diagram sync in CI.'
+author: 'nv-minh'
+
+branding:
+  icon: 'git-pull-request'
+  color: 'blue'
+
+inputs:
+  mode:
+    description: 'Run mode (pr-diff, docs-check, or both).'
+    required: false
+    default: 'pr-diff'
+  base-ref:
+    description: 'Base git ref for PR architecture diffs (defaults to pull request base SHA or HEAD~1).'
+    required: false
+    default: ''
+  head-ref:
+    description: 'Head git ref for PR architecture diffs.'
+    required: false
+    default: 'HEAD'
+  out-dir:
+    description: 'Output directory for generated diff specs, PNGs, SVGs, and PR comment Markdown.'
+    required: false
+    default: '.ve-pr-diffs'
+  render:
+    description: 'Set to true to render diff diagrams to light/dark PNGs and standalone SVGs via Playwright.'
+    required: false
+    default: 'false'
+  style:
+    description: 'Diagram rendering style override (sketch, clean, or blueprint).'
+    required: false
+    default: ''
+  palette:
+    description: 'Color palette name (default, warm, slate, ocean, pastel) or path to a custom palette JSON.'
+    required: false
+    default: ''
+  hide-unchanged:
+    description: 'Set to true to omit unchanged nodes from diff diagrams.'
+    required: false
+    default: 'false'
+  max-files:
+    description: 'Maximum number of changed architecture files to diff per PR.'
+    required: false
+    default: '10'
+  patterns:
+    description: 'Optional comma- or newline-separated extra glob patterns for architecture file discovery.'
+    required: false
+    default: ''
+  image-url-prefix:
+    description: 'Optional public HTTPS base URL prefix for embedding light/dark diff PNGs in PR comments.'
+    required: false
+    default: ''
+  md-paths:
+    description: 'Space-, comma-, or newline-separated Markdown file paths or globs for docs-check mode.'
+    required: false
+    default: ''
+  include-mermaid:
+    description: 'Set to true to include plain ```mermaid blocks during docs-check mode.'
+    required: false
+    default: 'false'
+  post-comment:
+    description: 'Set to true to create or update a sticky PR comment (<!-- ve-pr-diff-bot -->) on pull requests.'
+    required: false
+    default: 'true'
+  github-token:
+    description: 'GitHub token with pull-requests write permission for posting sticky PR comments.'
+    required: false
+    default: ${{ github.token }}
+
+outputs:
+  has-changes:
+    description: 'Whether any architectural changes were detected (true or false).'
+    value: ${{ steps.run-bot.outputs.has-changes }}
+  has-docs-drift:
+    description: 'Whether docs-check detected out-of-sync diagrams or errors (true or false).'
+    value: ${{ steps.run-bot.outputs.has-docs-drift }}
+  comment-path:
+    description: 'Path to the generated sticky PR comment Markdown file.'
+    value: ${{ steps.run-bot.outputs.comment-path }}
+  out-dir:
+    description: 'Resolved output directory containing diff specs and optional rendered assets.'
+    value: ${{ steps.run-bot.outputs.out-dir }}
+  changed-count:
+    description: 'Number of changed architecture files with detected structural changes.'
+    value: ${{ steps.run-bot.outputs.changed-count }}
+
+runs:
+  using: 'composite'
+  steps:
+    - name: Set up Python
+      uses: actions/setup-python@v5
+      with:
+        python-version: '3.12'
+
+    - name: Set up Node.js for Excalidraw bundle
+      if: ${{ inputs.render == 'true' }}
+      uses: actions/setup-node@v4
+      with:
+        node-version: '22'
+
+    - name: Install Playwright Python package
+      id: pw-ver
+      if: ${{ inputs.render == 'true' }}
+      shell: bash
+      run: |
+        set -euo pipefail
+        python3 -m pip install --quiet -r "$GITHUB_ACTION_PATH/requirements.txt"
+        pw_version="$(python3 -c "import importlib.metadata as m; print(m.version('playwright'))")"
+        printf 'version=%s\n' "$pw_version" >> "$GITHUB_OUTPUT"
+
+    - name: Cache Playwright Chromium browser
+      id: playwright-cache
+      if: ${{ inputs.render == 'true' }}
+      uses: actions/cache@v4
+      with:
+        path: ~/.cache/ms-playwright
+        key: playwright-${{ runner.os }}-${{ steps.pw-ver.outputs.version }}
+
+    - name: Install Playwright Chromium & build Excalidraw bundle
+      if: ${{ inputs.render == 'true' }}
+      shell: bash
+      env:
+        VE_PLAYWRIGHT_CACHE_HIT: ${{ steps.playwright-cache.outputs.cache-hit }}
+      run: |
+        set -euo pipefail
+        if [ "$VE_PLAYWRIGHT_CACHE_HIT" != "true" ]; then
+          python3 -m playwright install chromium --with-deps
+        else
+          python3 -m playwright install-deps chromium
+        fi
+        if [ ! -f "$GITHUB_ACTION_PATH/.cache/ve.bundle.js" ]; then
+          npm --prefix "$GITHUB_ACTION_PATH" ci --no-audit --no-fund
+          npm --prefix "$GITHUB_ACTION_PATH" run bundle
+        fi
+
+    - name: Run Architecture Diff Bot & Docs Drift Gate
+      id: run-bot
+      shell: bash
+      env:
+        VE_MODE: ${{ inputs.mode }}
+        VE_BASE_REF: ${{ inputs.base-ref }}
+        VE_PR_BASE_SHA: ${{ github.event.pull_request.base.sha }}
+        VE_GITHUB_BASE_REF: ${{ github.base_ref }}
+        VE_HEAD_REF: ${{ inputs.head-ref }}
+        VE_OUT_DIR: ${{ inputs.out-dir }}
+        VE_RENDER: ${{ inputs.render }}
+        VE_STYLE: ${{ inputs.style }}
+        VE_PALETTE: ${{ inputs.palette }}
+        VE_HIDE_UNCHANGED: ${{ inputs.hide-unchanged }}
+        VE_MAX_FILES: ${{ inputs.max-files }}
+        VE_PATTERNS: ${{ inputs.patterns }}
+        VE_IMAGE_URL_PREFIX: ${{ inputs.image-url-prefix }}
+        VE_MD_PATHS: ${{ inputs.md-paths }}
+        VE_INCLUDE_MERMAID: ${{ inputs.include-mermaid }}
+      run: |
+        set -euo pipefail
+        if [ -L "$VE_OUT_DIR" ]; then
+          echo "::error::Refusing to use symlinked out-dir: $VE_OUT_DIR" >&2
+          exit 1
+        fi
+        comment_dir="${RUNNER_TEMP:-/tmp}"
+        comment_file="$comment_dir/ve-pr-comment.md"
+
+        args=(
+          --mode "$VE_MODE"
+          --out "$VE_OUT_DIR"
+          --comment-out "$comment_file"
+          --github-output "$GITHUB_OUTPUT"
+        )
+
+        if [ -n "${GITHUB_STEP_SUMMARY:-}" ]; then
+          args+=(--github-step-summary "$GITHUB_STEP_SUMMARY")
+        fi
+
+        if [ "$VE_MODE" = "pr-diff" ] || [ "$VE_MODE" = "both" ]; then
+          base_ref="$VE_BASE_REF"
+          if [ -z "$base_ref" ] && [ -n "$VE_PR_BASE_SHA" ]; then
+            base_ref="$VE_PR_BASE_SHA"
+          elif [ -z "$base_ref" ] && [ -n "$VE_GITHUB_BASE_REF" ]; then
+            base_ref="origin/$VE_GITHUB_BASE_REF"
+          elif [ -z "$base_ref" ]; then
+            base_ref="HEAD~1"
+          fi
+          args+=(--base "$base_ref" --head "$VE_HEAD_REF")
+        fi
+
+        if [ "$VE_RENDER" = "true" ]; then
+          args+=(--render)
+        fi
+        if [ -n "$VE_STYLE" ]; then
+          args+=(--style "$VE_STYLE")
+        fi
+        if [ -n "$VE_PALETTE" ]; then
+          args+=(--palette "$VE_PALETTE")
+        fi
+        if [ "$VE_HIDE_UNCHANGED" = "true" ]; then
+          args+=(--hide-unchanged)
+        fi
+        if [ -n "$VE_MAX_FILES" ]; then
+          args+=(--max-files "$VE_MAX_FILES")
+        fi
+        if [ -n "$VE_PATTERNS" ]; then
+          args+=(--patterns "$VE_PATTERNS")
+        fi
+        if [ -n "$VE_IMAGE_URL_PREFIX" ]; then
+          args+=(--image-url-prefix "$VE_IMAGE_URL_PREFIX")
+        fi
+        if [ -n "$VE_MD_PATHS" ]; then
+          args+=(--md-paths "$VE_MD_PATHS")
+        fi
+        if [ "$VE_INCLUDE_MERMAID" = "true" ]; then
+          args+=(--include-mermaid)
+        fi
+
+        python3 "$GITHUB_ACTION_PATH/scripts/ve_pr_bot.py" "${args[@]}"
+
+    - name: Post or update sticky PR comment
+      id: post-comment
+      if: ${{ (success() || failure()) && inputs.post-comment == 'true' && github.event.pull_request.number && steps.run-bot.outputs.comment-path != '' }}
+      uses: actions/github-script@v7
+      env:
+        VE_COMMENT_PATH: ${{ steps.run-bot.outputs.comment-path }}
+        VE_HAS_CHANGES: ${{ steps.run-bot.outputs.has-changes }}
+        VE_HAS_DOCS_DRIFT: ${{ steps.run-bot.outputs.has-docs-drift }}
+      with:
+        github-token: ${{ inputs.github-token }}
+        script: |
+          const fs = require('fs');
+          const marker = '<!-- ve-pr-diff-bot -->';
+          const commentPath = process.env.VE_COMMENT_PATH || '';
+          const hasChanges = process.env.VE_HAS_CHANGES === 'true';
+          const hasDocsDrift = process.env.VE_HAS_DOCS_DRIFT === 'true';
+          if (!commentPath || !fs.existsSync(commentPath)) {
+            core.info('No PR comment file found; skipping comment upsert.');
+            return;
+          }
+          const body = fs.readFileSync(commentPath, 'utf8');
+          const issueNumber = context.issue.number;
+          if (!issueNumber) {
+            core.info('Not a pull request context; skipping comment upsert.');
+            return;
+          }
+          try {
+            const comments = await github.paginate(github.rest.issues.listComments, {
+              owner: context.repo.owner,
+              repo: context.repo.repo,
+              issue_number: issueNumber,
+              per_page: 100,
+            });
+            const existing = comments.find(
+              (c) =>
+                c.user &&
+                (c.user.login === 'github-actions[bot]' || c.user.type === 'Bot') &&
+                typeof c.body === 'string' &&
+                c.body.includes(marker)
+            );
+            if (existing) {
+              await github.rest.issues.updateComment({
+                owner: context.repo.owner,
+                repo: context.repo.repo,
+                comment_id: existing.id,
+                body,
+              });
+              core.info(`Updated existing sticky PR comment #${existing.id}.`);
+            } else if (hasChanges || hasDocsDrift) {
+              const created = await github.rest.issues.createComment({
+                owner: context.repo.owner,
+                repo: context.repo.repo,
+                issue_number: issueNumber,
+                body,
+              });
+              core.info(`Created sticky PR comment #${created.data.id}.`);
+            } else {
+              core.info('No architectural changes or docs drift detected and no prior bot comment; skipping.');
+            }
+          } catch (err) {
+            const status = err && (err.status || (err.response && err.response.status));
+            if (status === 403) {
+              core.warning(
+                'Unable to post or update sticky PR comment (HTTP 403 Forbidden — typical for forked PRs with read-only GITHUB_TOKEN). Diff outputs remain available in step summary and artifacts.'
+              );
+              return;
+            }
+            throw err;
+          }

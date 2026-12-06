@@ -61,6 +61,7 @@ include = ["ve_cli*", "scripts*", "engine*", "assets*", "dist*"]
 namespaces = true
 
 [tool.setuptools.package-data]
+ve_cli = ["_bundles/*.js", "_bundles/*.json"]
 scripts = ["excalidraw-bundle.mjs"]
 assets = ["*.json", "*.txt"]
 "assets.fonts" = ["*.css", "*.woff2"]

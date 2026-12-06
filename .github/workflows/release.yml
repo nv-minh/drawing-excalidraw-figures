@@ -1,0 +1,225 @@
+name: release
+
+on:
+  push:
+    tags:
+      - 'v*'
+  workflow_dispatch:
+    inputs:
+      publish_pypi:
+        description: 'Publish wheel and sdist to PyPI via OIDC Trusted Publishing'
+        type: boolean
+        required: false
+        default: false
+
+permissions: {}
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  build-wheel:
+    name: Build Zero-Node wheel and clean sdist
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v5
+
+      - name: Set up Node.js 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: 'npm'
+
+      - name: Build Excalidraw browser bundles
+        run: |
+          npm ci --no-audit --no-fund
+          node scripts/excalidraw-bundle.mjs
+
+      - name: Set up Python 3.12
+        uses: actions/setup-python@v6
+        with:
+          python-version: '3.12'
+
+      - name: Install Python build backend
+        run: python -m pip install --upgrade 'pip>=24,<26' 'build>=1.2,<2' 'setuptools>=77,<85'
+
+      - name: Build clean source distribution (no JS bundles)
+        run: |
+          python3 scripts/build_wheel_bundle.py clean
+          python3 -m build --no-isolation --sdist --outdir release-dist
+
+      - name: Stage bundles and build self-contained Zero-Node wheel
+        run: |
+          trap 'python3 scripts/build_wheel_bundle.py clean' EXIT
+          python3 scripts/build_wheel_bundle.py stage
+          python3 -m build --no-isolation --wheel --outdir release-dist
+
+      - name: Verify Zero-Node wheel, clean sdist, and write SHA256SUMS.txt
+        run: |
+          python3 - <<'PY'
+          import hashlib, pathlib, subprocess, sys, tarfile
+          dist = pathlib.Path('release-dist')
+          wheels = sorted(dist.glob('*.whl'))
+          sdists = sorted(dist.glob('*.tar.gz'))
+          assert len(wheels) == 1, f'Expected 1 wheel, found {wheels}'
+          assert len(sdists) == 1, f'Expected 1 sdist, found {sdists}'
+          with tarfile.open(sdists[0], 'r:gz') as tf:
+              leaked = [
+                  m for m in tf.getnames()
+                  if 've_cli/_bundles' in m or 'node_modules' in pathlib.PurePosixPath(m).parts
+              ]
+              assert not leaked, f'sdist leaked staged bundles or node_modules: {leaked[:5]}'
+          subprocess.run(
+              [sys.executable, 'scripts/build_wheel_bundle.py', 'verify', str(wheels[0])],
+              check=True,
+          )
+          lines = []
+          for p in [*wheels, *sdists]:
+              digest = hashlib.sha256(p.read_bytes()).hexdigest()
+              lines.append(f'{digest}  {p.name}')
+          (dist / 'SHA256SUMS.txt').write_text('\n'.join(lines) + '\n', encoding='utf-8')
+          print('\n'.join(lines))
+          PY
+
+      - name: Upload release distribution artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: release-dist
+          path: release-dist/
+          retention-days: 14
+
+  verify-zero-node:
+    name: Verify Zero-Node wheel install and Playwright render
+    needs: build-wheel
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - name: Download built distributions
+        uses: actions/download-artifact@v4
+        with:
+          name: release-dist
+          path: release-dist
+
+      - name: Set up Python 3.12 (no Node.js)
+        uses: actions/setup-python@v6
+        with:
+          python-version: '3.12'
+
+      - name: Install wheel into fresh venv and install Chromium
+        run: |
+          python3 -m venv /tmp/ve-zero-node-venv
+          /tmp/ve-zero-node-venv/bin/pip install --upgrade pip
+          /tmp/ve-zero-node-venv/bin/pip install release-dist/*.whl
+          /tmp/ve-zero-node-venv/bin/python -m playwright install chromium --with-deps
+
+      - name: Run ve --check and real Playwright render without Node.js
+        run: |
+          /tmp/ve-zero-node-venv/bin/python - <<'PY'
+          import json, os, pathlib, shutil, subprocess
+
+          venv_bin = pathlib.Path('/tmp/ve-zero-node-venv/bin')
+          clean_dirs = [str(venv_bin)]
+          for raw in os.environ.get('PATH', '').split(os.pathsep):
+              if not raw:
+                  continue
+              p = pathlib.Path(raw)
+              if (p / 'node').is_file() and os.access(str(p / 'node'), os.X_OK):
+                  continue
+              clean_dirs.append(raw)
+          env = {k: v for k, v in os.environ.items() if k not in ('VE_ROOT', 'VE_BUNDLE_DIR', 'PYTHONPATH')}
+          env['PATH'] = os.pathsep.join(clean_dirs)
+          assert shutil.which('node', path=env['PATH']) is None, 'node must not be on PATH'
+
+          ve_bin = str(venv_bin / 've')
+          ve_mcp_bin = str(venv_bin / 've-mcp')
+
+          # 1. Confirm ve --check finds prebuilt packaged bundles under ve_cli/_bundles/
+          chk = subprocess.run([ve_bin, '--check'], env=env, capture_output=True, text=True, check=False)
+          print(chk.stdout)
+          if chk.stderr:
+              print(chk.stderr)
+          assert chk.returncode == 0, f've --check failed (rc={chk.returncode}): {chk.stderr}'
+          assert 've_cli/_bundles/ve.bundle.js' in chk.stdout, 'slim bundle not resolved from ve_cli/_bundles'
+          assert 've_cli/_bundles/exca.bundle.js' in chk.stdout, 'full bundle not resolved from ve_cli/_bundles'
+          assert 'Excalidraw slim bundle (fresh):' in chk.stdout, 'packaged slim bundle reported stale'
+          assert 'a browser starts' in chk.stdout, 'Playwright Chromium failed to start'
+
+          # 2. Confirm real Playwright render of a spec JSON succeeds completely without Node.js
+          smoke_spec = pathlib.Path('/tmp/zero-node-smoke.json')
+          out_dir = pathlib.Path('/tmp/zero-node-out')
+          out_dir.mkdir(parents=True, exist_ok=True)
+          smoke_spec.write_text(json.dumps({
+              'layout': 'dag-lr',
+              'elements': [
+                  {'t': 'node', 'preset': 'nginx', 'id': 'gw', 'text': 'API Gateway'},
+                  {'t': 'node', 'preset': 'postgres', 'id': 'db', 'text': 'PostgreSQL'},
+                  {'t': 'arrow', 'from': 'gw', 'to': 'db', 'text': 'SQL'},
+              ],
+          }, indent=2), encoding='utf-8')
+          subprocess.run([ve_bin, str(smoke_spec), '--out', str(out_dir), '--strict'], env=env, check=True)
+          for fname in (
+              'zero-node-smoke.excalidraw',
+              'zero-node-smoke.svg',
+              'zero-node-smoke-light.png',
+              'zero-node-smoke-dark.png',
+          ):
+              out_file = out_dir / fname
+              assert out_file.is_file() and out_file.stat().st_size > 0, f'Missing or empty output: {out_file}'
+
+          subprocess.run([ve_bin, '--version'], env=env, check=True)
+          subprocess.run([ve_mcp_bin, '--version'], env=env, check=True)
+          print('Zero-Node wheel verification passed.')
+          PY
+
+  publish-github-release:
+    name: Publish GitHub Release
+    needs: verify-zero-node
+    if: startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - name: Download verified distributions
+        uses: actions/download-artifact@v4
+        with:
+          name: release-dist
+          path: release-dist
+
+      - name: Create GitHub Release with wheel, sdist, and checksums
+        uses: softprops/action-gh-release@v2
+        with:
+          files: |
+            release-dist/*.whl
+            release-dist/*.tar.gz
+            release-dist/SHA256SUMS.txt
+          generate_release_notes: true
+
+  publish-pypi:
+    name: Publish to PyPI via OIDC Trusted Publishing
+    needs: verify-zero-node
+    if: startsWith(github.ref, 'refs/tags/v') || inputs.publish_pypi == true
+    runs-on: ubuntu-latest
+    environment:
+      name: pypi
+      url: https://pypi.org/p/drawing-excalidraw-figures
+    permissions:
+      id-token: write
+    steps:
+      - name: Download verified distributions
+        uses: actions/download-artifact@v4
+        with:
+          name: release-dist
+          path: release-dist
+
+      - name: Remove checksum manifest before PyPI upload
+        run: rm -f release-dist/SHA256SUMS.txt
+
+      - name: Publish distributions to PyPI
+        uses: pypa/gh-action-pypi-publish@release/v1
+        with:
+          packages-dir: release-dist/
