@@ -30,6 +30,7 @@ if _SCR_DIR not in sys.path:
 
 import ve_core as _vc  # noqa: E402
 from ve_core import COT, GOC_WEB, Loi, RenderContext, chet, default_palette as _default_palette  # noqa: E402
+import ve_fs_guard as _vfg  # noqa: E402
 import ve_importers as _vi  # noqa: E402
 import ve_render as _vr  # noqa: E402
 import ve_schema as VS  # noqa: E402
@@ -262,8 +263,8 @@ def parse_directive_attrs(text: str | None) -> dict[str, str]:
             i += 1
         key = s[key_start:i].lower()
         if not key:
-            # Skip unexpected token up to next whitespace
-            while i < n and not s[i].isspace():
+            # Skip unexpected token up to next whitespace or comma
+            while i < n and not s[i].isspace() and s[i] != ',':
                 i += 1
             continue
         while i < n and s[i] in (' ', '\t'):
@@ -293,7 +294,7 @@ def parse_directive_attrs(text: str | None) -> dict[str, str]:
                 attrs[key] = ''.join(buf)
             else:
                 val_start = i
-                while i < n and not s[i].isspace():
+                while i < n and not s[i].isspace() and s[i] != ',':
                     i += 1
                 attrs[key] = s[val_start:i]
         elif key in _BOOL_ATTR_KEYS:
@@ -651,13 +652,23 @@ def render_marker_html(
 
 # ───────────────────────── Block Compilation & Asset Planning ─────────────────────────
 
-def _resolve_assets_dir(md_path: pathlib.Path, assets_dir: str | pathlib.Path | None) -> pathlib.Path:
-    if assets_dir is None:
-        return (md_path.parent / 'diagrams').resolve()
-    p = pathlib.Path(assets_dir)
-    if p.is_absolute():
-        return p.resolve()
-    return (md_path.parent / p).resolve()
+def _resolve_assets_dir(
+    md_path: pathlib.Path,
+    assets_dir: str | pathlib.Path | None,
+    *,
+    root_dir: pathlib.Path | None = None,
+) -> pathlib.Path:
+    cand: str | pathlib.Path = 'diagrams' if assets_dir is None else assets_dir
+    try:
+        return _vfg.resolve_confined_path(
+            cand,
+            base_dir=md_path.parent,
+            root_dir=root_dir,
+            allow_absolute_without_root=True,
+            label='assets directory',
+        )
+    except ValueError as exc:
+        chet(str(exc))
 
 
 def _rel_posix(target: pathlib.Path, base_dir: pathlib.Path) -> str:
@@ -665,57 +676,61 @@ def _rel_posix(target: pathlib.Path, base_dir: pathlib.Path) -> str:
     return pathlib.PurePath(rel).as_posix()
 
 
-def _resolve_palette_arg(raw_pal: str | dict | None, base_dir: pathlib.Path) -> str | dict | None:
+def _resolve_palette_arg(
+    raw_pal: str | dict | None,
+    base_dir: pathlib.Path,
+    *,
+    root_dir: pathlib.Path | None = None,
+) -> str | dict | None:
     if raw_pal is None or isinstance(raw_pal, dict):
         return raw_pal
     s = str(raw_pal).strip()
     if not s or s in VS.PALETTES:
         return s or None
+    if root_dir is not None:
+        try:
+            resolved = _vfg.resolve_confined_path(
+                s,
+                base_dir=base_dir,
+                root_dir=root_dir,
+                allow_absolute_without_root=False,
+                label='palette path',
+            )
+        except ValueError as exc:
+            chet(str(exc))
+        return str(resolved)
     p = pathlib.Path(s)
-    if p.is_file():
-        return str(p.resolve())
+    if p.is_absolute():
+        try:
+            return str(_vfg.validate_no_symlink_path(p, label='palette path'))
+        except ValueError as exc:
+            chet(str(exc))
     rel = base_dir / s
-    if rel.is_file():
-        return str(rel.resolve())
+    if rel.exists() or rel.is_symlink():
+        try:
+            return str(_vfg.validate_no_symlink_path(rel, label='palette path'))
+        except ValueError as exc:
+            chet(str(exc))
+    if p.exists() or p.is_symlink():
+        try:
+            return str(_vfg.validate_no_symlink_path(p, label='palette path'))
+        except ValueError as exc:
+            chet(str(exc))
     return s
 
 
 def _ensure_within_dir(file_path: pathlib.Path, parent_dir: pathlib.Path) -> pathlib.Path:
     """Verify `file_path` stays strictly inside `parent_dir` and traverses zero symlinks."""
     resolved_parent = parent_dir.resolve()
-
-    # 1. Reject if the target path itself is a symlink (even if target is inside parent_dir)
     try:
-        st_target = os.lstat(file_path)
-    except FileNotFoundError:
-        st_target = None
-    except OSError as exc:
-        chet(f'refusing to write unsafe path inside assets directory ({file_path}): {exc}')
-    if st_target is not None and stat.S_ISLNK(st_target.st_mode):
-        chet(f'refusing to write through symlink inside assets directory: {file_path}')
-
-    # 2. Check every existing intermediate component inside parent_dir for symlinks
-    raw_parent = pathlib.Path(os.path.abspath(str(parent_dir)))
-    raw_file = pathlib.Path(os.path.abspath(str(file_path)))
-    for base_cand in (resolved_parent, raw_parent):
-        if raw_file.is_relative_to(base_cand):
-            rel_parts = raw_file.relative_to(base_cand).parts
-            cur = base_cand
-            for part in rel_parts:
-                cur = cur / part
-                try:
-                    st_cur = os.lstat(cur)
-                except FileNotFoundError:
-                    break
-                except OSError as exc:
-                    chet(f'refusing to write unsafe path inside assets directory ({cur}): {exc}')
-                if stat.S_ISLNK(st_cur.st_mode):
-                    chet(f'refusing to write through symlink inside assets directory: {cur}')
-            break
-
-    # 3. Verify resolved path stays strictly inside resolved_parent
-    resolved_file = file_path.resolve()
-    if not resolved_file.is_relative_to(resolved_parent) or resolved_file == resolved_parent:
+        resolved_file = _vfg.validate_no_symlink_path(
+            file_path,
+            root_dir=resolved_parent,
+            label='assets directory file',
+        )
+    except ValueError as exc:
+        chet(f'refusing to write unsafe path inside assets directory: {exc}')
+    if resolved_file == resolved_parent:
         chet(f'refusing to write outside assets directory: {file_path}')
     return resolved_file
 
@@ -730,6 +745,7 @@ def _prepare_block_spec_and_ctx(
     default_target: str | None,
     default_scale: float,
     collapse_source: bool,
+    root_dir: pathlib.Path | None = None,
 ) -> tuple[dict, RenderContext, str, str, bool]:
     """Parse/import a block's spec and build its isolated `RenderContext` and effective options."""
     base_dir = md_path.parent
@@ -770,8 +786,28 @@ def _prepare_block_spec_and_ctx(
         chet(f"invalid boolean value for collapse='{block.attrs['collapse']}'")
     eff_collapse = collapse_source if blk_collapse is None else blk_collapse
 
+    # Confine embedded spec file paths (`palette`, `extends`, `source`) when `root_dir` is set
+    if isinstance(spec_dict.get('palette'), str):
+        validated_spec_pal = _resolve_palette_arg(spec_dict['palette'], base_dir, root_dir=root_dir)
+        if validated_spec_pal is not None:
+            spec_dict['palette'] = validated_spec_pal
+    if root_dir is not None:
+        for path_key, lbl in (('extends', 'extends path'), ('source', 'source path')):
+            raw_v = spec_dict.get(path_key)
+            if isinstance(raw_v, str) and raw_v.strip():
+                try:
+                    _vfg.resolve_confined_path(
+                        raw_v,
+                        base_dir=base_dir,
+                        root_dir=root_dir,
+                        allow_absolute_without_root=False,
+                        label=lbl,
+                    )
+                except ValueError as exc:
+                    chet(str(exc))
+
     # Build base_ctx from sync defaults
-    base_pal_arg = _resolve_palette_arg(default_palette, base_dir)
+    base_pal_arg = _resolve_palette_arg(default_palette, base_dir, root_dir=root_dir)
     base_ctx = RenderContext(
         style=default_style or 'sketch',
         target=default_target or 'article',
@@ -809,7 +845,7 @@ def _prepare_block_spec_and_ctx(
 
     cli_pal: dict | None = None
     if block.palette:
-        pal_arg = _resolve_palette_arg(block.palette, base_dir)
+        pal_arg = _resolve_palette_arg(block.palette, base_dir, root_dir=root_dir)
         cli_pal = VS.load_palette(pal_arg, chet)
 
     eff_scale = default_scale
@@ -872,6 +908,7 @@ def sync_markdown_files(
     default_target: str | None = None,
     renderer: Callable | None = None,
     engine_fn: Callable | None = None,
+    root_dir: str | pathlib.Path | None = None,
 ) -> SyncSummary:
     """Sync embedded diagram blocks across one or more Markdown files.
 
@@ -918,12 +955,35 @@ def sync_markdown_files(
     if isinstance(paths, (str, pathlib.Path)):
         paths = [paths]
 
+    root_resolved: pathlib.Path | None = None
+    if root_dir is not None:
+        try:
+            root_resolved = _vfg.validate_no_symlink_path(root_dir, label='root_dir')
+        except ValueError as exc:
+            summary.errors.append(f'invalid root_dir: {exc}')
+            return summary
+
     # Track per-file text, EOL, and planned jobs across the entire batch
     file_states: list[dict] = []
     dirty_render_jobs: list[_PreparedBlockJob] = []
 
     for raw_path in paths:
-        md_path = pathlib.Path(raw_path).resolve()
+        try:
+            md_path = _vfg.validate_no_symlink_path(
+                raw_path,
+                root_dir=root_resolved,
+                label='markdown file',
+            )
+        except ValueError as exc:
+            fallback_p = pathlib.Path(str(raw_path))
+            fres = SyncFileResult(path=fallback_p)
+            summary.files.append(fres)
+            err = f'{fallback_p}: {exc}'
+            fres.errors.append(err)
+            summary.errors.append(err)
+            file_states.append({'md_path': fallback_p, 'text': '', 'eol': '\n', 'bom': '', 'jobs': []})
+            continue
+
         fres = SyncFileResult(path=md_path)
         file_idx = len(summary.files)
         summary.files.append(fres)
@@ -936,8 +996,8 @@ def sync_markdown_files(
             continue
 
         try:
-            raw_text = md_path.read_bytes().decode('utf-8')
-        except (OSError, UnicodeDecodeError) as exc:
+            raw_text = _vfg.open_readonly_nofollow(md_path).decode('utf-8')
+        except (OSError, UnicodeDecodeError, ValueError) as exc:
             err = f'{md_path}: failed to read file: {exc}'
             fres.errors.append(err)
             summary.errors.append(err)
@@ -947,7 +1007,15 @@ def sync_markdown_files(
         bom = '\ufeff' if raw_text.startswith('\ufeff') else ''
         md_text = raw_text[1:] if bom else raw_text
         eol = _detect_eol(md_text)
-        md_assets_dir = _resolve_assets_dir(md_path, assets_dir)
+        try:
+            md_assets_dir = _resolve_assets_dir(md_path, assets_dir, root_dir=root_resolved)
+        except Loi as exc:
+            msg = str(exc)[2:] if str(exc).startswith('✗ ') else str(exc)
+            err = f'{md_path}: {msg}'
+            fres.errors.append(err)
+            summary.errors.append(err)
+            file_states.append({'md_path': md_path, 'text': '', 'eol': '\n', 'bom': '', 'jobs': []})
+            continue
         blocks = parse_markdown_blocks(
             md_text,
             include_mermaid=include_mermaid,
@@ -986,6 +1054,7 @@ def sync_markdown_files(
                     default_target=default_target,
                     default_scale=scale,
                     collapse_source=collapse_source,
+                    root_dir=root_resolved,
                 )
             except Loi as exc:
                 msg = str(exc)[2:] if str(exc).startswith('✗ ') else str(exc)
@@ -1150,6 +1219,7 @@ def sync_markdown_files(
                     strict=strict,
                     base_dir=md_path.parent,
                     quiet=True,
+                    root_dir=root_resolved,
                 )
                 for w_msg in dry_rec.get('warnings', []):
                     w_full = f'{md_path.name}:{blk.line} ({blk.name}): {w_msg}'
@@ -1276,6 +1346,7 @@ def sync_markdown_files(
                                 quiet=True,
                                 engine_fn=engine_fn,
                                 _pages=pages,
+                                root_dir=root_resolved,
                             )
                         except (Loi, Exception) as exc:
                             msg = str(exc)[2:] if isinstance(exc, Loi) and str(exc).startswith('✗ ') else str(exc)
@@ -1349,9 +1420,18 @@ def sync_markdown_files(
                 new_text = new_text[:start] + replacement + new_text[end:]
             if new_text != md_text:
                 bom_prefix: str = state.get('bom', '')
-                state['md_path'].write_bytes((bom_prefix + new_text).encode('utf-8'))
-                fres.changed = True
-                summary.files_changed += 1
+                try:
+                    _vfg.atomic_write_bytes_nofollow(
+                        state['md_path'],
+                        (bom_prefix + new_text).encode('utf-8'),
+                    )
+                except (ValueError, OSError) as exc:
+                    err = f"{state['md_path']}: failed to write file safely: {exc}"
+                    fres.errors.append(err)
+                    summary.errors.append(err)
+                else:
+                    fres.changed = True
+                    summary.files_changed += 1
 
     return summary
 

@@ -33,6 +33,7 @@ if _ENG_DIR not in sys.path:
 import ve_autolayout as VAL  # noqa: E402
 import ve_connectors as VCONN  # noqa: E402
 import ve_core as _vc  # noqa: E402
+import ve_fs_guard as FSG  # noqa: E402
 import ve_layout as VLAY  # noqa: E402
 import ve_lint as _vl  # noqa: E402
 
@@ -52,7 +53,7 @@ _NON_SIBLING_OVERLAP_TYPES = frozenset({
 _WH_SIZABLE_TYPES = frozenset({
     'box', 'ellipse', 'diamond', 'card', 'frame', 'cloudzone',
     'db', 'cache', 'bucket', 'queue', 'pipe', 'gateway', 'lb', 'service',
-    'stack', 'window', 'cloud', 'doc', 'person', 'monitor', 'ai', 'rack',
+    'stack', 'window', 'cloud', 'doc', 'monitor', 'ai', 'rack',
     'net', 'eip', 'repo', 'lake', 'ledger', 'cluster', 'bus', 'node',
     'c4', 'k8s', 'uml', 'state', 'sticky', 'bubble', 'code',
 })
@@ -64,12 +65,12 @@ _RE_LAB_AT_LEAST_DY = re.compile(r'labelDy(?:\s+of)?\s+at\s+least\s+(\d+(?:\.\d+
 _RE_LAB_AT_LEAST_DX = re.compile(r'labelDx\s+at\s+least\s+(\d+(?:\.\d+)?)', re.I)
 _RE_LABEL_SPANS = re.compile(r'spans\s+(\d+(?:\.\d+)?)\s+along\s+an\s+arrow\s+only\s+(\d+(?:\.\d+)?)\s+long', re.I)
 _RE_LABEL_OVERLAPS_HEAD = re.compile(r'\((\d+(?:\.\d+)?)\s+along\s+a\s+(\d+(?:\.\d+)?)-long\s+arrow\)\s+overlaps\s+its\s+own\s+arrowhead', re.I)
-_RE_ARROW_TOO_SHORT = re.compile(r'^arrow (\S+) → (\S+) is only (\d+(?:\.\d+)?) long for (\d+) head\(s\)')
+_RE_ARROW_TOO_SHORT = re.compile(r'^arrow (.+?) → (.+?) is only (\d+(?:\.\d+)?) long for (\d+) head\(s\)')
 _RE_WIDTH_TOO_WIDE = re.compile(r'too\s+wide|text\s+shrinks\s+to\s+0\.\d+|smallest\s+text\s+[\d.]+px\s*\([^)]*\)\s*is\s+below', re.I)
 _RE_SHAPE_GREW = re.compile(r"^shape '([^']+)' grew from (\d+)×(\d+) to (\d+)×(\d+)")
 _RE_SHAPE_WRAPPED = re.compile(r"in shape '([^']+)' wrapped .*?widen `w` \(`cw`\) to about (\d+)")
-_RE_ROUTE_SLIDE = re.compile(r"^arrow (\S+) → (\S+) uses route='(hv|vh)' .*?: use '(vhv|hvh)'")
-_RE_ARROW_CROSS_SHAPE = re.compile(r"^arrow (\S+) → (\S+) crosses shape '([^']+)': (.+) clears it$")
+_RE_ROUTE_SLIDE = re.compile(r"^arrow (.+?) → (.+?) uses route='(hv|vh)' .*?: use '(vhv|hvh)'")
+_RE_ARROW_CROSS_SHAPE = re.compile(r"^arrow (.+?) → (.+?) crosses shape '([^']+)': (.+) clears it$")
 _RE_TEXT_OVERLAP = re.compile(r"^text “([^”]+)” overlaps text “([^”]+)”:\s*move it to y≈(-?\d+(?:\.\d+)?) \(down [^)]+\) or y≈(-?\d+(?:\.\d+)?)")
 _RE_TEXT_BORDER = re.compile(r"^text “([^”]+)” (?:straddles|crosses|touches) the border of shape '([^']+)'[^:]*:\s*(.+)$")
 _RE_COORD_SUGGEST = re.compile(r'([xy])≈(-?\d+(?:\.\d+)?)')
@@ -340,15 +341,26 @@ def _build_compile_elements(spec: dict[str, Any], entries: list[_SpecEntry],
         if isinstance(spec.get(key), list):
             els.extend(_clone_tagged(it, default_t='arrow') for it in spec[key])
 
-    if spec.get('extends') and base_dir is not None:
-        ext_path = pathlib.Path(base_dir) / spec['extends']
-        if ext_path.is_file():
-            base_els = _vc.nap(ext_path)
-            bo = set(spec.get('remove', []))
-            kept = [x for x in base_els if x.get('id') not in bo]
-            if spec.get('dimBase', True):
-                kept = [{'t': 'group', 'dim': True, 'elements': kept}]
-            els = kept + els
+    if spec.get('extends') is not None:
+        ext_raw = spec['extends']
+        if not isinstance(ext_raw, str) or not ext_raw.strip():
+            raise ValueError('extends must be a non-empty string path')
+        if base_dir is None:
+            raise ValueError(f"cannot resolve extends '{ext_raw}' without base_dir")
+        ext_path = FSG.resolve_confined_path(
+            ext_raw.strip(),
+            base_dir=base_dir,
+            root_dir=base_dir,
+            label='extends',
+        )
+        if not ext_path.is_file():
+            raise ValueError(f"extends file not found: '{ext_raw}'")
+        base_els = _vc.nap(ext_path, root_dir=base_dir)
+        bo = set(spec.get('remove', []))
+        kept = [x for x in base_els if x.get('id') not in bo]
+        if spec.get('dimBase', True):
+            kept = [{'t': 'group', 'dim': True, 'elements': kept}]
+        els = kept + els
     return els
 
 
@@ -1960,10 +1972,19 @@ def _fix_arrow_labels_and_routes(
             cand = copy.deepcopy(working)
             c_ent = _collect_spec_entries(cand)[eidx]
             old_vals = {k: c_ent.elem.get(k) for k in patch}
+            cleared_keys: dict[str, Any] = {}
+            for rk in ('route', 'bend', 'shift', 'clearance'):
+                if rk not in patch and rk in c_ent.elem:
+                    cleared_keys[rk] = c_ent.elem.pop(rk, None)
             for k, v in patch.items():
                 c_ent.elem[k] = v
             c_eval = _evaluate_spec(cand, ctx=ctx, base_dir=base_dir)
             if _is_strictly_better(cur_eval, c_eval):
+                for rk, rv in cleared_keys.items():
+                    actions.append(FixAction(
+                        c_ent.target_label, rk, rv, None,
+                        f"clear conflicting '{rk}' when rerouting arrow clear of shape '{obs_id}'", round_num,
+                    ))
                 for k, v in patch.items():
                     if old_vals[k] != v:
                         actions.append(FixAction(
@@ -2157,6 +2178,93 @@ def _fix_oversized_width(
             ):
                 act = FixAction('layout', fld, old_v, 44, 'compact oversized dag-tb horizontal nodeGap', round_num)
                 return cand, c_eval, [act]
+        return working, cur_eval, []
+
+    if lay_mode == 'dag-auto':
+        lay = working.get('layout')
+        is_dict = isinstance(lay, dict)
+        cur_ng = float(lay['nodeGap']) if (is_dict and _is_num(lay.get('nodeGap'))) else (
+            float(working['layoutGap']) if _is_num(working.get('layoutGap')) else 44.0
+        )
+        cur_rg = float(lay['rankGap']) if (is_dict and _is_num(lay.get('rankGap'))) else (
+            float(working['layoutRankGap']) if _is_num(working.get('layoutRankGap')) else 64.0
+        )
+
+        def _make_dag_auto_cand(switch_tb: bool, tighten_gaps: bool) -> tuple[dict[str, Any], list[FixAction]] | None:
+            cand = copy.deepcopy(working)
+            acts: list[FixAction] = []
+            if switch_tb:
+                if is_dict:
+                    old_m = cand['layout'].get('mode', 'dag-auto')
+                    cand['layout']['mode'] = 'dag-tb'
+                    acts.append(FixAction('layout', 'layout.mode', old_m, 'dag-tb', '', round_num))
+                else:
+                    old_m = cand.get('layout')
+                    cand['layout'] = 'dag-tb'
+                    acts.append(FixAction('layout', 'layout', old_m, 'dag-tb', '', round_num))
+            if tighten_gaps:
+                if cur_ng > 64.0:
+                    if is_dict:
+                        old_ng = cand['layout'].get('nodeGap')
+                        cand['layout']['nodeGap'] = 44
+                        acts.append(FixAction('layout', 'layout.nodeGap', old_ng, 44, 'compact oversized dag-auto horizontal nodeGap', round_num))
+                    else:
+                        old_ng = cand.get('layoutGap')
+                        cand['layoutGap'] = 44
+                        acts.append(FixAction('layout', 'layoutGap', old_ng, 44, 'compact oversized dag-auto layoutGap', round_num))
+                if cur_rg > 84.0:
+                    if is_dict:
+                        old_rg = cand['layout'].get('rankGap')
+                        cand['layout']['rankGap'] = 64
+                        acts.append(FixAction('layout', 'layout.rankGap', old_rg, 64, 'compact oversized dag-auto rankGap', round_num))
+                    else:
+                        old_rg = cand.get('layoutRankGap')
+                        cand['layoutRankGap'] = 64
+                        acts.append(FixAction('layout', 'layoutRankGap', old_rg, 64, 'compact oversized dag-auto layoutRankGap', round_num))
+            return (cand, acts) if acts else None
+
+        best_dag: tuple[tuple[int, int, int, int, float], dict[str, Any], _EvalReport, list[FixAction]] | None = None
+        for pref_rank, (sw_tb, tig) in enumerate(((False, True), (True, False), (True, True))):
+            built = _make_dag_auto_cand(sw_tb, tig)
+            if built is None:
+                continue
+            cand, cand_acts = built
+            c_eval = _evaluate_spec(cand, ctx=ctx, base_dir=base_dir)
+            if (
+                c_eval.compile_error is not None
+                or c_eval.scale_metrics is None
+                or len(c_eval.hard_errors) > len(cur_eval.hard_errors)
+                or c_eval.scale_metrics.diagram_w >= sm0.diagram_w - 8.0
+            ):
+                continue
+            sm1 = c_eval.scale_metrics
+            improved_strict = _is_strictly_better(cur_eval, c_eval)
+            improved_width = (
+                len(c_eval.all_warnings) <= len(cur_eval.all_warnings)
+                and len(_non_scale_hard_errors(c_eval)) <= len(_non_scale_hard_errors(cur_eval))
+                and sm1.diagram_w < sm0.diagram_w - 16.0
+                and sm1.smallest_px >= sm0.smallest_px
+            )
+            if not (improved_strict or improved_width):
+                continue
+            for a in cand_acts:
+                if not a.reason:
+                    a.reason = (
+                        f"switch overly wide dag-auto ({sm0.diagram_w:.0f}px, smallest text {sm0.smallest_px:.1f}px) "
+                        f"to dag-tb ({sm1.diagram_w:.0f}px, {sm1.smallest_px:.1f}px)"
+                    )
+            rank_key = (
+                0 if sm1.smallest_px >= _vc.CHU_MIN else 1,
+                len(c_eval.hard_errors),
+                len(c_eval.all_warnings),
+                pref_rank,
+                sm1.diagram_w,
+            )
+            if best_dag is None or rank_key < best_dag[0]:
+                best_dag = (rank_key, cand, c_eval, cand_acts)
+
+        if best_dag is not None:
+            return best_dag[1], best_dag[2], best_dag[3]
         return working, cur_eval, []
 
     if working.get('extends'):

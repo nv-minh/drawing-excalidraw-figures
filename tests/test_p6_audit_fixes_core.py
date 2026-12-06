@@ -390,18 +390,85 @@ class TestStudioSecurityInspectorAndOrigin:
         finally:
             js_path.unlink(missing_ok=True)
 
-        # 2. Extract and execute `isSafeSvgHref(tagName, attrVal)` in Node.js against attack & benign vectors
+        # 2. Extract and execute `isSafeSvgHref(tagName, attrVal, allowSvgData)` + `isCleanEmbeddedSvg` in Node.js
+        m_ns = re.search(r"(const SVG_NS\s*=\s*'http://www\.w3\.org/2000/svg';)", js)
+        assert m_ns is not None, 'could not locate SVG_NS in Studio JS'
         m_fn = re.search(
-            r'(const SAFE_RASTER_DATA_RE\s*=.*?function isSafeSvgHref\(tagName,\s*attrVal\)\s*\{.*?\n  \})',
+            r'(const XLINK_NS\s*=.*?function isCleanEmbeddedSvg\(svgStr\)\s*\{.*?\n  \})',
             js,
             re.S,
         )
-        assert m_fn is not None, 'could not locate isSafeSvgHref(tagName, attrVal) in Studio JS'
-        assert 'isSafeSvgHref(nodeTag, attr.value)' in js
+        assert m_fn is not None, 'could not locate SVG allowlist / isSafeSvgHref / isCleanEmbeddedSvg in Studio JS'
+        assert 'isSafeSvgHref(localTag, attr.value, allowSvgData)' in js
 
         good_svg_b64 = base64.b64encode(b'<svg xmlns="http://www.w3.org/2000/svg"><path d="M0 0h10v10z"/></svg>').decode()
         evil_svg_b64 = base64.b64encode(b'<svg><script>alert(1)</script></svg>').decode()
+        evil_ns_script_b64 = base64.b64encode(
+            b'<svg xmlns="http://www.w3.org/2000/svg"><script>alert(1)</script></svg>'
+        ).decode()
+        evil_onload_b64 = base64.b64encode(
+            b'<svg xmlns="http://www.w3.org/2000/svg" onload="alert(1)"><rect width="5" height="5"/></svg>'
+        ).decode()
+        evil_fo_b64 = base64.b64encode(
+            b'<svg xmlns="http://www.w3.org/2000/svg"><foreignObject><div>x</div></foreignObject></svg>'
+        ).decode()
         probe = f"""
+// Minimal XML-namespace-aware DOMParser shim for Node.js unit test execution of isCleanEmbeddedSvg()
+class DOMParser {{
+  parseFromString(str) {{
+    const XMLNS_NS = 'http://www.w3.org/2000/xmlns/';
+    const src = String(str || '').replace(/^\\s*<\\?xml\\b[^?]*\\?>\\s*/i, '').trim();
+    const stack = [];
+    let root = null;
+    let err = false;
+    const tagRe = /<(\\/?)([A-Za-z_][\\w:.-]*)([^>]*?)(\\/?)>|([^<]+)/g;
+    let m;
+    while ((m = tagRe.exec(src)) !== null) {{
+      const [, closing, qname, attrStr, selfClose, text] = m;
+      if (text !== undefined) {{
+        if (stack.length) stack[stack.length - 1].textContent += text;
+        continue;
+      }}
+      if (closing) {{
+        const top = stack.pop();
+        if (!top || top.tagName !== qname) {{ err = true; break; }}
+        continue;
+      }}
+      const parentNsMap = stack.length ? Object.assign({{}}, stack[stack.length - 1]._nsMap) : {{ '': '' }};
+      const rawAttrs = [];
+      const aRe = /([A-Za-z_][\\w:.-]*)\\s*=\\s*(?:"([^"]*)"|'([^']*)')/g;
+      let am;
+      while ((am = aRe.exec(attrStr)) !== null) {{
+        const name = am[1];
+        const value = am[2] !== undefined ? am[2] : am[3];
+        if (name === 'xmlns') parentNsMap[''] = value;
+        else if (name.startsWith('xmlns:')) parentNsMap[name.slice(6)] = value;
+        rawAttrs.push({{ name, value }});
+      }}
+      const colonIdx = qname.indexOf(':');
+      const prefix = colonIdx >= 0 ? qname.slice(0, colonIdx) : '';
+      const localName = colonIdx >= 0 ? qname.slice(colonIdx + 1) : qname;
+      const namespaceURI = parentNsMap[prefix] || '';
+      const attributes = rawAttrs.map(({{ name, value }}) => {{
+        const ci = name.indexOf(':');
+        const ap = ci >= 0 ? name.slice(0, ci) : '';
+        const al = ci >= 0 ? name.slice(ci + 1) : name;
+        let ans = '';
+        if (name === 'xmlns' || ap === 'xmlns') ans = XMLNS_NS;
+        else if (ap === 'xml') ans = 'http://www.w3.org/XML/1998/namespace';
+        else if (ap) ans = parentNsMap[ap] || '';
+        return {{ name, localName: al, namespaceURI: ans, value }};
+      }});
+      const node = {{ tagName: qname, localName, namespaceURI, attributes, children: [], textContent: '', _nsMap: parentNsMap }};
+      if (stack.length) stack[stack.length - 1].children.push(node);
+      else root = node;
+      if (!selfClose) stack.push(node);
+    }}
+    if (stack.length) err = true;
+    return {{ documentElement: err ? null : root, querySelector: (sel) => (err && sel === 'parsererror' ? {{}} : null) }};
+  }}
+}}
+{m_ns.group(1)}
 {m_fn.group(1)}
 const cases = [
   ['a', 'data:image/svg+xml;base64,{good_svg_b64}', false],
@@ -416,6 +483,9 @@ const cases = [
   ['image', 'data:image/gif;base64,R0lGODlh', true],
   ['image', 'data:image/svg+xml,<svg onload=alert(1)>', false],
   ['image', 'data:image/svg+xml;base64,{evil_svg_b64}', false],
+  ['image', 'data:image/svg+xml;base64,{evil_ns_script_b64}', false],
+  ['image', 'data:image/svg+xml;base64,{evil_onload_b64}', false],
+  ['image', 'data:image/svg+xml;base64,{evil_fo_b64}', false],
   ['image', 'data:image/svg+xml;base64,{good_svg_b64}', true],
   ['a', '#section-1', true],
   ['use', '#sym-1', true],

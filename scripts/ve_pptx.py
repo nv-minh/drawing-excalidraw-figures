@@ -21,13 +21,15 @@ from __future__ import annotations
 
 from collections.abc import Sequence
 from dataclasses import dataclass
+import functools
+import importlib
 import io
 import os
 import pathlib
 import re
 import stat
 import struct
-import tempfile
+import sys
 import xml.sax.saxutils as saxutils
 import zipfile
 import zlib
@@ -185,67 +187,21 @@ def _normalize_hex_color(value: str) -> str:
     return raw.upper()
 
 
-def _os_root_symlink_aliases() -> tuple[pathlib.Path, ...]:
-    if os.name == 'nt':
-        return ()
-    cands: list[pathlib.Path] = [pathlib.Path('/tmp'), pathlib.Path('/var')]
-    for base in (tempfile.gettempdir(), os.getcwd()):
-        p = pathlib.Path(os.path.abspath(base))
-        for anc in p.parents:
-            if len(anc.parts) == 2 and anc.parts[0] == '/' and anc not in cands:
-                cands.append(anc)
-    return tuple(cands)
+def _fs_guard():
+    """Load sibling pure-stdlib `ve_fs_guard` helper module."""
+    mod = sys.modules.get('ve_fs_guard')
+    if mod is not None:
+        return mod
+    scr_dir = str(pathlib.Path(__file__).resolve().parent)
+    if scr_dir not in sys.path:
+        sys.path.insert(0, scr_dir)
+    return importlib.import_module('ve_fs_guard')
 
 
-def _validate_out_path_no_symlinks(out_path: str | pathlib.Path) -> pathlib.Path:
-    """Reject symlink `out_path` (or non-OS-root symlink parent) via `os.lstat()` BEFORE `.resolve()`."""
-    p = pathlib.Path(out_path)
-    if '\x00' in str(p):
-        raise ValueError('out_path contains NUL byte')
-    raw_cwd = pathlib.Path(os.path.abspath(os.getcwd()))
-    raw_joined = p if p.is_absolute() else (raw_cwd / p)
-    os_aliases = _os_root_symlink_aliases()
-
-    parts = raw_joined.parts
-    if parts:
-        cur = pathlib.Path(parts[0])
-        eff = [idx for idx in range(1, len(parts)) if parts[idx] != '.']
-        last_idx = eff[-1] if eff else 0
-        for idx in range(1, len(parts)):
-            part = parts[idx]
-            if part == '.':
-                continue
-            if part == '..':
-                cur = cur.parent
-                continue
-            cur = cur / part
-            is_leaf = (idx == last_idx)
-            try:
-                st = os.lstat(cur)
-            except FileNotFoundError:
-                break
-            except OSError as exc:
-                raise ValueError(f'Unsafe out_path component ({cur}): {exc}') from exc
-            if stat.S_ISLNK(st.st_mode):
-                exempt = (
-                    not is_leaf
-                    and cur in os_aliases
-                    and not (cur == raw_cwd or cur.is_relative_to(raw_cwd))
-                )
-                if not exempt:
-                    raise ValueError(f'Refusing to write PPTX through symlink: {cur}')
-
-    norm_leaf = pathlib.Path(os.path.abspath(str(raw_joined)))
-    try:
-        st_leaf = os.lstat(norm_leaf)
-    except FileNotFoundError:
-        st_leaf = None
-    except OSError as exc:
-        raise ValueError(f'Unsafe out_path ({norm_leaf}): {exc}') from exc
-    if st_leaf is not None and stat.S_ISLNK(st_leaf.st_mode):
-        raise ValueError(f'Refusing to write PPTX to symlink out_path: {norm_leaf}')
-
-    return norm_leaf.resolve()
+_validate_out_path_no_symlinks = functools.partial(
+    _fs_guard().validate_no_symlink_path,
+    label='out_path',
+)
 
 
 def read_png_dimensions(data: bytes) -> tuple[int, int]:
@@ -317,26 +273,14 @@ def _load_slide_png(slide: SlideInput, index: int) -> tuple[bytes, int, int]:
         raw = bytes(slide.image_bytes)
     elif slide.image_path is not None:
         path = pathlib.Path(slide.image_path)
+        fsg = _fs_guard()
         try:
-            st = os.lstat(path)
+            safe_p = fsg.validate_no_symlink_path(path, label=f'Slide {index} image_path')
+            raw = fsg.open_readonly_nofollow(safe_p, max_bytes=MAX_SLIDE_PNG_BYTES)
         except FileNotFoundError as exc:
             raise ValueError(f'Slide {index} image_path does not exist: {path}') from exc
         except OSError as exc:
             raise ValueError(f'Slide {index} unreadable image_path ({path}): {exc}') from exc
-        if stat.S_ISLNK(st.st_mode):
-            raise ValueError(f'Slide {index} refusing to read symlink image_path: {path}')
-        if not stat.S_ISREG(st.st_mode):
-            raise ValueError(f'Slide {index} image_path is not a regular file: {path}')
-        if st.st_size > MAX_SLIDE_PNG_BYTES:
-            raise ValueError(
-                f'Slide {index} PNG size ({st.st_size} bytes) exceeds maximum ({MAX_SLIDE_PNG_BYTES} bytes): {path}'
-            )
-        with path.open('rb') as fh:
-            raw = fh.read(MAX_SLIDE_PNG_BYTES + 1)
-        if len(raw) > MAX_SLIDE_PNG_BYTES:
-            raise ValueError(
-                f'Slide {index} PNG exceeds maximum size ({MAX_SLIDE_PNG_BYTES} bytes): {path}'
-            )
     else:
         raise ValueError(f'Slide {index} must provide either image_bytes or image_path')
     w, h = read_png_dimensions(raw)
@@ -1182,24 +1126,7 @@ def export_steps_pptx(
     )
     target = _validate_out_path_no_symlinks(out_path)
     target.parent.mkdir(parents=True, exist_ok=True)
-    fd, tmp_name = tempfile.mkstemp(dir=str(target.parent), prefix='.ve-pptx-', suffix='.tmp')
-    try:
-        with os.fdopen(fd, 'wb') as fh:
-            fh.write(data)
-            fh.flush()
-        try:
-            st_chk = os.lstat(target)
-            if stat.S_ISLNK(st_chk.st_mode):
-                raise ValueError(f'Refusing to overwrite symlink out_path: {target}')
-        except FileNotFoundError:
-            pass
-        os.replace(tmp_name, str(target))
-    except BaseException:
-        try:
-            os.unlink(tmp_name)
-        except OSError:
-            pass
-        raise
+    _fs_guard().atomic_write_bytes_nofollow(target, data)
     return target
 
 

@@ -21,6 +21,7 @@ import copy
 from dataclasses import dataclass, field
 import json
 import pathlib
+import posixpath
 import re
 import subprocess
 import sys
@@ -1068,23 +1069,18 @@ def _infer_geometric_contains(container: dict[str, Any], nodes: list[dict[str, A
     return members
 
 
-def _merge_containers(
+def _match_containers(
     old_containers: list[dict[str, Any]],
     new_containers: list[dict[str, Any]],
-    old_nodes: list[dict[str, Any]],
-    new_nodes: list[dict[str, Any]],
-    old_id_map: dict[str, str],
-    new_id_map: dict[str, str],
-    kept_node_ids: set[str],
     used_ids: set[str],
-    use_auto_layout: bool,
-) -> tuple[list[dict[str, Any]], int]:
-    """Match & merge frames/cloudzones, preserving nesting and unioning `contains` members.
+) -> tuple[list[tuple[dict[str, Any] | None, dict[str, Any] | None, str]], dict[str, str], dict[str, str]]:
+    """Match frames/cloudzones/k8s-namespaces/c4-boundaries/composite-states across old and new specs.
 
-    Returns `(emitted_containers, max_nesting_depth)`.
+    Returns `(merged_pairs, old_c_map, new_c_map)` where each entry in `merged_pairs`
+    is `(old_container_or_None, new_container_or_None, unified_id)`.
     """
     if not old_containers and not new_containers:
-        return [], 0
+        return [], {}, {}
 
     old_by_id: dict[str, int] = {}
     for idx, c in enumerate(old_containers):
@@ -1144,6 +1140,38 @@ def _merge_containers(
         merged.append((oc, None, uid))
         if oc.get('id'):
             old_c_map[str(oc['id'])] = uid
+
+    return merged, old_c_map, new_c_map
+
+
+def _merge_containers(
+    old_containers: list[dict[str, Any]],
+    new_containers: list[dict[str, Any]],
+    old_nodes: list[dict[str, Any]],
+    new_nodes: list[dict[str, Any]],
+    old_id_map: dict[str, str],
+    new_id_map: dict[str, str],
+    kept_node_ids: set[str],
+    used_ids: set[str],
+    use_auto_layout: bool,
+    *,
+    pre_matched: tuple[
+        list[tuple[dict[str, Any] | None, dict[str, Any] | None, str]],
+        dict[str, str],
+        dict[str, str],
+    ] | None = None,
+) -> tuple[list[dict[str, Any]], int]:
+    """Match & merge frames/cloudzones, preserving nesting and unioning `contains` members.
+
+    Returns `(emitted_containers, max_nesting_depth)`.
+    """
+    if not old_containers and not new_containers:
+        return [], 0
+
+    if pre_matched is not None:
+        merged, old_c_map, new_c_map = pre_matched
+    else:
+        merged, old_c_map, new_c_map = _match_containers(old_containers, new_containers, used_ids)
 
     full_old_map = dict(old_id_map, **old_c_map)
     full_new_map = dict(new_id_map, **new_c_map)
@@ -1674,7 +1702,20 @@ def diff_specs(
 
     node_changes, old_id_map, new_id_map, annotated_fields_by_id = _match_nodes(old_nodes, new_nodes)
     valid_node_ids = {nc.id for nc in node_changes}
-    edge_changes = _match_edges(old_edges, new_edges, old_id_map, new_id_map, valid_node_ids)
+
+    used_ids: set[str] = set(valid_node_ids)
+    for c in old_containers + new_containers:
+        if isinstance(c.get('id'), str) and c['id'].strip():
+            used_ids.add(c['id'].strip())
+
+    # Match containers BEFORE edges so arrows targeting frames/cloudzones/k8s/c4/composite-states are preserved
+    merged_containers, old_c_map, new_c_map = _match_containers(old_containers, new_containers, used_ids)
+    valid_container_ids = {uid for _, _, uid in merged_containers}
+    endpoint_old_map = dict(old_id_map, **old_c_map)
+    endpoint_new_map = dict(new_id_map, **new_c_map)
+    valid_endpoint_ids = valid_node_ids | valid_container_ids
+
+    edge_changes = _match_edges(old_edges, new_edges, endpoint_old_map, endpoint_new_map, valid_endpoint_ids)
 
     summary = DiffSummary(
         added_nodes=sum(1 for nc in node_changes if nc.status == 'added'),
@@ -1692,20 +1733,39 @@ def diff_specs(
     # Determine which nodes & edges are emitted when `hide_unchanged=True`
     if hide_unchanged:
         keep_ids: set[str] = {nc.id for nc in node_changes if nc.status != 'unchanged'}
+        keep_container_ids: set[str] = set()
         # Keep immediate neighbor context for every changed edge
         for ec in edge_changes:
             if ec.status != 'unchanged':
-                keep_ids.add(ec.src)
-                keep_ids.add(ec.dst)
+                for ep in (ec.src, ec.dst):
+                    if ep in valid_node_ids:
+                        keep_ids.add(ep)
+                    elif ep in valid_container_ids:
+                        keep_container_ids.add(ep)
+        # Retain member nodes of any container connected to a changed edge so the container stays non-empty
+        if keep_container_ids:
+            c_members: dict[str, list[str]] = {}
+            for oc, nc, uid in merged_containers:
+                kids: list[str] = []
+                if nc is not None and isinstance(nc.get('contains'), list):
+                    kids.extend(endpoint_new_map.get(str(k), str(k)) for k in nc['contains'] if isinstance(k, str))
+                if oc is not None and isinstance(oc.get('contains'), list):
+                    kids.extend(endpoint_old_map.get(str(k), str(k)) for k in oc['contains'] if isinstance(k, str))
+                c_members[uid] = kids
+            stack = list(keep_container_ids)
+            seen_c = set(keep_container_ids)
+            while stack:
+                cid = stack.pop()
+                for k in c_members.get(cid, []):
+                    if k in valid_node_ids:
+                        keep_ids.add(k)
+                    elif k in valid_container_ids and k not in seen_c:
+                        seen_c.add(k)
+                        stack.append(k)
         emitted_ncs = [nc for nc in node_changes if nc.id in keep_ids]
-        emitted_ecs = [
-            ec for ec in edge_changes
-            if ec.src in keep_ids and ec.dst in keep_ids
-        ]
     else:
         keep_ids = set(valid_node_ids)
         emitted_ncs = list(node_changes)
-        emitted_ecs = list(edge_changes)
 
     # Decide layout mode: auto-DAG vs preserved explicit coordinates
     old_lm = _spec_layout_mode(old_spec)
@@ -1735,11 +1795,6 @@ def diff_specs(
         use_auto_layout = False
         target_layout = 'manual'
 
-    used_ids: set[str] = set(valid_node_ids)
-    for c in old_containers + new_containers:
-        if isinstance(c.get('id'), str) and c['id'].strip():
-            used_ids.add(c['id'].strip())
-
     # Merge containers/frames/zones
     emitted_containers, max_c_depth = _merge_containers(
         old_containers,
@@ -1751,7 +1806,16 @@ def diff_specs(
         keep_ids,
         used_ids,
         use_auto_layout=use_auto_layout,
+        pre_matched=(merged_containers, old_c_map, new_c_map),
     )
+
+    emitted_endpoint_ids = {nc.id for nc in emitted_ncs} | {
+        str(c['id']) for c in emitted_containers if isinstance(c.get('id'), str) and c['id']
+    }
+    emitted_ecs = [
+        ec for ec in edge_changes
+        if ec.src in emitted_endpoint_ids and ec.dst in emitted_endpoint_ids
+    ]
 
     # Build styled nodes & edges
     styled_nodes = [
@@ -2152,6 +2216,97 @@ def parse_git_diff_arg(arg: str) -> tuple[str, str, str]:
 
 _GIT_SHOW_TIMEOUT_S = 30
 _MAX_GIT_BLOB_BYTES = 16 * 1024 * 1024  # 16 MiB
+_MAX_GIT_EXTENDS_DEPTH = 8
+
+
+def _filter_removed_elements(els: list[Any], remove_ids: set[str]) -> list[Any]:
+    """Recursively remove elements matching `remove_ids` across nested `group`/`row`/`col` wrappers."""
+    kept: list[Any] = []
+    for item in els:
+        if not isinstance(item, dict):
+            continue
+        if item.get('id') in remove_ids:
+            continue
+        if item.get('t') in ('group', 'row', 'col') and isinstance(item.get('elements'), list):
+            cp = copy.deepcopy(item)
+            cp['elements'] = _filter_removed_elements(cp['elements'], remove_ids)
+            kept.append(cp)
+        else:
+            kept.append(item)
+    return kept
+
+
+def _resolve_git_spec_extends(
+    spec: dict[str, Any],
+    *,
+    rev: str,
+    rel_path: str,
+    cwd: pathlib.Path | None = None,
+    _seen: tuple[str, ...] = (),
+    _depth: int = 0,
+) -> dict[str, Any]:
+    """Recursively resolve repo-relative `extends` in a git-loaded JSON spec via `_git_show`.
+
+    Validates every normalized parent path with `_validate_git_path` (preventing escapes
+    outside the repository root), enforces a recursion depth cap (`_MAX_GIT_EXTENDS_DEPTH`),
+    and rejects circular `extends` chains.
+    """
+    if not isinstance(spec, dict) or not spec.get('extends'):
+        return spec
+    if _depth >= _MAX_GIT_EXTENDS_DEPTH:
+        raise ValueError(
+            f'extends chain in {rev}:{rel_path} exceeds maximum depth of {_MAX_GIT_EXTENDS_DEPTH}'
+        )
+
+    raw_ext = spec['extends']
+    if not isinstance(raw_ext, str) or not raw_ext.strip():
+        raise ValueError(f'Invalid extends path in {rev}:{rel_path}')
+    if _has_control_chars(raw_ext) or '\\' in raw_ext or raw_ext.startswith('/') or _WIN_DRIVE_RE.match(raw_ext):
+        raise ValueError(f'Unsafe extends path {raw_ext!r} in {rev}:{rel_path}')
+
+    base_dir = posixpath.dirname(rel_path)
+    joined = posixpath.join(base_dir, raw_ext.strip()) if base_dir else raw_ext.strip()
+    norm_ext = posixpath.normpath(joined)
+    safe_ext = _validate_git_path(norm_ext)
+
+    cur_seen = _seen + (rel_path,)
+    if safe_ext in cur_seen:
+        raise ValueError(f'Circular extends detected in {rev}:{rel_path} -> {safe_ext}')
+
+    base_text = _git_show(rev, safe_ext, cwd=cwd)
+    try:
+        base_raw = json.loads(base_text)
+    except json.JSONDecodeError as exc:
+        raise ValueError(f'Invalid JSON in extends target {rev}:{safe_ext}: {exc}') from exc
+    if not isinstance(base_raw, dict):
+        raise ValueError(f'extends target {rev}:{safe_ext} must be a JSON object')
+
+    base_resolved = _resolve_git_spec_extends(
+        base_raw,
+        rev=rev,
+        rel_path=safe_ext,
+        cwd=cwd,
+        _seen=cur_seen,
+        _depth=_depth + 1,
+    )
+
+    base_els = copy.deepcopy(base_resolved.get('elements') or [])
+    child_els = copy.deepcopy(spec.get('elements') or [])
+    remove_ids = {str(x) for x in (spec.get('remove') or []) if isinstance(x, str)}
+    if remove_ids:
+        base_els = _filter_removed_elements(base_els, remove_ids)
+    if spec.get('dimBase', True):
+        base_els = [{'t': 'group', 'dim': True, 'elements': base_els}]
+
+    merged = copy.deepcopy(spec)
+    merged['elements'] = base_els + child_els
+    merged.pop('extends', None)
+    merged.pop('remove', None)
+    merged.pop('dimBase', None)
+    for meta_k in ('layout', 'layoutGap', 'layoutRankGap', 'strategy', 'style', 'palette', 'target', 'iconStyle'):
+        if meta_k not in merged and meta_k in base_resolved:
+            merged[meta_k] = copy.deepcopy(base_resolved[meta_k])
+    return merged
 
 
 def _git_show(rev: str, rel_path: str, *, cwd: pathlib.Path | None = None) -> str:
@@ -2212,6 +2367,8 @@ def diff_git(
 
     old_spec = parse_spec_or_import(old_text, filename=safe_path, fmt=fmt)
     new_spec = parse_spec_or_import(new_text, filename=safe_path, fmt=fmt)
+    old_spec = _resolve_git_spec_extends(old_spec, rev=safe_a, rel_path=safe_path, cwd=cwd)
+    new_spec = _resolve_git_spec_extends(new_spec, rev=safe_b, rel_path=safe_path, cwd=cwd)
 
     eff_title = title or f'Architecture Diff: {safe_path} ({safe_a}..{safe_b})'
     return diff_specs(

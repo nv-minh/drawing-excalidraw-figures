@@ -34,6 +34,8 @@ from collections import OrderedDict
 
 import ve_components as VC
 import ve_core as _vc
+import ve_yaml as _vy
+from ve_yaml import MAX_INPUT_BYTES, MAX_YAML_DEPTH
 from ve_importers_infra import (
     import_gha,
     import_k8s,
@@ -41,6 +43,14 @@ from ve_importers_infra import (
     import_prisma,
     import_terraform,
 )
+
+
+def _check_input_size(text: str, label: str = 'Input') -> None:
+    """Enforce `MAX_INPUT_BYTES` cap before parsing untrusted diagram/schema input."""
+    if not isinstance(text, str):
+        return
+    if len(text) > MAX_INPUT_BYTES or len(text.encode('utf-8')) > MAX_INPUT_BYTES:
+        raise ValueError(f'{label} exceeds maximum allowed size of {MAX_INPUT_BYTES} bytes')
 
 VALID_IMPORT_FORMATS = (
     'mermaid', 'compose', 'sql',
@@ -519,6 +529,11 @@ def _is_mermaid_id_alnum(ch: str) -> bool:
     return ('a' <= ch <= 'z') or ('A' <= ch <= 'Z') or ('0' <= ch <= '9') or ch == '_'
 
 
+_MM_CLASS_SUFFIX_RE = re.compile(r':::[A-Za-z0-9_]+(?:-[A-Za-z0-9_]+)*')
+_MM_DELIM_MATCH: dict[str, str] = {'[': ']', '(': ')', '{': '}'}
+_MM_DELIM_CLOSE: frozenset[str] = frozenset(')]}')
+
+
 def _parse_mermaid_node_token(s: str, pos: int) -> tuple[tuple[str, str | None, str | None], int] | None:
     """Parse one Mermaid node occurrence (`id`, optional shape/label) starting at `pos`.
 
@@ -555,13 +570,13 @@ def _parse_mermaid_node_token(s: str, pos: int) -> tuple[tuple[str, str | None, 
             if res is not None:
                 raw_label, end_pos = res
                 # Skip optional :::class
-                mc = re.match(r':::[A-Za-z0-9_]+(?:-[A-Za-z0-9_]+)*', s[end_pos:])
+                mc = _MM_CLASS_SUFFIX_RE.match(s, end_pos)
                 if mc:
-                    end_pos += mc.end()
+                    end_pos = mc.end()
                 return (nid, _clean_mermaid_label(raw_label, multiline=True), shape), end_pos
-    mc = re.match(r':::[A-Za-z0-9_]+(?:-[A-Za-z0-9_]+)*', s[cur:])
+    mc = _MM_CLASS_SUFFIX_RE.match(s, cur)
     if mc:
-        cur += mc.end()
+        cur = mc.end()
     return (nid, None, None), cur
 
 
@@ -596,12 +611,11 @@ def _parse_mermaid_edge_op(s: str, pos: int) -> tuple[tuple[str, str], int] | No
     n = len(s)
     while pos < n and s[pos].isspace():
         pos += 1
-    rest = s[pos:]
     for rx, kind in _MM_EDGE_PATTERNS:
-        m = rx.match(rest)
+        m = rx.match(s, pos)
         if m:
             lbl = _clean_mermaid_label(m.group(1), multiline=False) if m.lastindex and m.group(1) else ''
-            return (kind, lbl), pos + m.end()
+            return (kind, lbl), m.end()
     return None
 
 
@@ -625,19 +639,20 @@ def _split_mermaid_statements(lines: list[str]) -> list[str]:
         line = line.strip()
         if not line:
             continue
-        # Split on `;` outside quotes & brackets
+        # Split on `;` outside quotes & matched delimiter pairs (`[...]`, `(...)`, `{...}`)
         cur: list[str] = []
         in_q = False
-        depth = 0
+        delim_stack: list[str] = []
         for ch in line:
             if ch == '"':
                 in_q = not in_q
             elif not in_q:
-                if ch in '([{':
-                    depth += 1
-                elif ch in ')]}' and depth > 0:
-                    depth -= 1
-                elif ch == ';' and depth == 0:
+                if ch in _MM_DELIM_MATCH:
+                    delim_stack.append(_MM_DELIM_MATCH[ch])
+                elif ch in _MM_DELIM_CLOSE:
+                    if delim_stack and delim_stack[-1] == ch:
+                        delim_stack.pop()
+                elif ch == ';' and not delim_stack:
                     seg = ''.join(cur).strip()
                     if seg:
                         out.append(seg)
@@ -655,6 +670,7 @@ def _import_mermaid_flowchart(lines: list[str], direction: str, *, title: str | 
     layout_mode = 'dag-tb' if direction in ('TD', 'TB', 'BT') else 'dag-lr'
     used_ids: set[str] = set()
     id_map: dict[str, str] = {}
+    sg_id_map: dict[str, str] = {}
     nodes: OrderedDict[str, dict] = OrderedDict()
     edges: list[dict] = []
     subgraphs: list[dict] = []
@@ -718,7 +734,11 @@ def _import_mermaid_flowchart(lines: list[str], direction: str, *, title: str | 
                 else:
                     sg_raw_id = rest.split()[0]
                     sg_title = _clean_mermaid_label(rest, multiline=False)
+            if len(sg_stack) >= MAX_YAML_DEPTH:
+                raise ValueError(f'Mermaid subgraph nesting depth exceeds maximum of {MAX_YAML_DEPTH}')
             sg_id = _sanitize_id(f'sg_{sg_raw_id}' if sg_raw_id else 'sg', used_ids, prefix='sg')
+            if sg_raw_id and sg_raw_id not in sg_id_map:
+                sg_id_map[sg_raw_id] = sg_id
             sg_obj = {'id': sg_id, 'title': sg_title or sg_raw_id or 'Group', 'members': [], 'children': []}
             if sg_stack:
                 sg_stack[-1]['children'].append(sg_id)
@@ -743,7 +763,10 @@ def _import_mermaid_flowchart(lines: list[str], direction: str, *, title: str | 
                 if tok is None:
                     break
                 (rid, lab, shp), p = tok
-                group_ids.append(_register_node(rid, lab, shp))
+                if lab is None and shp is None and rid not in id_map and rid in sg_id_map:
+                    group_ids.append(sg_id_map[rid])
+                else:
+                    group_ids.append(_register_node(rid, lab, shp))
                 while p < n and stmt[p].isspace():
                     p += 1
                 if p < n and stmt[p] == '&':
@@ -770,6 +793,19 @@ def _import_mermaid_flowchart(lines: list[str], direction: str, *, title: str | 
 
     if not nodes:
         _vc.chet('Mermaid flowchart contains no parseable nodes')
+
+    # Resolve any forward edge reference to a subgraph ID declared later in the flowchart
+    for sg_raw_id, sg_id in sg_id_map.items():
+        if sg_raw_id in id_map:
+            cid = id_map[sg_raw_id]
+            nd = nodes.get(cid)
+            if nd and not nd['explicit_label'] and not nd['explicit_shape'] and not nd['in_subgraph']:
+                nodes.pop(cid, None)
+                for ed in edges:
+                    if ed['from'] == cid:
+                        ed['from'] = sg_id
+                    if ed['to'] == cid:
+                        ed['to'] = sg_id
 
     # Emit spec elements: frames (outer-to-inner), nodes, arrows
     elements: list[dict] = []
@@ -833,8 +869,11 @@ def _import_mermaid_flowchart(lines: list[str], direction: str, *, title: str | 
                     el['sharp'] = False
                 elements.append(el)
 
-    # Emit edges
+    # Emit edges (guarding against skipped empty subgraphs)
+    valid_endpoints = set(nodes.keys()) | non_empty_sg
     for ed in edges:
+        if ed['from'] not in valid_endpoints or ed['to'] not in valid_endpoints:
+            continue
         a: dict = {'t': 'arrow', 'from': ed['from'], 'to': ed['to']}
         ek = ed['kind']
         if ek in ('dashed', 'dashed_line', 'both_dashed'):
@@ -869,7 +908,7 @@ def _import_mermaid_flowchart(lines: list[str], direction: str, *, title: str | 
 # ───────────────────────── Mermaid Sequence Diagram ─────────────────────────
 _SEQ_MSG_RE = re.compile(
     r'^([A-Za-z0-9_][A-Za-z0-9_.-]*?)\s*'
-    r'(-->>|->>|-->|->|--x|-x|--\)|-\))'
+    r'(<<-->>|<<->>|-->>|->>|-->|->|--x|-x|--\)|-\))'
     r'(\+|-)?\s*'
     r'([A-Za-z0-9_][A-Za-z0-9_.-]*)\s*:\s*(.*)$'
 )
@@ -911,8 +950,15 @@ def _import_mermaid_sequence(lines: list[str], *, title: str | None = None) -> d
         return aid
 
     for raw_line in lines:
-        # Strip %% comments
-        line = re.sub(r'%%.*$', '', raw_line).strip()
+        # Only strip `%%` comments at line start or before `:` so message text like `A->>B: 100%% ready` stays intact
+        s_raw = raw_line.strip()
+        if not s_raw or s_raw.startswith('%%'):
+            continue
+        colon_idx = s_raw.find(':')
+        pct_idx = s_raw.find('%%')
+        if pct_idx != -1 and (colon_idx == -1 or pct_idx < colon_idx):
+            s_raw = s_raw[:pct_idx].strip()
+        line = s_raw
         if not line:
             continue
         if re.match(r'^(?:autonumber|title\b|link\b|links\b|properties\b|details\b|box\b)', line, re.I):
@@ -951,6 +997,8 @@ def _import_mermaid_sequence(lines: list[str], *, title: str | None = None) -> d
         # Fragments: loop / alt / opt / par / critical / break
         m_frag = re.match(r'^(loop|alt|opt|par|critical|break)\b(.*)$', line, re.I)
         if m_frag:
+            if len(frag_stack) >= MAX_YAML_DEPTH:
+                raise ValueError(f'Mermaid sequence fragment nesting depth exceeds maximum of {MAX_YAML_DEPTH}')
             fkind = m_frag.group(1).lower()
             flab = _clean_mermaid_label(m_frag.group(2), multiline=False)
             frag_stack.append(fkind)
@@ -982,6 +1030,11 @@ def _import_mermaid_sequence(lines: list[str], *, title: str | None = None) -> d
             msg: dict = {'from': src_id, 'to': dst_id, 'text': txt}
             if arrow_op == '->>':
                 msg['sync'] = True
+            elif arrow_op == '<<->>':
+                msg['both'] = True
+            elif arrow_op == '<<-->>':
+                msg['both'] = True
+                msg['dashed'] = True
             elif arrow_op in ('-->>', '-->'):
                 msg['dashed'] = True
             elif arrow_op == '-x':
@@ -989,8 +1042,12 @@ def _import_mermaid_sequence(lines: list[str], *, title: str | None = None) -> d
             elif arrow_op == '--x':
                 msg['dashed'] = True
                 msg['lost'] = True
-            elif arrow_op in ('-)', '--)'):
+            elif arrow_op == '-)':
                 msg['async'] = True
+                msg['dashed'] = False
+            elif arrow_op == '--)':
+                msg['async'] = True
+                msg['dashed'] = True
             if act_mod == '+':
                 msg['activate'] = True
             elif act_mod == '-':
@@ -1025,18 +1082,53 @@ def _import_mermaid_sequence(lines: list[str], *, title: str | None = None) -> d
     return spec
 
 
-def import_mermaid(text: str, *, title: str | None = None) -> dict:
-    """Convert Mermaid flowchart (`flowchart`/`graph`) or `sequenceDiagram` to a spec dict."""
-    raw = _strip_code_fence(text)
-    all_lines = raw.splitlines()
-    # Skip leading blank lines, %% comments, and frontmatter
+def _strip_mermaid_frontmatter(all_lines: list[str]) -> tuple[int, str | None]:
+    """Skip leading blank lines, `%%` comments, and optional YAML frontmatter (`--- ... ---`).
+
+    Returns `(first_body_line_idx, frontmatter_title_or_None)`.
+    """
     idx = 0
-    while idx < len(all_lines):
+    n = len(all_lines)
+    while idx < n:
         ln = all_lines[idx].strip()
         if not ln or ln.startswith('%%'):
             idx += 1
             continue
         break
+    fm_title: str | None = None
+    if idx < n and all_lines[idx].strip() == '---':
+        fm_end: int | None = None
+        for j in range(idx + 1, n):
+            if all_lines[j].strip() in ('---', '...'):
+                fm_end = j
+                break
+        if fm_end is not None:
+            fm_text = '\n'.join(all_lines[idx + 1:fm_end])
+            if fm_text.strip():
+                try:
+                    fm_doc = _vy.parse_yaml(fm_text)
+                    if isinstance(fm_doc, dict) and isinstance(fm_doc.get('title'), str) and fm_doc['title'].strip():
+                        fm_title = fm_doc['title'].strip()
+                except Exception:
+                    pass
+            idx = fm_end + 1
+            while idx < n:
+                ln = all_lines[idx].strip()
+                if not ln or ln.startswith('%%'):
+                    idx += 1
+                    continue
+                break
+    return idx, fm_title
+
+
+def import_mermaid(text: str, *, title: str | None = None) -> dict:
+    """Convert Mermaid flowchart (`flowchart`/`graph`) or `sequenceDiagram` to a spec dict."""
+    _check_input_size(text, 'Mermaid input')
+    raw = _strip_code_fence(text)
+    all_lines = raw.splitlines()
+    idx, fm_title = _strip_mermaid_frontmatter(all_lines)
+    if title is None and fm_title:
+        title = fm_title
     if idx >= len(all_lines):
         _vc.chet('Mermaid input is empty')
 
@@ -1062,56 +1154,6 @@ def import_mermaid(text: str, *, title: str | None = None) -> dict:
 
 
 # ═══════════════════════════ 2. DOCKER COMPOSE IMPORTER ═══════════════════════════
-
-def _strip_yaml_comment(line: str) -> str:
-    """Strip trailing `# ...` YAML comment outside single or double quotes."""
-    in_sq = False
-    in_dq = False
-    for i, ch in enumerate(line):
-        if ch == "'" and not in_dq:
-            in_sq = not in_sq
-        elif ch == '"' and not in_sq and (i == 0 or line[i - 1] != '\\'):
-            in_dq = not in_dq
-        elif ch == '#' and not in_sq and not in_dq:
-            if i == 0 or line[i - 1].isspace():
-                return line[:i].rstrip()
-    return line.rstrip()
-
-
-def _parse_yaml_scalar(val: str):
-    """Parse a YAML scalar, inline array `[...]`, or inline mapping `{...}`."""
-    s = val.strip()
-    if not s or s in ('null', 'Null', 'NULL', '~'):
-        return None
-    # Strip leading anchor/tag like `&default`
-    if s.startswith('&') or s.startswith('*'):
-        return s
-    if len(s) >= 2 and ((s[0] == '"' and s[-1] == '"') or (s[0] == "'" and s[-1] == "'")):
-        return s[1:-1]
-    if s.startswith('[') and s.endswith(']'):
-        inner = s[1:-1].strip()
-        if not inner:
-            return []
-        return [_parse_yaml_scalar(part) for part in _split_top_level(inner, ',')]
-    if s.startswith('{') and s.endswith('}'):
-        inner = s[1:-1].strip()
-        if not inner:
-            return {}
-        out: dict = {}
-        for part in _split_top_level(inner, ','):
-            k, sep, v = _split_yaml_kv(part)
-            if sep:
-                out[str(_parse_yaml_scalar(k))] = _parse_yaml_scalar(v)
-        return out
-    low = s.lower()
-    if low == 'true':
-        return True
-    if low == 'false':
-        return False
-    if re.fullmatch(r'-?\d+', s):
-        return int(s)
-    return s
-
 
 def _split_top_level(s: str, sep_ch: str, *, backslash_in_sq: bool = False) -> list[str]:
     """Split `s` on `sep_ch` outside quotes and nested `[]`, `{}`, `()`."""
@@ -1180,130 +1222,15 @@ def _split_top_level(s: str, sep_ch: str, *, backslash_in_sq: bool = False) -> l
     return parts
 
 
-def _split_yaml_kv(text: str) -> tuple[str, bool, str]:
-    """Split a YAML `key: value` line outside quotes (requiring colon at end or followed by space)."""
-    in_sq = False
-    in_dq = False
-    for i, ch in enumerate(text):
-        if ch == "'" and not in_dq:
-            in_sq = not in_sq
-        elif ch == '"' and not in_sq and (i == 0 or text[i - 1] != '\\'):
-            in_dq = not in_dq
-        elif ch == ':' and not in_sq and not in_dq:
-            if i + 1 == len(text) or text[i + 1].isspace():
-                return text[:i].strip(), True, text[i + 1:].strip()
-    return text.strip(), False, ''
-
-
-def _parse_yaml_subset(text: str) -> dict:
-    """Zero-dependency indentation-aware YAML subset parser for docker-compose files."""
-    lines: list[tuple[int, str]] = []
-    for raw in text.splitlines():
-        cleaned = _strip_yaml_comment(raw.replace('\t', '  '))
-        if not cleaned.strip():
-            continue
-        if cleaned.strip() in ('---', '...'):
-            continue
-        indent = len(cleaned) - len(cleaned.lstrip(' '))
-        lines.append((indent, cleaned.lstrip(' ')))
-
-    if not lines:
-        return {}
-
-    def _parse_block(idx: int, min_indent: int):
-        if idx >= len(lines):
-            return {}, idx
-        first_ind, first_txt = lines[idx]
-        if first_ind < min_indent:
-            return {}, idx
-
-        # List block
-        if first_txt == '-' or first_txt.startswith('- '):
-            arr: list = []
-            list_ind = first_ind
-            while idx < len(lines):
-                ind, txt = lines[idx]
-                if ind < list_ind:
-                    break
-                if ind > list_ind:
-                    idx += 1
-                    continue
-                if not (txt == '-' or txt.startswith('- ')):
-                    break
-                item_body = txt[1:].strip()
-                idx += 1
-                if not item_body:
-                    if idx < len(lines) and lines[idx][0] > list_ind:
-                        val, idx = _parse_block(idx, lines[idx][0])
-                        arr.append(val)
-                    else:
-                        arr.append(None)
-                    continue
-                k, has_kv, v = _split_yaml_kv(item_body)
-                if has_kv and not (item_body.startswith('"') or item_body.startswith("'")):
-                    item_dict: dict = {}
-                    k_clean = str(_parse_yaml_scalar(k))
-                    if v:
-                        item_dict[k_clean] = _parse_yaml_scalar(v)
-                    elif idx < len(lines) and lines[idx][0] > list_ind + 1:
-                        sub_v, idx = _parse_block(idx, lines[idx][0])
-                        item_dict[k_clean] = sub_v
-                    else:
-                        item_dict[k_clean] = None
-                    # Consume sibling keys of this list-item mapping
-                    if idx < len(lines) and lines[idx][0] > list_ind:
-                        sub_ind = lines[idx][0]
-                        if not (lines[idx][1] == '-' or lines[idx][1].startswith('- ')):
-                            extra, idx = _parse_block(idx, sub_ind)
-                            if isinstance(extra, dict):
-                                item_dict.update(extra)
-                    arr.append(item_dict)
-                else:
-                    arr.append(_parse_yaml_scalar(item_body))
-            return arr, idx
-
-        # Mapping block
-        mapping: OrderedDict = OrderedDict()
-        map_ind = first_ind
-        while idx < len(lines):
-            ind, txt = lines[idx]
-            if ind < map_ind:
-                break
-            if ind > map_ind:
-                idx += 1
-                continue
-            if txt == '-' or txt.startswith('- '):
-                break
-            k, has_kv, v = _split_yaml_kv(txt)
-            idx += 1
-            if not has_kv:
-                continue
-            k_clean = str(_parse_yaml_scalar(k))
-            if k_clean == '<<':
-                continue
-            if v:
-                # Skip YAML block scalar indicators (`|`, `>`) by consuming indented lines
-                if v in ('|', '>', '|-', '>-', '|+', '>+'):
-                    buf = []
-                    while idx < len(lines) and lines[idx][0] > map_ind:
-                        buf.append(lines[idx][1])
-                        idx += 1
-                    mapping[k_clean] = '\n'.join(buf)
-                else:
-                    mapping[k_clean] = _parse_yaml_scalar(v)
-            else:
-                if idx < len(lines) and (
-                    lines[idx][0] > map_ind
-                    or (lines[idx][0] == map_ind and (lines[idx][1] == '-' or lines[idx][1].startswith('- ')))
-                ):
-                    sub_v, idx = _parse_block(idx, lines[idx][0])
-                    mapping[k_clean] = sub_v
-                else:
-                    mapping[k_clean] = {}
-        return mapping, idx
-
-    parsed, _ = _parse_block(0, lines[0][0])
+def _parse_compose_yaml(text: str) -> dict:
+    """Parse Docker Compose YAML via the unified hardened `ve_yaml` parser."""
+    _check_input_size(text, 'Docker Compose input')
+    parsed = _vy.parse_yaml(text)
     return parsed if isinstance(parsed, dict) else {}
+
+
+# Compatibility alias delegating to `ve_yaml.parse_yaml`
+_parse_yaml_subset = _parse_compose_yaml
 
 
 def _resolve_compose_env(s: str) -> str:
@@ -1369,8 +1296,9 @@ def _extract_compose_networks(net_val) -> list[str]:
 
 def import_compose(text: str, *, title: str | None = None) -> dict:
     """Convert a `docker-compose.yml` file into an idiomatic `dag-lr` architecture spec."""
+    _check_input_size(text, 'Docker Compose input')
     raw = _strip_code_fence(text)
-    data = _parse_yaml_subset(raw)
+    data = _parse_compose_yaml(raw)
     services = data.get('services')
     if not isinstance(services, dict) or not services:
         # Compose v1 fallback: top-level keys that look like service dicts
@@ -1539,7 +1467,11 @@ def _strip_sql_comments(sql: str) -> str:
         elif ch == '-' and i + 1 < n and sql[i + 1] == '-':
             while i < n and sql[i] != '\n':
                 i += 1
-        elif ch == '#' and not (i + 1 < n and sql[i + 1] == '>'):
+        elif (
+            ch == '#'
+            and (i == 0 or sql[i - 1] in ' \t\r\n')
+            and not (i + 1 < n and sql[i + 1] in ('>', '-', '#'))
+        ):
             while i < n and sql[i] != '\n':
                 i += 1
         elif ch == '/' and i + 1 < n and sql[i + 1] == '*':
@@ -1716,6 +1648,9 @@ _SQL_COL_STOP_KW = frozenset({
 })
 
 
+_SQL_WORD_RE = re.compile(r'[A-Za-z_][A-Za-z0-9_]*')
+
+
 def _parse_sql_column(clause: str) -> dict | None:
     """Parse one column definition clause inside `CREATE TABLE (...)`."""
     m_name = re.match(rf'^\s*({_SQL_IDENT_PAT})\s+(.+)$', clause, re.S)
@@ -1740,7 +1675,7 @@ def _parse_sql_column(clause: str) -> dict | None:
             type_parts.append(f'({inner})')
             i = close_i + 1
             continue
-        m_w = re.match(r'[A-Za-z_][A-Za-z0-9_]*', rest[i:])
+        m_w = _SQL_WORD_RE.match(rest, i)
         if not m_w:
             break
         w = m_w.group(0)
@@ -1748,12 +1683,12 @@ def _parse_sql_column(clause: str) -> dict | None:
         # Multi-word SQL types: "double precision", "character varying", "timestamp with/without time zone"
         if wl in ('with', 'without') and type_parts and type_parts[0].lower().startswith('timestamp'):
             type_parts.append(w)
-            i += m_w.end()
+            i = m_w.end()
             continue
         if wl in _SQL_COL_STOP_KW and type_parts:
             break
         type_parts.append(w)
-        i += m_w.end()
+        i = m_w.end()
 
     col_type = _compact_sql_type(' '.join(type_parts))
     tail = rest[i:]
@@ -1790,6 +1725,7 @@ def _parse_sql_column(clause: str) -> dict | None:
 
 def import_sql(text: str, *, title: str | None = None) -> dict:
     """Convert SQL DDL (`CREATE TABLE` / `ALTER TABLE ... FOREIGN KEY`) to an ER diagram spec."""
+    _check_input_size(text, 'SQL input')
     cleaned = _strip_sql_comments(_strip_code_fence(text))
     tables: OrderedDict[str, dict] = OrderedDict()  # canonical_lower_name -> table info
     fks: list[dict] = []
@@ -1996,6 +1932,7 @@ def detect_format(text: str, filename: str | None = None) -> str:
     Distinguishes `'mermaid'`, `'compose'`, `'sql'`, `'k8s'`, `'gha'`, `'prisma'`,
     `'openapi'`, and `'terraform'` cleanly (including multi-format YAML and JSON inputs).
     """
+    _check_input_size(text, 'Input')
     ext = ''
     name_low = ''
     norm_path = ''
@@ -2074,9 +2011,10 @@ def detect_format(text: str, filename: str | None = None) -> str:
     ):
         return 'gha'
 
-    # 7. Mermaid header (skip leading %% comments)
-    first_lines = [ln.strip() for ln in stripped.splitlines() if ln.strip() and not ln.strip().startswith('%%')]
-    head = first_lines[0] if first_lines else ''
+    # 7. Mermaid header (skip leading %% comments and optional YAML frontmatter)
+    s_lines = stripped.splitlines()
+    fm_idx, _ = _strip_mermaid_frontmatter(s_lines)
+    head = s_lines[fm_idx].strip() if fm_idx < len(s_lines) else ''
     if re.match(r'^(?:flowchart|graph|sequenceDiagram)\b', head, re.I):
         return 'mermaid'
 

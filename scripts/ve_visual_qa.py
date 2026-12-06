@@ -21,12 +21,13 @@ from __future__ import annotations
 
 from collections import Counter
 from dataclasses import dataclass, field
+import functools
+import importlib
 import json
 import os
 import pathlib
-import stat
 import struct
-import tempfile
+import sys
 from typing import Any
 import zlib
 
@@ -133,67 +134,21 @@ class PngImage:
         return (self.rgba[i], self.rgba[i + 1], self.rgba[i + 2], self.rgba[i + 3])
 
 
-def _os_root_symlink_aliases() -> tuple[pathlib.Path, ...]:
-    if os.name == 'nt':
-        return ()
-    cands: list[pathlib.Path] = [pathlib.Path('/tmp'), pathlib.Path('/var')]
-    for base in (tempfile.gettempdir(), os.getcwd()):
-        p = pathlib.Path(os.path.abspath(base))
-        for anc in p.parents:
-            if len(anc.parts) == 2 and anc.parts[0] == '/' and anc not in cands:
-                cands.append(anc)
-    return tuple(cands)
+def _fs_guard():
+    """Load sibling pure-stdlib `ve_fs_guard` helper module."""
+    mod = sys.modules.get('ve_fs_guard')
+    if mod is not None:
+        return mod
+    scr_dir = str(pathlib.Path(__file__).resolve().parent)
+    if scr_dir not in sys.path:
+        sys.path.insert(0, scr_dir)
+    return importlib.import_module('ve_fs_guard')
 
 
-def _validate_out_png_path_no_symlinks(out_path: str | os.PathLike[str]) -> pathlib.Path:
-    """Validate `out_path` components via `os.lstat()` BEFORE `.resolve()` or `mkdir()`."""
-    p = pathlib.Path(out_path)
-    if '\x00' in str(p):
-        raise ValueError('out_diff_path contains NUL byte')
-    raw_cwd = pathlib.Path(os.path.abspath(os.getcwd()))
-    raw_joined = p if p.is_absolute() else (raw_cwd / p)
-    os_aliases = _os_root_symlink_aliases()
-
-    parts = raw_joined.parts
-    if parts:
-        cur = pathlib.Path(parts[0])
-        eff = [idx for idx in range(1, len(parts)) if parts[idx] != '.']
-        last_idx = eff[-1] if eff else 0
-        for idx in range(1, len(parts)):
-            part = parts[idx]
-            if part == '.':
-                continue
-            if part == '..':
-                cur = cur.parent
-                continue
-            cur = cur / part
-            is_leaf = (idx == last_idx)
-            try:
-                st = os.lstat(cur)
-            except FileNotFoundError:
-                break
-            except OSError as exc:
-                raise ValueError(f'Unsafe out_diff_path component ({cur}): {exc}') from exc
-            if stat.S_ISLNK(st.st_mode):
-                exempt = (
-                    not is_leaf
-                    and cur in os_aliases
-                    and not (cur == raw_cwd or cur.is_relative_to(raw_cwd))
-                )
-                if not exempt:
-                    raise ValueError(f'Refusing to write diff PNG through symlink: {cur}')
-
-    norm_leaf = pathlib.Path(os.path.abspath(str(raw_joined)))
-    try:
-        st_leaf = os.lstat(norm_leaf)
-    except FileNotFoundError:
-        st_leaf = None
-    except OSError as exc:
-        raise ValueError(f'Unsafe out_diff_path ({norm_leaf}): {exc}') from exc
-    if st_leaf is not None and stat.S_ISLNK(st_leaf.st_mode):
-        raise ValueError(f'Refusing to write diff PNG to symlink: {norm_leaf}')
-
-    return norm_leaf.resolve()
+_validate_out_png_path_no_symlinks = functools.partial(
+    _fs_guard().validate_no_symlink_path,
+    label='out_diff_path',
+)
 
 
 def _read_png_bytes(data_or_path: bytes | bytearray | memoryview | str | os.PathLike[str]) -> tuple[bytes, str | None]:
@@ -207,17 +162,14 @@ def _read_png_bytes(data_or_path: bytes | bytearray | memoryview | str | os.Path
         return data_or_path.tobytes(), None
     if isinstance(data_or_path, (str, os.PathLike)):
         p = pathlib.Path(data_or_path)
-        st = os.lstat(p)
-        if stat.S_ISLNK(st.st_mode):
-            raise ValueError(f'Refusing to read symlink PNG: {p}')
-        if not stat.S_ISREG(st.st_mode):
-            raise ValueError(f'PNG path is not a regular file: {p}')
-        if st.st_size > MAX_PNG_FILE_BYTES:
-            raise ValueError(f'PNG file size ({st.st_size} bytes) exceeds safety cap ({MAX_PNG_FILE_BYTES} bytes)')
-        with p.open('rb') as fh:
-            raw = fh.read(MAX_PNG_FILE_BYTES + 1)
-        if len(raw) > MAX_PNG_FILE_BYTES:
-            raise ValueError(f'PNG file exceeds safety cap ({MAX_PNG_FILE_BYTES} bytes): {p}')
+        fsg = _fs_guard()
+        safe_p = fsg.validate_no_symlink_path(p, label='PNG path')
+        try:
+            raw = fsg.open_readonly_nofollow(safe_p, max_bytes=MAX_PNG_FILE_BYTES)
+        except ValueError as exc:
+            if 'exceeds maximum' in str(exc):
+                raise ValueError(f'PNG file exceeds safety cap ({MAX_PNG_FILE_BYTES} bytes): {p}') from exc
+            raise
         return raw, str(p)
     raise TypeError(f'Expected PNG bytes or file path, got {type(data_or_path).__name__}')
 
@@ -539,7 +491,7 @@ def _modal_rgb(samples: list[tuple[int, int, int]]) -> tuple[tuple[int, int, int
 
 @dataclass
 class _CanvasFrame:
-    """Detected card-frame geometry (if Playwright rendered `#fig` with a 1px rounded border)."""
+    """Detected card-frame geometry (Playwright `#fig` rounded border at 1x, 2x, 3x, ...)."""
     framed: bool
     bg_rgb: tuple[int, int, int]
     border_rgb: tuple[int, int, int] | None
@@ -550,14 +502,26 @@ class _CanvasFrame:
     right_b: int
     corner_pad: int
     transparent_bg: bool = False
+    border_px: int = 1
+    scale_est: float = 1.0
+
+
+def _rgb_between(col: tuple[int, int, int], a: tuple[int, int, int], b: tuple[int, int, int], tol: int = 12) -> bool:
+    """Return True when `col` is an anti-aliased blend lying between colors `a` and `b`."""
+    return (
+        min(a[0], b[0]) - tol <= col[0] <= max(a[0], b[0]) + tol
+        and min(a[1], b[1]) - tol <= col[1] <= max(a[1], b[1]) + tol
+        and min(a[2], b[2]) - tol <= col[2] <= max(a[2], b[2]) + tol
+    )
 
 
 def _detect_card_frame(img: PngImage) -> _CanvasFrame | None:
-    """Detect uniform 1px rounded card frame (e.g. `ve_render.py`'s `#fig` container).
+    """Detect uniform rounded card frame (e.g. `ve_render.py`'s `#fig` container) at 1x/2x/3x+ DPR.
 
-    Returns `_CanvasFrame(framed=True, ...)` when at least 3 sides exhibit a continuous
-    1px uniform border color separated cleanly from a uniform interior paper surface just
-    3px inside, with the same border & paper colors across those sides.
+    Scans inward `0..6` pixels on all 4 sides to measure dynamic border thickness `t_px`
+    until pixels transition from uniform border color to uniform interior paper color, then
+    scales `corner_pad` proportionally (and verifies rounded-corner extent along the inner
+    border row) so HiDPI anti-aliased rounded corners never false-flag edge clipping.
     """
     w, h, rgba = img.width, img.height, img.rgba
     if w < 48 or h < 48:
@@ -589,27 +553,64 @@ def _detect_card_frame(img: PngImage) -> _CanvasFrame | None:
             for y in range(y0, y1, step)
         ]
 
-    # Candidate border indices per side (subpixel rounding can shift bottom/right border by 1px)
-    side_candidates = {
-        'top':    ((0, 3), (1, 4)),
-        'bottom': ((h - 1, h - 4), (h - 2, h - 5)),
-        'left':   ((0, 3), (1, 4)),
-        'right':  ((w - 1, w - 4), (w - 2, w - 5)),
-    }
+    def _side_idx(side: str, k: int) -> int:
+        if side == 'top':
+            return k
+        if side == 'bottom':
+            return h - 1 - k
+        if side == 'left':
+            return k
+        return w - 1 - k
 
-    detected: dict[str, tuple[int, tuple[int, int, int], tuple[int, int, int]]] = {}
-    for side, pairs in side_candidates.items():
+    # Dynamic border thickness scan (handles 1px @1x, 2px @2x, 3px @3x, fractional DPR, and 1px subpixel shift)
+    detected: dict[str, tuple[int, tuple[int, int, int], tuple[int, int, int], int]] = {}
+    for side in ('top', 'bottom', 'left', 'right'):
         sampler = _row_samples if side in ('top', 'bottom') else _col_samples
-        for b_idx, in_idx in pairs:
-            b_col, b_frac = _modal_rgb(sampler(b_idx))
-            p_col, p_frac = _modal_rgb(sampler(in_idx))
-            if b_frac >= 0.82 and p_frac >= 0.82 and _channel_delta(b_col, p_col) >= 10:
-                # Confirm the border is thin (the pixel right inside `b_idx` matches `p_col` or transitions to it)
-                adj_idx = b_idx + 1 if side in ('top', 'left') else b_idx - 1
-                adj_col, adj_frac = _modal_rgb(sampler(adj_idx))
-                if adj_frac >= 0.75 and _channel_delta(adj_col, p_col) <= 8:
-                    detected[side] = (b_idx, b_col, p_col)
+        dim = h if side in ('top', 'bottom') else w
+        max_border = min(6, max(1, dim // 12))
+        scan_len = min(max_border + 4, dim // 4)
+        if scan_len < 3:
+            continue
+        stats = [_modal_rgb(sampler(_side_idx(side, k))) for k in range(scan_len)]
+
+        found_side: tuple[int, tuple[int, int, int], tuple[int, int, int], int] | None = None
+        for start_k in (0, 1):
+            if start_k >= scan_len - 2:
+                continue
+            b_col, b_frac = stats[start_k]
+            if b_frac < 0.82:
+                continue
+            # Scan inward 1..max_border px until we hit uniform interior paper
+            p_end = min(start_k + max_border + 1, scan_len - 1)
+            for p_k in range(start_k + 1, p_end):
+                p_col, p_frac = stats[p_k]
+                if p_frac < 0.82 or _channel_delta(b_col, p_col) < 10:
+                    continue
+                # Verify interior continues as paper one pixel deeper
+                p2_col, p2_frac = stats[p_k + 1]
+                if p2_frac < 0.75 or _channel_delta(p2_col, p_col) > 8:
+                    continue
+                # Confirm every pixel between start_k and p_k is solid border (or 1px AA blend right before paper)
+                band_ok = True
+                for bk in range(start_k + 1, p_k):
+                    m_col, m_frac = stats[bk]
+                    if m_frac < 0.75:
+                        band_ok = False
+                        break
+                    if _channel_delta(m_col, b_col) <= 8:
+                        continue
+                    if bk == p_k - 1 and _rgb_between(m_col, b_col, p_col):
+                        continue
+                    band_ok = False
                     break
+                if band_ok:
+                    inner_b_idx = _side_idx(side, p_k - 1)
+                    t_px = p_k - start_k
+                    found_side = (inner_b_idx, b_col, p_col, t_px)
+                    break
+            if found_side is not None:
+                detected[side] = found_side
+                break
 
     if len(detected) < 3:
         return None
@@ -624,11 +625,55 @@ def _detect_card_frame(img: PngImage) -> _CanvasFrame | None:
 
     # Keep only sides agreeing with consensus border & paper
     agreeing = {
-        s: v[0] for s, v in detected.items()
+        s: (v[0], v[3]) for s, v in detected.items()
         if _channel_delta(v[1], border_rgb) <= 8 and _channel_delta(v[2], paper_rgb) <= 8
     }
     if len(agreeing) < 3:
         return None
+
+    thicknesses = sorted(v[1] for v in agreeing.values())
+    border_px = max(1, thicknesses[len(thicknesses) // 2])
+
+    top_b = agreeing['top'][0] if 'top' in agreeing else (border_px - 1)
+    bot_b = agreeing['bottom'][0] if 'bottom' in agreeing else (h - border_px)
+    left_b = agreeing['left'][0] if 'left' in agreeing else (border_px - 1)
+    right_b = agreeing['right'][0] if 'right' in agreeing else (w - border_px)
+
+    # Compute proportional corner_pad and confirm against actual rounded-corner extent on inner paper rows
+    base_corner_pad = max(14, int(round(14 * border_px)))
+    max_corner_scan = min(max(base_corner_pad + 6 * border_px, 20 * border_px), min(w, h) // 5)
+    measured_extents: list[int] = []
+    pr, pg, pb = paper_rgb
+
+    def _is_paper_px(px: int, py: int) -> bool:
+        idx = (py * w + px) * 4
+        return (
+            abs(rgba[idx] - pr) <= 6
+            and abs(rgba[idx + 1] - pg) <= 6
+            and abs(rgba[idx + 2] - pb) <= 6
+        )
+
+    for row_y in (top_b + 1, bot_b - 1):
+        if not (0 <= row_y < h):
+            continue
+        for dx in range(1, max_corner_scan + 1):
+            px = left_b + dx
+            if px < w and _is_paper_px(px, row_y):
+                measured_extents.append(dx + max(2, border_px))
+                break
+        for dx in range(1, max_corner_scan + 1):
+            px = right_b - dx
+            if px >= 0 and _is_paper_px(px, row_y):
+                measured_extents.append(dx + max(2, border_px))
+                break
+
+    corner_pad = base_corner_pad
+    if measured_extents:
+        measured_extents.sort()
+        med_ext = measured_extents[len(measured_extents) // 2]
+        if med_ext > corner_pad:
+            corner_pad = med_ext
+    corner_pad = min(corner_pad, max(6, min(w, h) // 4))
 
     corner_rgbs = [
         (rgba[0], rgba[1], rgba[2]),
@@ -643,12 +688,14 @@ def _detect_card_frame(img: PngImage) -> _CanvasFrame | None:
         bg_rgb=paper_rgb,
         border_rgb=border_rgb,
         outer_bg_rgb=outer_bg,
-        top_b=agreeing.get('top', 0),
-        bot_b=agreeing.get('bottom', h - 1),
-        left_b=agreeing.get('left', 0),
-        right_b=agreeing.get('right', w - 1),
-        corner_pad=14,
+        top_b=top_b,
+        bot_b=bot_b,
+        left_b=left_b,
+        right_b=right_b,
+        corner_pad=corner_pad,
         transparent_bg=False,
+        border_px=border_px,
+        scale_est=float(border_px),
     )
 
 
@@ -1036,24 +1083,56 @@ def _sample_wcag_contrast(
     w3 = w * 3
     nbytes = len(rgb)
 
+    scale_est = max(1.0, float(getattr(frame, 'scale_est', 1.0)))
+    s_int = max(1, int(round(scale_est)))
+    d = max(4, int(round(4 * scale_est)))
+    pad_d = d + s_int + 1
+
     bx0, by0, bx1, by1 = content_bbox
-    inner_x0 = max(6, frame.left_b + frame.corner_pad if frame.framed else 6, bx0)
-    inner_x1 = min(w - 7, frame.right_b - frame.corner_pad if frame.framed else w - 7, bx1)
-    inner_y0 = max(6, frame.top_b + frame.corner_pad if frame.framed else 6, by0)
-    inner_y1 = min(h - 7, frame.bot_b - frame.corner_pad if frame.framed else h - 7, by1)
+    inner_x0 = max(pad_d, frame.left_b + frame.corner_pad if frame.framed else pad_d, bx0)
+    inner_x1 = min(w - 1 - pad_d, frame.right_b - frame.corner_pad if frame.framed else w - 1 - pad_d, bx1)
+    inner_y0 = max(pad_d, frame.top_b + frame.corner_pad if frame.framed else pad_d, by0)
+    inner_y1 = min(h - 1 - pad_d, frame.bot_b - frame.corner_pad if frame.framed else h - 1 - pad_d, by1)
 
     ratios: list[float] = []
 
     if inner_x1 >= inner_x0 and inner_y1 >= inner_y0:
-        d = 4
-        nbrs = (-w3 - 3, -w3, -w3 + 3, -3, 3, w3 - 3, w3, w3 + 3)
-        ne_pts = (-5 * w3 + 9, -5 * w3 + 12, -4 * w3 + 12, -4 * w3 + 15, -3 * w3 + 15)
-        sw_pts = (5 * w3 - 9, 5 * w3 - 12, 4 * w3 - 12, 4 * w3 - 15, 3 * w3 - 15)
-        nw_pts = (-5 * w3 - 9, -5 * w3 - 12, -4 * w3 - 12, -4 * w3 - 15, -3 * w3 - 15)
-        se_pts = (5 * w3 + 9, 5 * w3 + 12, 4 * w3 + 12, 4 * w3 + 15, 3 * w3 + 15)
+        nbrs = (
+            -w3 - 3, -w3, -w3 + 3, -3, 3, w3 - 3, w3, w3 + 3,
+        )
+        ne_pts = (
+            -5 * s_int * w3 + 9 * s_int,
+            -5 * s_int * w3 + 12 * s_int,
+            -4 * s_int * w3 + 12 * s_int,
+            -4 * s_int * w3 + 15 * s_int,
+            -3 * s_int * w3 + 15 * s_int,
+        )
+        sw_pts = (
+            5 * s_int * w3 - 9 * s_int,
+            5 * s_int * w3 - 12 * s_int,
+            4 * s_int * w3 - 12 * s_int,
+            4 * s_int * w3 - 15 * s_int,
+            3 * s_int * w3 - 15 * s_int,
+        )
+        nw_pts = (
+            -5 * s_int * w3 - 9 * s_int,
+            -5 * s_int * w3 - 12 * s_int,
+            -4 * s_int * w3 - 12 * s_int,
+            -4 * s_int * w3 - 15 * s_int,
+            -3 * s_int * w3 - 15 * s_int,
+        )
+        se_pts = (
+            5 * s_int * w3 + 9 * s_int,
+            5 * s_int * w3 + 12 * s_int,
+            4 * s_int * w3 + 12 * s_int,
+            4 * s_int * w3 + 15 * s_int,
+            3 * s_int * w3 + 15 * s_int,
+        )
 
         area = (inner_x1 - inner_x0 + 1) * (inner_y1 - inner_y0 + 1)
-        step_xy = 3 if area > 450_000 else (2 if area > 60_000 else 1)
+        css_area = area / (scale_est * scale_est)
+        base_step = 3 if css_area > 450_000 else (2 if css_area > 60_000 else 1)
+        step_xy = max(1, int(round(base_step * scale_est)))
 
         for y in range(inner_y0, inner_y1 + 1, step_xy):
             row = y * w3
@@ -1062,7 +1141,7 @@ def _sample_wcag_contrast(
                 r, g, b = rgb[i], rgb[i + 1], rgb[i + 2]
                 best_cr = 0.0
 
-                for step, nstep, pstep in ((d * 3, 3, w3), (d * w3, w3, 3)):
+                for step, nstep, pstep in ((d * 3, s_int * 3, w3), (d * w3, s_int * w3, 3)):
                     il = i - step
                     ir = i + step
                     rl, gl, bl = rgb[il], rgb[il + 1], rgb[il + 2]
@@ -1121,9 +1200,9 @@ def _sample_wcag_contrast(
                     elif same_tol > 10:
                         same_tol = 10
 
-                    # Exclude long continuous horizontal/vertical structural dividers (>= 12px uniform)
-                    ip1 = i - 6 * pstep
-                    ip2 = i + 6 * pstep
+                    # Exclude long continuous horizontal/vertical structural dividers (>= 12 CSS px uniform)
+                    ip1 = i - 6 * s_int * pstep
+                    ip2 = i + 6 * s_int * pstep
                     if ip1 >= 0 and ip2 + 2 < nbytes:
                         if (
                             abs(rgb[ip1] - r) <= same_tol
@@ -1137,10 +1216,10 @@ def _sample_wcag_contrast(
 
                     # Exclude isolated 1px-2px vertical dashed guide lines (e.g. sequence lifelines):
                     # vertical segment at fixed x with a gap at y±8..10 AND another matching dash at y±14..24,
-                    # plus completely empty background across x±4..8 at y-3, y, y+3
-                    if step == d * 3 and x >= 9 and x < w - 9 and y >= 24 and y < h - 24:
-                        iu = i - 2 * w3
-                        idn = i + 2 * w3
+                    # plus completely empty background across x±4..8 at y-3, y, y+3 (scaled to DPR)
+                    if step == d * 3 and x >= 9 * s_int and x < w - 9 * s_int and y >= 24 * s_int and y < h - 24 * s_int:
+                        iu = i - 2 * s_int * w3
+                        idn = i + 2 * s_int * w3
                         v_cont = (
                             (abs(rgb[iu] - r) <= same_tol and abs(rgb[iu + 1] - g) <= same_tol and abs(rgb[iu + 2] - b) <= same_tol)
                             or (abs(rgb[idn] - r) <= same_tol and abs(rgb[idn + 1] - g) <= same_tol and abs(rgb[idn + 2] - b) <= same_tol)
@@ -1149,14 +1228,14 @@ def _sample_wcag_contrast(
                             # Confirm periodic vertical dash pattern along the exact same column x
                             periodic = False
                             for sign in (-1, 1):
-                                g_off = i + sign * 9 * w3
+                                g_off = i + sign * 9 * s_int * w3
                                 if (
                                     abs(rgb[g_off] - bgr) <= 6
                                     and abs(rgb[g_off + 1] - bgg) <= 6
                                     and abs(rgb[g_off + 2] - bgb) <= 6
                                 ):
                                     for d_dist in (15, 18, 21, 24):
-                                        d_off = i + sign * d_dist * w3
+                                        d_off = i + sign * d_dist * s_int * w3
                                         if (
                                             abs(rgb[d_off] - r) <= same_tol
                                             and abs(rgb[d_off + 1] - g) <= same_tol
@@ -1168,9 +1247,9 @@ def _sample_wcag_contrast(
                                     break
                             if periodic:
                                 iso_v = True
-                                for dy_off in (-3 * w3, 0, 3 * w3):
+                                for dy_off in (-3 * s_int * w3, 0, 3 * s_int * w3):
                                     row_chk = i + dy_off
-                                    for dx_off in (-24, -12, 12, 24):
+                                    for dx_off in (-24 * s_int, -12 * s_int, 12 * s_int, 24 * s_int):
                                         j = row_chk + dx_off
                                         if (
                                             abs(rgb[j] - bgr) > 6
@@ -1800,24 +1879,7 @@ def visual_diff_png(
         if out_diff_path is not None and safe_out_p is not None:
             safe_out_p = _validate_out_png_path_no_symlinks(out_diff_path)
             safe_out_p.parent.mkdir(parents=True, exist_ok=True)
-            fd, tmp_name = tempfile.mkstemp(dir=str(safe_out_p.parent), prefix='.ve-diff-', suffix='.tmp')
-            try:
-                with os.fdopen(fd, 'wb') as fh:
-                    fh.write(encoded)
-                    fh.flush()
-                try:
-                    st_chk = os.lstat(safe_out_p)
-                    if stat.S_ISLNK(st_chk.st_mode):
-                        raise ValueError(f'Refusing to overwrite symlink diff PNG: {safe_out_p}')
-                except FileNotFoundError:
-                    pass
-                os.replace(tmp_name, str(safe_out_p))
-            except BaseException:
-                try:
-                    os.unlink(tmp_name)
-                except OSError:
-                    pass
-                raise
+            _fs_guard().atomic_write_bytes_nofollow(safe_out_p, encoded)
             diff_image_path = str(pathlib.Path(out_diff_path))
         if emit_diff_bytes:
             diff_png_bytes = encoded

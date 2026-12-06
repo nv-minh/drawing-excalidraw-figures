@@ -557,7 +557,7 @@ class TestMcpServerInProcess:
         })
         assert r_init['result']['capabilities'] == {'tools': {}}
         assert r_init['result']['serverInfo']['name'] == 'drawing-excalidraw-figures'
-        assert r_init['result']['serverInfo']['version'] == '2.0.0'
+        assert r_init['result']['serverInfo']['version'] == mcp_server.SERVER_VERSION
 
         # notifications/initialized returns None (no response)
         assert srv.handle_message({'jsonrpc': '2.0', 'method': 'notifications/initialized'}) is None

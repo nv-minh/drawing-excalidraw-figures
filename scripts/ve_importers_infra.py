@@ -18,21 +18,23 @@ from __future__ import annotations
 import copy
 import json
 import re
-import textwrap
 from collections import OrderedDict
 from typing import Any
 
 import ve_components as VC
+import ve_yaml as _VY
+from ve_yaml import (
+    MAX_ALIAS_NODES,
+    MAX_INPUT_BYTES,
+    MAX_YAML_DEPTH,
+    YAMLParseError,
+)
 
 # ───────────────────────── shared helpers ─────────────────────────
 
 _BELOW_LABEL_FAMILIES = frozenset({
     'db', 'bucket', 'person', 'rack', 'net', 'eip', 'repo', 'lake', 'ledger', 'cluster',
 })
-
-MAX_INPUT_BYTES = 4 * 1024 * 1024  # 4 MiB cap across all importers and YAML parser
-MAX_YAML_DEPTH = 64                # Maximum container/walker recursion depth
-MAX_ALIAS_NODES = 50_000           # Cumulative YAML alias/merge expansion node budget
 
 
 def _check_input_size(text: str, label: str = 'Input') -> None:
@@ -58,30 +60,8 @@ def _check_nesting_depth(obj: Any, max_depth: int = MAX_YAML_DEPTH, label: str =
                     stack.append((item, depth + 1))
 
 
-def _bounded_copy(obj: Any, budget: list[int], *, depth: int = 0) -> Any:
-    """Deep-copy a parsed YAML value while enforcing node expansion budget and depth cap."""
-    if depth > MAX_YAML_DEPTH:
-        raise ValueError(f'YAML nesting depth exceeds maximum of {MAX_YAML_DEPTH}')
-    budget[0] += 1
-    if budget[0] > MAX_ALIAS_NODES:
-        raise ValueError(f'YAML alias expansion exceeds maximum node budget ({MAX_ALIAS_NODES})')
-    if isinstance(obj, OrderedDict):
-        out_od: OrderedDict[str, Any] = OrderedDict()
-        for k, v in obj.items():
-            out_od[k] = _bounded_copy(v, budget, depth=depth + 1)
-        return out_od
-    if isinstance(obj, dict):
-        return {k: _bounded_copy(v, budget, depth=depth + 1) for k, v in obj.items()}
-    if isinstance(obj, list):
-        return [_bounded_copy(item, budget, depth=depth + 1) for item in obj]
-    return obj
-
-
-def _strip_code_fence(text: str) -> str:
-    """Strip an outer markdown ```...``` fence if a caller pasted a fenced snippet."""
-    t = text.strip()
-    m = re.match(r'^```[a-zA-Z0-9_-]*\s*\n(.*?)\n```\s*$', t, flags=re.S)
-    return m.group(1) if m else text
+_strip_code_fence = _VY._strip_code_fence
+_split_top_level = _VY._split_top_level
 
 
 def _sanitize_id(raw: str, used: set[str] | None = None, prefix: str = 'n') -> str:
@@ -199,607 +179,25 @@ def _short_image_name(image: str) -> str:
     return _trunc(tail, 24)
 
 
-# ═══════════════════════════ HARDENED PURE-PYTHON YAML PARSER ═══════════════════════════
-
-_BLOCK_SCALAR_RE = re.compile(r'^([|>])([+-]?[1-9]?|[1-9]?[+-]?)\s*$')
+# ═══════════════════════════ UNIFIED YAML PARSER DELEGATION ═══════════════════════════
 
 
-def _strip_yaml_comment(line: str) -> str:
-    """Strip trailing `# ...` YAML comment outside single or double quotes."""
-    in_sq = False
-    in_dq = False
-    i, n = 0, len(line)
-    while i < n:
-        ch = line[i]
-        if in_sq:
-            if ch == "'":
-                if i + 1 < n and line[i + 1] == "'":
-                    i += 2
-                    continue
-                in_sq = False
-        elif in_dq:
-            if ch == '\\' and i + 1 < n:
-                i += 2
-                continue
-            if ch == '"':
-                in_dq = False
-        else:
-            if ch == "'":
-                in_sq = True
-            elif ch == '"':
-                in_dq = True
-            elif ch == '#' and (i == 0 or line[i - 1].isspace()):
-                return line[:i].rstrip()
-        i += 1
-    return line.rstrip()
+def _delegate_yaml_documents(text: str) -> list[Any]:
+    """Parse single- or multi-document YAML/JSON via `ve_yaml` while honoring module size cap."""
+    if isinstance(text, str) and text.strip():
+        _check_input_size(text, 'YAML input')
+    return _VY.parse_yaml_documents(text)
 
 
-def _split_top_level(s: str, sep_ch: str) -> list[str]:
-    """Split `s` on `sep_ch` outside single/double quotes and nested `[]`, `{}`, `()`."""
-    parts: list[str] = []
-    cur: list[str] = []
-    in_sq = False
-    in_dq = False
-    depth = 0
-    i, n = 0, len(s)
-    while i < n:
-        ch = s[i]
-        if in_sq:
-            if ch == "'":
-                if i + 1 < n and s[i + 1] == "'":
-                    cur.append("''")
-                    i += 2
-                    continue
-                in_sq = False
-            cur.append(ch)
-            i += 1
-            continue
-        if in_dq:
-            if ch == '\\' and i + 1 < n:
-                cur.append(ch)
-                cur.append(s[i + 1])
-                i += 2
-                continue
-            if ch == '"':
-                in_dq = False
-            cur.append(ch)
-            i += 1
-            continue
-        if ch == "'":
-            in_sq = True
-        elif ch == '"':
-            in_dq = True
-        elif ch in '([{':
-            depth += 1
-        elif ch in ')]}' and depth > 0:
-            depth -= 1
-        elif ch == sep_ch and depth == 0:
-            parts.append(''.join(cur).strip())
-            cur = []
-            i += 1
-            continue
-        cur.append(ch)
-        i += 1
-    tail = ''.join(cur).strip()
-    if tail:
-        parts.append(tail)
-    return parts
-
-
-def _split_yaml_kv(text: str) -> tuple[str, bool, str]:
-    """Split a YAML `key: value` line outside quotes and flow brackets.
-
-    Requires `:` at end of string or followed by whitespace (so URLs like `https://...`
-    and image refs like `nginx:1.27` do not split falsely).
-    """
-    in_sq = False
-    in_dq = False
-    depth = 0
-    i, n = 0, len(text)
-    while i < n:
-        ch = text[i]
-        if in_sq:
-            if ch == "'":
-                if i + 1 < n and text[i + 1] == "'":
-                    i += 2
-                    continue
-                in_sq = False
-        elif in_dq:
-            if ch == '\\' and i + 1 < n:
-                i += 2
-                continue
-            if ch == '"':
-                in_dq = False
-        else:
-            if ch == "'":
-                in_sq = True
-            elif ch == '"':
-                in_dq = True
-            elif ch in '[{':
-                depth += 1
-            elif ch in ']}' and depth > 0:
-                depth -= 1
-            elif ch == ':' and depth == 0:
-                if i + 1 == n or text[i + 1].isspace():
-                    return text[:i].strip(), True, text[i + 1:].strip()
-        i += 1
-    return text.strip(), False, ''
-
-
-def _flow_delta(s: str) -> int:
-    """Compute net bracket depth change (`[`/`{` minus `]`/`}`) outside quotes."""
-    in_sq = False
-    in_dq = False
-    delta = 0
-    i, n = 0, len(s)
-    while i < n:
-        ch = s[i]
-        if in_sq:
-            if ch == "'":
-                if i + 1 < n and s[i + 1] == "'":
-                    i += 2
-                    continue
-                in_sq = False
-        elif in_dq:
-            if ch == '\\' and i + 1 < n:
-                i += 2
-                continue
-            if ch == '"':
-                in_dq = False
-        else:
-            if ch == "'":
-                in_sq = True
-            elif ch == '"':
-                in_dq = True
-            elif ch in '[{':
-                delta += 1
-            elif ch in ']}':
-                delta -= 1
-        i += 1
-    return delta
-
-
-def _unquote_yaml_double(inner: str) -> str:
-    """Unescape common YAML double-quoted escape sequences."""
-    out: list[str] = []
-    i, n = 0, len(inner)
-    esc_map = {'n': '\n', 'r': '\r', 't': '\t', '\\': '\\', '"': '"', '/': '/'}
-    while i < n:
-        ch = inner[i]
-        if ch == '\\' and i + 1 < n:
-            nxt = inner[i + 1]
-            if nxt in esc_map:
-                out.append(esc_map[nxt])
-                i += 2
-                continue
-            if nxt == 'u' and i + 5 < n:
-                hx = inner[i + 2:i + 6]
-                if re.fullmatch(r'[0-9a-fA-F]{4}', hx):
-                    out.append(chr(int(hx, 16)))
-                    i += 6
-                    continue
-        out.append(ch)
-        i += 1
-    return ''.join(out)
-
-
-def _parse_yaml_scalar(
-    val: str,
-    anchors: dict[str, Any] | None = None,
-    *,
-    is_key: bool = False,
-    _depth: int = 0,
-    _budget: list[int] | None = None,
-) -> Any:
-    """Parse a YAML scalar, flow sequence `[...]`, flow mapping `{...}`, or alias `*name`."""
-    if _depth > MAX_YAML_DEPTH:
-        raise ValueError(f'YAML nesting depth exceeds maximum of {MAX_YAML_DEPTH}')
-    budget = _budget if _budget is not None else [0]
-    s = val.strip()
-    if not s:
-        return '' if is_key else None
-    if not is_key and s in ('null', 'Null', 'NULL', '~'):
-        return None
-    # Strip optional leading YAML anchor `&anchor `
-    anchor_name: str | None = None
-    if not is_key and s.startswith('&'):
-        m_a = re.match(r'^&([^\s,\[\]{}]+)(?:\s+(.*))?$', s)
-        if m_a:
-            anchor_name = m_a.group(1)
-            rest = (m_a.group(2) or '').strip()
-            if not rest:
-                return None
-            s = rest
-    # Resolve `*alias`
-    if not is_key and s.startswith('*'):
-        aname = s[1:].strip()
-        if anchors is not None and aname in anchors:
-            return _bounded_copy(anchors[aname], budget, depth=_depth)
-        return s
-    # Strip explicit YAML type tags like `!!str `
-    if not is_key and s.startswith('!!'):
-        m_t = re.match(r'^!![a-zA-Z0-9_-]+\s+(.*)$', s)
-        if m_t:
-            s = m_t.group(1).strip()
-
-    res: Any
-    if len(s) >= 2 and s[0] == '"' and s[-1] == '"':
-        res = _unquote_yaml_double(s[1:-1])
-    elif len(s) >= 2 and s[0] == "'" and s[-1] == "'":
-        res = s[1:-1].replace("''", "'")
-    elif not is_key and s.startswith('[') and s.endswith(']'):
-        inner = s[1:-1].strip()
-        if not inner:
-            res = []
-        else:
-            res = [
-                _parse_yaml_scalar(p, anchors, _depth=_depth + 1, _budget=budget)
-                for p in _split_top_level(inner, ',')
-            ]
-    elif not is_key and s.startswith('{') and s.endswith('}'):
-        inner = s[1:-1].strip()
-        if not inner:
-            res = {}
-        else:
-            out_m: OrderedDict[str, Any] = OrderedDict()
-            for part in _split_top_level(inner, ','):
-                k, has_kv, v = _split_yaml_kv(part)
-                if has_kv:
-                    k_val = str(_parse_yaml_scalar(k, anchors, is_key=True, _depth=_depth + 1, _budget=budget))
-                    out_m[k_val] = _parse_yaml_scalar(v, anchors, _depth=_depth + 1, _budget=budget)
-            res = out_m
-    elif is_key:
-        res = s
-    else:
-        low = s.lower()
-        if low == 'true':
-            res = True
-        elif low == 'false':
-            res = False
-        elif re.fullmatch(r'-?(?:0|[1-9]\d*)', s):
-            res = int(s)
-        elif re.fullmatch(r'-?(?:0|[1-9]\d*)\.\d+(?:[eE][+-]?\d+)?', s):
-            res = float(s)
-        else:
-            res = s
-
-    if anchor_name and anchors is not None:
-        anchors[anchor_name] = _bounded_copy(res, budget, depth=_depth)
-    return res
-
-
-def _fold_block_scalar(raw_lines: list[str], style: str) -> str:
-    """Format collected YAML block scalar lines (`|` literal or `>` folded)."""
-    if not raw_lines:
-        return ''
-    # Strip leading empty lines' indent calculation
-    non_empty = [ln for ln in raw_lines if ln.strip()]
-    if not non_empty:
-        return ''
-    min_ind = min(len(ln) - len(ln.lstrip(' ')) for ln in non_empty)
-    dedented = [ln[min_ind:] if len(ln) >= min_ind else '' for ln in raw_lines]
-    # Trim trailing blank lines for clip/strip chomp
-    while dedented and not dedented[-1].strip():
-        dedented.pop()
-    if style == '>':
-        paras: list[str] = []
-        cur: list[str] = []
-        for ln in dedented:
-            if not ln.strip():
-                if cur:
-                    paras.append(' '.join(cur))
-                    cur = []
-                paras.append('')
-            else:
-                cur.append(ln.strip())
-        if cur:
-            paras.append(' '.join(cur))
-        return '\n'.join(paras)
-    return '\n'.join(dedented)
-
-
-def _tokenize_yaml_docs(text: str) -> list[list[tuple[int, str, str | None]]]:
-    """Split raw YAML text into per-document logical lines `(indent, text, block_scalar_or_None)`.
-
-    Handles multi-document `---` / `...` boundaries, block scalars (`|` / `>`), comments `#`,
-    and multi-line flow collections (`[...]` / `{...}`) without external dependencies.
-    """
-    raw_lines = [ln.replace('\t', '  ') for ln in text.splitlines()]
-    docs: list[list[tuple[int, str, str | None]]] = []
-    cur_doc: list[tuple[int, str, str | None]] = []
-
-    i, n = 0, len(raw_lines)
-    while i < n:
-        raw = raw_lines[i]
-        stripped_raw = raw.strip()
-        # Document start/end markers at column 0
-        if re.match(r'^---(?:\s+#.*|\s*)$', raw):
-            if cur_doc:
-                docs.append(cur_doc)
-                cur_doc = []
-            i += 1
-            continue
-        if re.match(r'^\.\.\.(?:\s+#.*|\s*)$', raw):
-            if cur_doc:
-                docs.append(cur_doc)
-                cur_doc = []
-            i += 1
-            continue
-
-        cleaned = _strip_yaml_comment(raw)
-        if not cleaned.strip():
-            i += 1
-            continue
-
-        indent = len(cleaned) - len(cleaned.lstrip(' '))
-        body = cleaned.lstrip(' ')
-        i += 1
-
-        # Check for block scalar value on `key: |` or `- key: |` or `- |`
-        block_style: str | None = None
-        block_parent_ind = indent
-        probe = body
-        if probe == '-' or probe.startswith('- '):
-            item_rest = probe[1:].lstrip(' ')
-            item_key_ind = indent + (len(probe) - len(item_rest))
-            m_bs = _BLOCK_SCALAR_RE.match(item_rest)
-            if m_bs:
-                block_style = m_bs.group(1)
-                block_parent_ind = indent
-            else:
-                _k, has_kv, v_part = _split_yaml_kv(item_rest)
-                if has_kv:
-                    v_no_anchor = re.sub(r'^&[^\s]+\s+', '', v_part).strip()
-                    m_bs2 = _BLOCK_SCALAR_RE.match(v_no_anchor)
-                    if m_bs2:
-                        block_style = m_bs2.group(1)
-                        block_parent_ind = item_key_ind
-        else:
-            _k, has_kv, v_part = _split_yaml_kv(probe)
-            if has_kv:
-                v_no_anchor = re.sub(r'^&[^\s]+\s+', '', v_part).strip()
-                m_bs = _BLOCK_SCALAR_RE.match(v_no_anchor)
-                if m_bs:
-                    block_style = m_bs.group(1)
-                    block_parent_ind = indent
-
-        if block_style is not None:
-            buf: list[str] = []
-            while i < n:
-                nxt = raw_lines[i]
-                if not nxt.strip():
-                    buf.append('')
-                    i += 1
-                    continue
-                nxt_ind = len(nxt) - len(nxt.lstrip(' '))
-                if nxt_ind <= block_parent_ind:
-                    break
-                buf.append(nxt)
-                i += 1
-            cur_doc.append((indent, body, _fold_block_scalar(buf, block_style)))
-            continue
-
-        # Join multi-line flow collections (`[...]` or `{...}` with positive unclosed bracket depth)
-        depth = _flow_delta(body)
-        if depth > 0:
-            joined = [body]
-            while i < n and depth > 0:
-                nxt_clean = _strip_yaml_comment(raw_lines[i]).strip()
-                i += 1
-                if not nxt_clean:
-                    continue
-                joined.append(nxt_clean)
-                depth += _flow_delta(nxt_clean)
-            body = ' '.join(joined)
-
-        cur_doc.append((indent, body, None))
-
-    if cur_doc:
-        docs.append(cur_doc)
-    return docs
-
-
-def _parse_yaml_doc_lines(lines: list[tuple[int, str, str | None]]) -> Any:
-    """Parse one tokenized YAML document into nested Python dicts/lists/scalars."""
-    if not lines:
-        return None
-    anchors: dict[str, Any] = {}
-    alias_budget: list[int] = [0]
-    n = len(lines)
-
-    def _is_list_line(txt: str) -> bool:
-        return txt == '-' or txt.startswith('- ')
-
-    def _parse_block(idx: int, min_indent: int, depth: int = 0) -> tuple[Any, int]:
-        if depth > MAX_YAML_DEPTH:
-            raise ValueError(f'YAML nesting depth exceeds maximum of {MAX_YAML_DEPTH}')
-        if idx >= n:
-            return None, idx
-        first_ind, first_txt, _first_bs = lines[idx]
-        if first_ind < min_indent:
-            return None, idx
-
-        # Inline flow document at root (e.g. `[a, b]` or `{a: 1}`)
-        if (first_txt.startswith('{') and first_txt.endswith('}')) or (
-            first_txt.startswith('[') and first_txt.endswith(']')
-        ):
-            return _parse_yaml_scalar(first_txt, anchors, _depth=depth, _budget=alias_budget), idx + 1
-
-        # Sequence block
-        if _is_list_line(first_txt):
-            arr: list[Any] = []
-            list_ind = first_ind
-            while idx < n:
-                ind, txt, bs = lines[idx]
-                if ind < list_ind:
-                    break
-                if ind > list_ind:
-                    # Unexpected deeper indent outside item: advance safely to prevent hang
-                    idx += 1
-                    continue
-                if not _is_list_line(txt):
-                    break
-                item_raw = txt[1:]
-                item_body = item_raw.lstrip(' ')
-                item_key_ind = list_ind + 1 + (len(item_raw) - len(item_body))
-                idx += 1
-
-                if not item_body:
-                    if idx < n and lines[idx][0] > list_ind:
-                        val, idx = _parse_block(idx, lines[idx][0], depth + 1)
-                        arr.append(val)
-                    else:
-                        arr.append(None)
-                    continue
-
-                if bs is not None and _BLOCK_SCALAR_RE.match(item_body):
-                    arr.append(bs)
-                    continue
-
-                # Nested inline sequence (`- - a`)
-                if _is_list_line(item_body):
-                    sub_val = _parse_yaml_scalar(item_body[1:].strip(), anchors, _depth=depth + 1, _budget=alias_budget)
-                    arr.append([sub_val])
-                    continue
-
-                k, has_kv, v = _split_yaml_kv(item_body)
-                if has_kv and not (item_body.startswith('{') or item_body.startswith('[')):
-                    item_dict: OrderedDict[str, Any] = OrderedDict()
-                    k_clean = str(_parse_yaml_scalar(k, anchors, is_key=True, _depth=depth + 1, _budget=alias_budget))
-                    if bs is not None:
-                        item_dict[k_clean] = bs
-                    elif v:
-                        # Check for anchor-only value like `- key: &anc` followed by nested block
-                        m_anc = re.fullmatch(r'&([^\s,\[\]{}]+)', v.strip())
-                        if m_anc and idx < n and lines[idx][0] > item_key_ind:
-                            sub_v, idx = _parse_block(idx, lines[idx][0], depth + 1)
-                            anchors[m_anc.group(1)] = _bounded_copy(sub_v, alias_budget, depth=depth + 1)
-                            item_dict[k_clean] = sub_v
-                        else:
-                            item_dict[k_clean] = _parse_yaml_scalar(v, anchors, _depth=depth + 1, _budget=alias_budget)
-                    elif idx < n and (
-                        lines[idx][0] > item_key_ind
-                        or (lines[idx][0] == item_key_ind and _is_list_line(lines[idx][1]))
-                    ):
-                        sub_v, idx = _parse_block(idx, lines[idx][0], depth + 1)
-                        item_dict[k_clean] = sub_v
-                    else:
-                        item_dict[k_clean] = None
-
-                    # Consume sibling keys of this list-item mapping
-                    if idx < n and lines[idx][0] > list_ind and not _is_list_line(lines[idx][1]):
-                        extra, idx = _parse_block(idx, lines[idx][0], depth + 1)
-                        if isinstance(extra, dict):
-                            item_dict.update(extra)
-                    arr.append(item_dict)
-                else:
-                    arr.append(_parse_yaml_scalar(item_body, anchors, _depth=depth + 1, _budget=alias_budget))
-            return arr, idx
-
-        # Mapping block
-        mapping: OrderedDict[str, Any] = OrderedDict()
-        map_ind = first_ind
-        while idx < n:
-            ind, txt, bs = lines[idx]
-            if ind < map_ind:
-                break
-            if ind > map_ind:
-                idx += 1
-                continue
-            if _is_list_line(txt):
-                break
-            k, has_kv, v = _split_yaml_kv(txt)
-            idx += 1
-            if not has_kv:
-                continue
-            k_clean = str(_parse_yaml_scalar(k, anchors, is_key=True, _depth=depth + 1, _budget=alias_budget))
-            if k_clean == '<<':
-                merged = _parse_yaml_scalar(v, anchors, _depth=depth + 1, _budget=alias_budget)
-                if isinstance(merged, dict):
-                    for mk, mv in merged.items():
-                        if mk not in mapping:
-                            mapping[mk] = _bounded_copy(mv, alias_budget, depth=depth + 1)
-                elif isinstance(merged, list):
-                    for item in merged:
-                        if isinstance(item, dict):
-                            for mk, mv in item.items():
-                                if mk not in mapping:
-                                    mapping[mk] = _bounded_copy(mv, alias_budget, depth=depth + 1)
-                continue
-
-            if bs is not None:
-                m_anc = re.match(r'^&([^\s,\[\]{}]+)\s+', v.strip())
-                if m_anc:
-                    anchors[m_anc.group(1)] = bs
-                mapping[k_clean] = bs
-            elif v:
-                m_anc = re.fullmatch(r'&([^\s,\[\]{}]+)', v.strip())
-                if m_anc and idx < n and (
-                    lines[idx][0] > map_ind
-                    or (lines[idx][0] == map_ind and _is_list_line(lines[idx][1]))
-                ):
-                    sub_v, idx = _parse_block(idx, lines[idx][0], depth + 1)
-                    anchors[m_anc.group(1)] = _bounded_copy(sub_v, alias_budget, depth=depth + 1)
-                    mapping[k_clean] = sub_v
-                else:
-                    mapping[k_clean] = _parse_yaml_scalar(v, anchors, _depth=depth + 1, _budget=alias_budget)
-            else:
-                if idx < n and (
-                    lines[idx][0] > map_ind
-                    or (lines[idx][0] == map_ind and _is_list_line(lines[idx][1]))
-                ):
-                    sub_v, idx = _parse_block(idx, lines[idx][0], depth + 1)
-                    mapping[k_clean] = sub_v
-                else:
-                    mapping[k_clean] = None
-        return mapping, idx
-
-    parsed, _ = _parse_block(0, lines[0][0], 0)
-    return parsed
-
-
-def parse_yaml_docs(text: str) -> list[Any]:
-    """Parse a single- or multi-document YAML (or JSON) string into a list of Python values."""
-    if not isinstance(text, str) or not text.strip():
-        return []
-    _check_input_size(text, 'YAML input')
-    unfenced = _strip_code_fence(text)
-    # Trim only leading/trailing blank lines before dedenting so line 1 indentation is preserved!
-    lines_raw = unfenced.splitlines()
-    while lines_raw and not lines_raw[0].strip():
-        lines_raw.pop(0)
-    while lines_raw and not lines_raw[-1].strip():
-        lines_raw.pop()
-    if not lines_raw:
-        return []
-    raw = textwrap.dedent('\n'.join(lines_raw))
-    raw_stripped = raw.strip()
-    if not raw_stripped:
-        return []
-    # Fast exact JSON path when input is a single JSON document
-    if raw_stripped[0] in '{[':
-        try:
-            parsed_json = json.loads(raw_stripped)
-        except json.JSONDecodeError:
-            parsed_json = None
-        except RecursionError as exc:
-            raise ValueError(f'YAML/JSON nesting depth exceeds maximum of {MAX_YAML_DEPTH}') from exc
-        else:
-            _check_nesting_depth(parsed_json, MAX_YAML_DEPTH, 'YAML/JSON')
-            return [parsed_json]
-    doc_streams = _tokenize_yaml_docs(raw)
-    out: list[Any] = []
-    for doc_lines in doc_streams:
-        val = _parse_yaml_doc_lines(doc_lines)
-        if val is not None:
-            out.append(val)
-    return out
-
-
-def parse_yaml(text: str) -> Any:
-    """Parse a single YAML (or JSON) document and return the first non-empty value."""
-    docs = parse_yaml_docs(text)
+def _delegate_yaml(text: str) -> Any:
+    """Parse a single YAML/JSON document via `ve_yaml` and return the first non-empty value."""
+    docs = _delegate_yaml_documents(text)
     return docs[0] if docs else None
+
+
+parse_yaml_documents = _delegate_yaml_documents
+parse_yaml_docs = _delegate_yaml_documents
+parse_yaml = _delegate_yaml
 
 
 # ═══════════════════════════ 1. KUBERNETES IMPORTER ═══════════════════════════
@@ -1728,7 +1126,32 @@ def _strip_c_comments(text: str) -> str:
     return ''.join(out)
 
 
-def _extract_balanced(text: str, open_idx: int, open_ch: str, close_ch: str) -> tuple[str, int] | None:
+_HCL_HEREDOC_RE = re.compile(r'<<-?([A-Za-z_][A-Za-z0-9_]*)[ \t]*\r?\n')
+_TF_SEG_INDEX_RE = re.compile(r'\[[^\]]+\](?=\.|$)')
+
+
+def _hcl_heredoc_span(text: str, pos: int) -> tuple[int, int, int] | None:
+    """If `text` starts an HCL heredoc (`<<EOF` / `<<-EOF`) at `pos`, return `(body_start, body_end, end_idx)`."""
+    m_hd = _HCL_HEREDOC_RE.match(text, pos)
+    if not m_hd:
+        return None
+    delim = m_hd.group(1)
+    body_start = m_hd.end()
+    end_rx = re.compile(rf'(?m)^[ \t]*{re.escape(delim)}[ \t]*\r?$')
+    m_end = end_rx.search(text, body_start)
+    if m_end:
+        return body_start, m_end.start(), m_end.end()
+    return body_start, len(text), len(text)
+
+
+def _extract_balanced(
+    text: str,
+    open_idx: int,
+    open_ch: str,
+    close_ch: str,
+    *,
+    allow_heredoc: bool = False,
+) -> tuple[str, int] | None:
     if open_idx >= len(text) or text[open_idx] != open_ch:
         return None
     depth = 0
@@ -1743,6 +1166,11 @@ def _extract_balanced(text: str, open_idx: int, open_ch: str, close_ch: str) -> 
             if ch == '"':
                 in_dq = False
         else:
+            if allow_heredoc and ch == '<' and i + 1 < n and text[i + 1] == '<':
+                span = _hcl_heredoc_span(text, i)
+                if span is not None:
+                    i = span[2]
+                    continue
             if ch == '"':
                 in_dq = True
             elif ch == open_ch:
@@ -2640,21 +2068,13 @@ def _strip_hcl_comments(text: str) -> str:
             i += 1
             continue
 
-        # Heredoc `<<EOF` or `<<-EOF`
+        # Heredoc `<<EOF` or `<<-EOF` (precompiled `.match(text, i)` avoids quadratic slicing)
         if ch == '<' and i + 1 < n and text[i + 1] == '<':
-            m_hd = re.match(r'<<-?([A-Za-z_][A-Za-z0-9_]*)\s*\r?\n', text[i:])
-            if m_hd:
-                delim = m_hd.group(1)
-                out.append(m_hd.group(0))
-                i += m_hd.end()
-                end_rx = re.compile(rf'(?m)^\s*{re.escape(delim)}\s*$')
-                m_end = end_rx.search(text, i)
-                if m_end:
-                    out.append(text[i:m_end.end()])
-                    i = m_end.end()
-                else:
-                    out.append(text[i:])
-                    i = n
+            span = _hcl_heredoc_span(text, i)
+            if span is not None:
+                end_i = span[2]
+                out.append(text[i:end_i])
+                i = end_i
                 continue
 
         if ch == '"':
@@ -2679,10 +2099,42 @@ def _strip_hcl_comments(text: str) -> str:
     return ''.join(out)
 
 
+def _hcl_mask_heredocs(body: str) -> str:
+    """Replace HCL heredoc bodies with `""` so embedded lines never spoof scalar attributes."""
+    if '<<' not in body:
+        return body
+    out: list[str] = []
+    i, n = 0, len(body)
+    in_dq = False
+    while i < n:
+        ch = body[i]
+        if in_dq:
+            out.append(ch)
+            if ch == '\\' and i + 1 < n:
+                out.append(body[i + 1])
+                i += 2
+                continue
+            if ch == '"':
+                in_dq = False
+            i += 1
+            continue
+        if ch == '<' and i + 1 < n and body[i + 1] == '<':
+            span = _hcl_heredoc_span(body, i)
+            if span is not None:
+                out.append('""')
+                i = span[2]
+                continue
+        if ch == '"':
+            in_dq = True
+        out.append(ch)
+        i += 1
+    return ''.join(out)
+
+
 def _hcl_extract_refs_from_text(body: str) -> set[str]:
     """Extract candidate Terraform addresses (`type.name`, `data.type.name`, `module.name`) from HCL body."""
     refs: set[str] = set()
-    # Collect non-string code segments plus `${...}` interpolations inside double-quoted strings
+    # Collect non-string code segments plus `${...}` interpolations inside strings and heredocs
     code_chunks: list[str] = []
     cur: list[str] = []
     i, n = 0, len(body)
@@ -2694,7 +2146,7 @@ def _hcl_extract_refs_from_text(body: str) -> set[str]:
                 i += 2
                 continue
             if ch == '$' and i + 1 < n and body[i + 1] == '{':
-                bal = _extract_balanced(body, i + 1, '{', '}')
+                bal = _extract_balanced(body, i + 1, '{', '}', allow_heredoc=True)
                 if bal is not None:
                     code_chunks.append(bal[0])
                     i = bal[1] + 1
@@ -2703,6 +2155,28 @@ def _hcl_extract_refs_from_text(body: str) -> set[str]:
                 in_dq = False
             i += 1
             continue
+        if ch == '<' and i + 1 < n and body[i + 1] == '<':
+            span = _hcl_heredoc_span(body, i)
+            if span is not None:
+                if cur:
+                    code_chunks.append(''.join(cur))
+                    cur = []
+                body_start, body_end, end_i = span
+                j = body_start
+                while j < body_end:
+                    if body[j] == '$' and j + 1 < body_end:
+                        if body[j + 1] == '$':
+                            j += 2
+                            continue
+                        if body[j + 1] == '{':
+                            bal = _extract_balanced(body, j + 1, '{', '}', allow_heredoc=True)
+                            if bal is not None and bal[1] < body_end:
+                                code_chunks.append(bal[0])
+                                j = bal[1] + 1
+                                continue
+                    j += 1
+                i = end_i
+                continue
         if ch == '"':
             if cur:
                 code_chunks.append(''.join(cur))
@@ -2726,12 +2200,12 @@ def _hcl_extract_refs_from_text(body: str) -> set[str]:
 
 
 def _hcl_extract_attr_str(body: str, key: str) -> str:
-    m = re.search(rf'(?m)^\s*{re.escape(key)}\s*=\s*"([^"\n]*)"', body)
+    m = re.search(rf'(?m)^\s*{re.escape(key)}\s*=\s*"([^"\n]*)"', _hcl_mask_heredocs(body))
     return m.group(1).strip() if m else ''
 
 
 def _hcl_extract_attr_bool(body: str, key: str) -> bool | None:
-    m = re.search(rf'(?m)^\s*{re.escape(key)}\s*=\s*(true|false)\b', body, re.I)
+    m = re.search(rf'(?m)^\s*{re.escape(key)}\s*=\s*(true|false)\b', _hcl_mask_heredocs(body), re.I)
     if not m:
         return None
     return m.group(1).lower() == 'true'
@@ -2739,19 +2213,20 @@ def _hcl_extract_attr_bool(body: str, key: str) -> bool | None:
 
 def _hcl_extract_attr_refs(body: str, key: str) -> set[str]:
     """Extract Terraform resource addresses referenced on the RHS of `<key> = ...`."""
+    masked = _hcl_mask_heredocs(body)
     out: set[str] = set()
-    for m in re.finditer(rf'(?m)^\s*{re.escape(key)}\s*=\s*', body):
+    for m in re.finditer(rf'(?m)^\s*{re.escape(key)}\s*=\s*', masked):
         p = m.end()
-        while p < len(body) and body[p] in ' \t':
+        while p < len(masked) and masked[p] in ' \t':
             p += 1
-        if p >= len(body):
+        if p >= len(masked):
             continue
-        if body[p] == '[':
-            bal = _extract_balanced(body, p, '[', ']')
+        if masked[p] == '[':
+            bal = _extract_balanced(masked, p, '[', ']', allow_heredoc=True)
             rhs = bal[0] if bal else ''
         else:
-            eol = body.find('\n', p)
-            rhs = body[p:] if eol == -1 else body[p:eol]
+            eol = masked.find('\n', p)
+            rhs = masked[p:] if eol == -1 else masked[p:eol]
         out |= _hcl_extract_refs_from_text(rhs)
     return out
 
@@ -2770,7 +2245,7 @@ def _parse_terraform_hcl(text: str) -> tuple[OrderedDict[str, dict], list[tuple[
         m = hdr_re.search(cleaned, pos)
         if not m:
             break
-        bal = _extract_balanced(cleaned, m.end() - 1, '{', '}')
+        bal = _extract_balanced(cleaned, m.end() - 1, '{', '}', allow_heredoc=True)
         if bal is None:
             raise ValueError('Terraform HCL contains an unclosed block')
         body, close_i = bal
@@ -2838,6 +2313,14 @@ def _parse_terraform_hcl(text: str) -> tuple[OrderedDict[str, dict], list[tuple[
     return resources, edges
 
 
+def _tf_normalize_addr(addr: str) -> str:
+    """Strip Terraform `count`/`for_each` `[...]` index suffixes from every dot-separated segment."""
+    s = str(addr or '').strip()
+    if not s:
+        return ''
+    return _TF_SEG_INDEX_RE.sub('', s)
+
+
 def _tf_collect_expr_refs(expr: Any, out: set[str], *, _depth: int = 0) -> None:
     """Recursively collect `references` strings from Terraform JSON `configuration..expressions`."""
     if _depth > MAX_YAML_DEPTH:
@@ -2849,9 +2332,9 @@ def _tf_collect_expr_refs(expr: Any, out: set[str], *, _depth: int = 0) -> None:
                 if isinstance(r, str):
                     # Normalize e.g.:
                     #   `aws_db_instance.main.endpoint` -> `aws_db_instance.main`
-                    #   `module.queue.aws_sqs_queue.ingest.url` -> `module.queue.aws_sqs_queue.ingest`
-                    #   `module.net.vpc_id` -> `module.net`
-                    parts = [re.sub(r'\[[^\]]+\]$', '', p) for p in r.split('.')]
+                    #   `module.queue[0].aws_sqs_queue.ingest.url` -> `module.queue.aws_sqs_queue.ingest`
+                    #   `module.net["prod"].vpc_id` -> `module.net`
+                    parts = [p for p in _tf_normalize_addr(r).split('.') if p]
                     if not parts or parts[0] in ('var', 'local', 'each', 'count', 'path', 'terraform', 'self'):
                         continue
                     idx = 0
@@ -2873,12 +2356,22 @@ def _tf_collect_expr_refs(expr: Any, out: set[str], *, _depth: int = 0) -> None:
 def _parse_terraform_json(doc: dict) -> tuple[OrderedDict[str, dict], list[tuple[str, str]]]:
     """Parse `terraform show -json` / plan JSON into `(resources_by_addr, raw_dep_edges)`."""
     resources: OrderedDict[str, dict] = OrderedDict()
+    val_to_addr: dict[str, str] = {}
+
+    def _record_val_ids(attrs: dict, target_addr: str, rtype: str) -> None:
+        for id_k in ('id', 'arn', 'endpoint', 'url', 'self_link'):
+            v = attrs.get(id_k)
+            if isinstance(v, str) and len(v) >= 4:
+                val_to_addr[v] = target_addr
+        if rtype in ('aws_db_subnet_group', 'azurerm_virtual_network') and isinstance(attrs.get('name'), str):
+            val_to_addr[attrs['name']] = target_addr
 
     def _walk_values_module(mod: Any, mod_prefix: str = '', *, _depth: int = 0) -> None:
         if _depth > MAX_YAML_DEPTH:
             raise ValueError(f'Terraform module nesting depth exceeds maximum of {MAX_YAML_DEPTH}')
         if not isinstance(mod, dict):
             return
+        norm_mod_prefix = _tf_normalize_addr(mod_prefix)
         for r in mod.get('resources') or []:
             if not isinstance(r, dict):
                 continue
@@ -2888,30 +2381,41 @@ def _parse_terraform_json(doc: dict) -> tuple[OrderedDict[str, dict], list[tuple
             addr = str(r.get('address') or '').strip()
             if not addr and rtype and rname:
                 base = f'data.{rtype}.{rname}' if mode == 'data' else f'{rtype}.{rname}'
-                addr = f'{mod_prefix}.{base}' if mod_prefix else base
+                addr = f'{norm_mod_prefix}.{base}' if norm_mod_prefix else base
             if not addr or not rtype:
                 continue
-            # Strip index suffix like `[0]` for clean address matching
-            clean_addr = re.sub(r'\[[^\]]+\]$', '', addr)
+            # Strip count/for_each `[...]` suffixes from EVERY dot-separated segment
+            clean_addr = _tf_normalize_addr(addr)
             vals = r.get('values') if isinstance(r.get('values'), dict) else {}
             deps = set()
             for d in r.get('depends_on') or []:
                 if isinstance(d, str):
-                    deps.add(re.sub(r'\[[^\]]+\]$', '', d))
-            resources[clean_addr] = {
-                'addr': clean_addr,
-                'mode': mode,
-                'type': rtype,
-                'name': rname or clean_addr.rsplit('.', 1)[-1],
-                'attrs': vals,
-                'refs': deps,
-                'vpc_refs': set(),
-                'subnet_refs': set(),
-                'module': mod_prefix,
-            }
+                    norm_d = _tf_normalize_addr(d)
+                    if norm_d:
+                        deps.add(norm_d)
+            _record_val_ids(vals, clean_addr, rtype)
+            existing = resources.get(clean_addr)
+            if existing is not None:
+                existing['refs'].update(deps)
+                if isinstance(vals, dict) and isinstance(existing.get('attrs'), dict):
+                    for vk, vv in vals.items():
+                        if vk not in existing['attrs'] or existing['attrs'][vk] in (None, ''):
+                            existing['attrs'][vk] = vv
+            else:
+                resources[clean_addr] = {
+                    'addr': clean_addr,
+                    'mode': mode,
+                    'type': rtype,
+                    'name': rname or clean_addr.rsplit('.', 1)[-1],
+                    'attrs': dict(vals),
+                    'refs': deps,
+                    'vpc_refs': set(),
+                    'subnet_refs': set(),
+                    'module': norm_mod_prefix,
+                }
         for child in mod.get('child_modules') or []:
             if isinstance(child, dict):
-                caddr = str(child.get('address') or '').strip()
+                caddr = _tf_normalize_addr(str(child.get('address') or '').strip())
                 _walk_values_module(child, caddr, _depth=_depth + 1)
 
     # Support `values`, `planned_values`, and `prior_state.values`
@@ -2932,16 +2436,21 @@ def _parse_terraform_json(doc: dict) -> tuple[OrderedDict[str, dict], list[tuple
             raise ValueError(f'Terraform module nesting depth exceeds maximum of {MAX_YAML_DEPTH}')
         if not isinstance(cmod, dict):
             return
+        norm_mod_prefix = _tf_normalize_addr(mod_prefix)
         for r in cmod.get('resources') or []:
             if not isinstance(r, dict):
                 continue
-            raw_addr = str(r.get('address') or '').strip()
+            raw_addr = _tf_normalize_addr(str(r.get('address') or '').strip())
             rtype = str(r.get('type') or '').strip()
             rname = str(r.get('name') or '').strip()
             mode = str(r.get('mode') or 'managed').strip()
             if not raw_addr and rtype and rname:
                 raw_addr = f'data.{rtype}.{rname}' if mode == 'data' else f'{rtype}.{rname}'
-            full_addr = f'{mod_prefix}.{raw_addr}' if (mod_prefix and raw_addr and not raw_addr.startswith(mod_prefix)) else raw_addr
+            full_addr = _tf_normalize_addr(
+                f'{norm_mod_prefix}.{raw_addr}'
+                if (norm_mod_prefix and raw_addr and not raw_addr.startswith(f'{norm_mod_prefix}.') and raw_addr != norm_mod_prefix)
+                else raw_addr
+            )
             if not full_addr:
                 continue
             if full_addr not in resources and rtype:
@@ -2954,18 +2463,19 @@ def _parse_terraform_json(doc: dict) -> tuple[OrderedDict[str, dict], list[tuple
                     'refs': set(),
                     'vpc_refs': set(),
                     'subnet_refs': set(),
-                    'module': mod_prefix,
+                    'module': norm_mod_prefix,
                 }
             target = resources.get(full_addr)
             if target is None:
                 continue
 
             def _qualify(ref_s: str) -> str:
-                if mod_prefix and not ref_s.startswith('module.'):
-                    cand = f'{mod_prefix}.{ref_s}'
+                ref_norm = _tf_normalize_addr(ref_s)
+                if norm_mod_prefix and not ref_norm.startswith('module.'):
+                    cand = f'{norm_mod_prefix}.{ref_norm}'
                     if cand in resources:
                         return cand
-                return ref_s
+                return ref_norm
 
             for d in r.get('depends_on') or []:
                 if isinstance(d, str):
@@ -2988,7 +2498,7 @@ def _parse_terraform_json(doc: dict) -> tuple[OrderedDict[str, dict], list[tuple
         mcalls = cmod.get('module_calls') if isinstance(cmod.get('module_calls'), dict) else {}
         for mname, mobj in mcalls.items():
             if isinstance(mobj, dict) and isinstance(mobj.get('module'), dict):
-                next_pref = f'{mod_prefix}.module.{mname}' if mod_prefix else f'module.{mname}'
+                next_pref = _tf_normalize_addr(f'{norm_mod_prefix}.module.{mname}' if norm_mod_prefix else f'module.{mname}')
                 _walk_config_module(mobj['module'], next_pref, _depth=_depth + 1)
 
     cfg = doc.get('configuration')
@@ -2996,17 +2506,10 @@ def _parse_terraform_json(doc: dict) -> tuple[OrderedDict[str, dict], list[tuple
         _walk_config_module(cfg['root_module'])
 
     # Fallback: match concrete `values.id` / `values.arn` / `values.endpoint` / `values.name` across resources
-    val_to_addr: dict[str, str] = {}
     for addr, rinfo in resources.items():
         attrs = rinfo['attrs']
-        if not isinstance(attrs, dict):
-            continue
-        for id_k in ('id', 'arn', 'endpoint', 'url', 'self_link'):
-            v = attrs.get(id_k)
-            if isinstance(v, str) and len(v) >= 4:
-                val_to_addr[v] = addr
-        if rinfo['type'] in ('aws_db_subnet_group', 'azurerm_virtual_network') and isinstance(attrs.get('name'), str):
-            val_to_addr[attrs['name']] = addr
+        if isinstance(attrs, dict):
+            _record_val_ids(attrs, addr, rinfo['type'])
 
     def _scan_vals_for_ids(obj: Any, self_addr: str, found: set[str], parent_key: str = '', *, _depth: int = 0) -> None:
         if _depth > MAX_YAML_DEPTH:

@@ -41,6 +41,7 @@ import ve_autolayout as VAUTO  # noqa: E402
 import ve_components as VC  # noqa: E402
 import ve_connectors as VCONN  # noqa: E402
 import ve_core as _vc  # noqa: E402
+import ve_fs_guard as FSG  # noqa: E402
 import ve_layout as VLAY  # noqa: E402
 import ve_lint as _vl  # noqa: E402
 
@@ -55,7 +56,14 @@ _NON_MOVABLE_TYPES = frozenset({
 
 _CONTAINS_TYPES = frozenset({'frame', 'cloudzone', 'k8s', 'state', 'c4'})
 
-_NO_WH_TYPES = frozenset({'text', 'start', 'end', 'badge', 'cross', 'check', 'ring', 'donut'})
+_NO_WH_TYPES = frozenset({
+    'text', 'start', 'end', 'badge', 'cross', 'check', 'ring', 'donut',
+    'table', 'cells', 'grid', 'sequence', 'swimlane', 'legend',
+    'tree', 'mindmap', 'steps', 'flow', 'lanes', 'timeline',
+    'gantt', 'bar', 'plot',
+})
+
+_AUTO_H_TYPES = frozenset({'entity', 'uml', 'code'})
 
 _RECT_FAMILY_TYPES = frozenset({
     'box', 'service', 'cache', 'window', 'monitor', 'ai', 'frame', 'cloudzone',
@@ -891,6 +899,10 @@ def _supports_size_update(item: dict) -> tuple[bool, bool]:
     t = item.get('t') or ''
     if t in _NO_WH_TYPES:
         return False, False
+    if t in _AUTO_H_TYPES:
+        return True, False
+    if t == 'card':
+        return True, ('h' in item and item.get('h') is not None)
     if t == 'person':
         return ('w' in item), True
     if t == 'node' and item.get('preset'):
@@ -1247,10 +1259,10 @@ def sync_layout_files(
     if output is not None and in_place:
         raise ValueError('Cannot specify both output and in_place=True')
 
-    sp = pathlib.Path(spec_path)
-    ep = pathlib.Path(excalidraw_path)
-    spec_obj = json.loads(sp.read_text(encoding='utf-8'))
-    exca_obj = json.loads(ep.read_text(encoding='utf-8'))
+    sp = FSG.validate_no_symlink_path(spec_path, label='spec_path')
+    ep = FSG.validate_no_symlink_path(excalidraw_path, label='excalidraw_path')
+    spec_obj = json.loads(FSG.open_readonly_nofollow(sp).decode('utf-8'))
+    exca_obj = json.loads(FSG.open_readonly_nofollow(ep).decode('utf-8'))
 
     res = sync_layout_from_excalidraw(
         spec_obj,
@@ -1259,17 +1271,17 @@ def sync_layout_files(
         sync_size=sync_size,
         detach_relative=detach_relative,
         pin_dag=pin_dag,
-        base_dir=sp.resolve().parent,
+        base_dir=sp.parent,
     )
 
     if not dry_run:
         formatted = json.dumps(res.spec, ensure_ascii=False, indent=2) + '\n'
         if output is not None:
-            out_p = pathlib.Path(output)
+            out_p = FSG.validate_no_symlink_path(output, label='output')
             out_p.parent.mkdir(parents=True, exist_ok=True)
-            out_p.write_text(formatted, encoding='utf-8')
+            FSG.atomic_write_text_nofollow(out_p, formatted, encoding='utf-8')
         elif in_place and res.changed:
-            sp.write_text(formatted, encoding='utf-8')
+            FSG.atomic_write_text_nofollow(sp, formatted, encoding='utf-8')
 
     return res
 

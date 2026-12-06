@@ -35,11 +35,15 @@ import tempfile
 _SCR_DIR = str(pathlib.Path(__file__).resolve().parent)
 if _SCR_DIR not in sys.path:
     sys.path.insert(0, _SCR_DIR)
+_REPO_ROOT = str(pathlib.Path(__file__).resolve().parents[1])
+if _REPO_ROOT not in sys.path:
+    sys.path.append(_REPO_ROOT)
 
 import ve_autofix as VAF  # noqa: E402
 import ve_components as VC  # noqa: E402
 import ve_core as _vc  # noqa: E402
 import ve_diff as VDIFF  # noqa: E402
+import ve_fs_guard as FSG  # noqa: E402
 import ve_importers as VI  # noqa: E402
 import ve_lint as _vl  # noqa: E402
 import ve_render as _vr  # noqa: E402
@@ -48,8 +52,13 @@ import ve_schema as VS  # noqa: E402
 import ve_visual_qa as VVQA  # noqa: E402
 from ve_core import STYLES, Loi, RenderContext, build_spec  # noqa: E402
 
+try:
+    from ve_cli import __version__ as _VE_CLI_VERSION  # noqa: E402
+except ImportError:
+    _VE_CLI_VERSION = '3.0.0'
+
 SERVER_NAME = 'drawing-excalidraw-figures'
-SERVER_VERSION = '2.0.0'
+SERVER_VERSION = _VE_CLI_VERSION
 DEFAULT_PROTOCOL_VERSION = '2024-11-05'
 MAX_CONTENT_LENGTH = 16 * 1024 * 1024
 _SAFE_NAME_RE = re.compile(r'[A-Za-z0-9][A-Za-z0-9._-]*')
@@ -702,6 +711,25 @@ def _validate_mcp_palette(raw_pal) -> str | dict | None:
     raise ValueError('palette must be a built-in palette name or inline object')
 
 
+def _resolve_mcp_no_symlinks(
+    raw_abs: pathlib.Path,
+    raw_roots: list[pathlib.Path],
+    *,
+    label: str,
+    allow_os_root_leaf: bool = False,
+) -> pathlib.Path:
+    """Validate `raw_abs` via `ve_fs_guard.validate_no_symlink_path()`, exempting exact allowed OS root aliases."""
+    norm_abs = pathlib.Path(os.path.abspath(str(raw_abs)))
+    if (
+        allow_os_root_leaf
+        and '..' not in raw_abs.parts
+        and norm_abs in FSG.os_root_symlink_aliases()
+        and _is_ancestor_or_equal(norm_abs, raw_roots)
+    ):
+        return FSG.validate_no_symlink_path(norm_abs.resolve(), label=label)
+    return FSG.validate_no_symlink_path(raw_abs, label=label)
+
+
 def _validate_mcp_out_dir(raw_out_dir) -> pathlib.Path:
     """Validate and confine MCP `render_diagram` `out_dir` against system paths, symlinks, and escape."""
     if not isinstance(raw_out_dir, str) or not raw_out_dir.strip():
@@ -718,18 +746,7 @@ def _validate_mcp_out_dir(raw_out_dir) -> pathlib.Path:
     if not resolved_roots:
         raise ValueError('VE_MCP_ALLOWED_OUT_ROOTS contains no valid directories')
 
-    # Reject direct symlink target unless it is an allowed OS root alias (e.g. macOS `/tmp` -> `/private/tmp`)
-    try:
-        st_direct = os.lstat(raw_abs)
-    except FileNotFoundError:
-        st_direct = None
-    except OSError as exc:
-        raise ValueError(f'invalid out_dir {raw_out_dir!r}: {exc}') from exc
-    if st_direct is not None and stat.S_ISLNK(st_direct.st_mode):
-        if not _is_ancestor_or_equal(raw_abs, raw_roots):
-            raise ValueError(f'refusing to write outputs to symlink out_dir: {raw_out_dir}')
-
-    resolved = raw_abs.resolve()
+    resolved = _resolve_mcp_no_symlinks(raw_abs, raw_roots, label='out_dir', allow_os_root_leaf=True)
     if resolved == pathlib.Path('/') or (resolved.drive and resolved == pathlib.Path(resolved.anchor)):
         raise ValueError('refusing to write outputs to filesystem root')
 
@@ -747,29 +764,6 @@ def _validate_mcp_out_dir(raw_out_dir) -> pathlib.Path:
 
     if not any(resolved == root or resolved.is_relative_to(root) for root in resolved_roots):
         raise ValueError(f'out_dir {resolved} is outside allowed MCP output roots')
-
-    # Check every existing path component for user-controlled parent symlinks (ignoring OS root aliases
-    # such as macOS `/var -> /private/var` or `/tmp -> /private/tmp` that are ancestors of allowed roots).
-    root_ancestors = raw_roots + resolved_roots
-    parts = raw_abs.parts
-    if parts:
-        cur = pathlib.Path(parts[0])
-        for part in parts[1:]:
-            if part == '..':
-                cur = cur.parent
-                continue
-            if part == '.':
-                continue
-            cur = cur / part
-            try:
-                st_cur = os.lstat(cur)
-            except FileNotFoundError:
-                break
-            except OSError as exc:
-                raise ValueError(f'invalid out_dir component {cur}: {exc}') from exc
-            if stat.S_ISLNK(st_cur.st_mode):
-                if (cur == raw_abs and not _is_ancestor_or_equal(raw_abs, raw_roots)) or not _is_ancestor_or_equal(cur, root_ancestors):
-                    raise ValueError(f'refusing to traverse symlink in out_dir: {cur}')
 
     if resolved.exists() and not resolved.is_dir():
         raise ValueError(f'out_dir exists and is not a directory: {resolved}')
@@ -792,19 +786,18 @@ def _validate_mcp_scan_dir(raw_repo_dir) -> pathlib.Path:
     if not resolved_roots:
         raise ValueError('VE_MCP_ALLOWED_SCAN_ROOTS contains no valid directories')
 
+    resolved = _resolve_mcp_no_symlinks(raw_abs, raw_roots, label='repo_dir', allow_os_root_leaf=True)
     try:
-        st_direct = os.lstat(raw_abs)
+        st_res = os.lstat(resolved)
     except FileNotFoundError as exc:
         raise ValueError(f'repo_dir does not exist: {raw_repo_dir}') from exc
     except OSError as exc:
         raise ValueError(f'invalid repo_dir {raw_repo_dir!r}: {exc}') from exc
-    if stat.S_ISLNK(st_direct.st_mode):
-        if not _is_ancestor_or_equal(raw_abs, raw_roots):
-            raise ValueError(f'refusing to scan symlink repo_dir: {raw_repo_dir}')
-    elif not stat.S_ISDIR(st_direct.st_mode):
+    if stat.S_ISLNK(st_res.st_mode):
+        raise ValueError(f'refusing to scan symlink repo_dir: {raw_repo_dir}')
+    if not stat.S_ISDIR(st_res.st_mode):
         raise ValueError(f'repo_dir is not a directory: {raw_repo_dir}')
 
-    resolved = raw_abs.resolve()
     if resolved == pathlib.Path('/') or (resolved.drive and resolved == pathlib.Path(resolved.anchor)):
         raise ValueError('refusing to scan filesystem root')
 
@@ -833,27 +826,6 @@ def _validate_mcp_scan_dir(raw_repo_dir) -> pathlib.Path:
     if not any(resolved == root or resolved.is_relative_to(root) for root in resolved_roots):
         raise ValueError(f'repo_dir {resolved} is outside allowed MCP scan roots')
 
-    root_ancestors = raw_roots + resolved_roots
-    parts = raw_abs.parts
-    if parts:
-        cur = pathlib.Path(parts[0])
-        for part in parts[1:]:
-            if part == '..':
-                cur = cur.parent
-                continue
-            if part == '.':
-                continue
-            cur = cur / part
-            try:
-                st_cur = os.lstat(cur)
-            except FileNotFoundError:
-                break
-            except OSError as exc:
-                raise ValueError(f'invalid repo_dir component {cur}: {exc}') from exc
-            if stat.S_ISLNK(st_cur.st_mode):
-                if (cur == raw_abs and not _is_ancestor_or_equal(raw_abs, raw_roots)) or not _is_ancestor_or_equal(cur, root_ancestors):
-                    raise ValueError(f'refusing to traverse symlink in repo_dir: {cur}')
-
     if not resolved.is_dir():
         raise ValueError(f'repo_dir is not a directory: {resolved}')
     return resolved
@@ -873,18 +845,18 @@ def _validate_mcp_png_path(raw_png_path, *, label: str = 'light_png') -> pathlib
     expanded = pathlib.Path(raw_png_path).expanduser()
     raw_abs = expanded if expanded.is_absolute() else (pathlib.Path.cwd() / expanded)
 
+    resolved = FSG.validate_no_symlink_path(raw_abs, label=label)
     try:
-        st_direct = os.lstat(raw_abs)
+        st_res = os.lstat(resolved)
     except FileNotFoundError as exc:
         raise ValueError(f'{label} does not exist: {raw_png_path}') from exc
     except OSError as exc:
         raise ValueError(f'invalid {label} {raw_png_path!r}: {exc}') from exc
-    if stat.S_ISLNK(st_direct.st_mode):
+    if stat.S_ISLNK(st_res.st_mode):
         raise ValueError(f'refusing to read symlink {label}: {raw_png_path}')
-    if not stat.S_ISREG(st_direct.st_mode):
+    if not stat.S_ISREG(st_res.st_mode):
         raise ValueError(f'{label} is not a regular file: {raw_png_path}')
 
-    resolved = raw_abs.resolve()
     if resolved.suffix.lower() != '.png':
         raise ValueError(f'{label} must resolve to a .png file: {resolved}')
 
@@ -903,32 +875,11 @@ def _validate_mcp_png_path(raw_png_path, *, label: str = 'light_png') -> pathlib
         if resolved == secret_dir or resolved.is_relative_to(secret_dir):
             raise ValueError(f'refusing to read restricted credential path for {label}: {resolved}')
 
-    resolved_roots, raw_roots = _mcp_allowed_out_roots()
+    resolved_roots, _raw_roots = _mcp_allowed_out_roots()
     if not resolved_roots:
         raise ValueError('VE_MCP_ALLOWED_OUT_ROOTS contains no valid directories')
     if not any(resolved == root or resolved.is_relative_to(root) for root in resolved_roots):
         raise ValueError(f'{label} {resolved} is outside allowed MCP roots')
-
-    root_ancestors = raw_roots + resolved_roots
-    parts = raw_abs.parts
-    if parts:
-        cur = pathlib.Path(parts[0])
-        for part in parts[1:]:
-            if part == '..':
-                cur = cur.parent
-                continue
-            if part == '.':
-                continue
-            cur = cur / part
-            try:
-                st_cur = os.lstat(cur)
-            except FileNotFoundError:
-                break
-            except OSError as exc:
-                raise ValueError(f'invalid {label} component {cur}: {exc}') from exc
-            if stat.S_ISLNK(st_cur.st_mode):
-                if cur == raw_abs or not _is_ancestor_or_equal(cur, root_ancestors):
-                    raise ValueError(f'refusing to traverse symlink in {label}: {cur}')
 
     if not resolved.is_file():
         raise ValueError(f'{label} does not exist as a regular file: {resolved}')
@@ -1123,6 +1074,18 @@ def _tool_autofix_spec(args: dict) -> tuple[dict, bool]:
         return {'ok': False, 'errors': [msg]}, True
     except (Exception, SystemExit) as exc:
         return {'ok': False, 'errors': [f'{type(exc).__name__}: {exc}']}, True
+
+    if res.compile_error:
+        return {
+            'ok': False,
+            'errors': [res.compile_error],
+            'spec': res.spec,
+            'actions': [],
+            'warnings_before': [],
+            'warnings_after': [],
+            'rounds': res.rounds,
+            'changed': False,
+        }, True
 
     return {
         'ok': True,

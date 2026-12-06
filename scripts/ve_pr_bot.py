@@ -49,7 +49,9 @@ if _SCR_DIR not in sys.path:
 import ve_core as _vc  # noqa: E402
 from ve_core import COT, GOC_WEB, Loi, RenderContext  # noqa: E402
 import ve_diff as VD  # noqa: E402
+import ve_fs_guard as _vfg  # noqa: E402
 import ve_importers as VI  # noqa: E402
+import ve_importers_infra as VII  # noqa: E402
 import ve_render as _vr  # noqa: E402
 import ve_schema as VS  # noqa: E402
 import ve_sync_md as VSM  # noqa: E402
@@ -67,6 +69,8 @@ _YAML_EXTS = frozenset({'.yml', '.yaml'})
 _OPENAPI_EXTS = frozenset({'.json', '.yml', '.yaml'})
 _K8S_APIVERSION_RE = re.compile(r'(?m)^\s*apiVersion\s*:')
 _K8S_KIND_RE = re.compile(r'(?m)^\s*kind\s*:')
+_K8S_KIND_VALUE_RE = re.compile(r'(?m)^\s*kind\s*:\s*[\'"]?([A-Za-z0-9_-]+)[\'"]?\s*(?:#.*)?$')
+_K8S_SKIP_NAMES = frozenset({'chart.yaml', 'chart.yml', 'kustomization.yaml', 'kustomization.yml'})
 
 _SAFE_URL_SCHEMES = frozenset({'http', 'https'})
 _ALLOWED_MODES = ('pr-diff', 'docs-check', 'both')
@@ -216,44 +220,92 @@ def _sanitize_utf8(val: Any) -> str:
         return s.encode('utf-8', errors='replace').decode('utf-8')
 
 
-def _glob_to_regex(pattern: str) -> re.Pattern[str]:
-    """Compile a POSIX glob (supporting `**` across zero or more directories) to regex."""
-    pat = _strip_leading_dot_slash(pattern)
-    # Collapse repeated `**/` segments and excessive `*` runs to prevent exponential backtracking (ReDoS)
+def _compile_glob_tokens(pattern: str) -> list[tuple[str, str]]:
+    """Tokenize a POSIX glob (supporting `**/` and `**`) into NFA states for linear DP matching."""
+    pat = _strip_leading_dot_slash(pattern).lower()
     pat = re.sub(r'\*{3,}', '**', pat)
     pat = re.sub(r'(?:\*\*/)+', '**/', pat)
     pat = re.sub(r'(?:\*\*/)+\*\*$', '**', pat)
-    parts: list[str] = ['^']
+    toks: list[tuple[str, str]] = []
     i, n = 0, len(pat)
     while i < n:
         ch = pat[i]
         if ch == '*':
             if i + 1 < n and pat[i + 1] == '*':
                 if i + 2 < n and pat[i + 2] == '/':
-                    if parts[-1] != '(?:.*/)?':
-                        parts.append('(?:.*/)?')
+                    if len(toks) < 2 or toks[-2][0] != '**/start':
+                        toks.append(('**/start', ''))
+                        toks.append(('**/loop', ''))
                     i += 3
                     continue
-                if parts[-1] != '.*':
-                    parts.append('.*')
+                if not toks or toks[-1][0] != '**':
+                    toks.append(('**', ''))
                 i += 2
                 continue
-            if parts[-1] not in ('[^/]*', '.*'):
-                parts.append('[^/]*')
+            if not toks or toks[-1][0] not in ('*', '**'):
+                toks.append(('*', ''))
         elif ch == '?':
-            parts.append('[^/]')
+            toks.append(('?', ''))
         else:
-            parts.append(re.escape(ch))
+            toks.append(('lit', ch))
         i += 1
-    parts.append('$')
-    return re.compile(''.join(parts), re.I)
+    return toks
 
 
 def _glob_match(rel_posix_path: str, pattern: str) -> bool:
-    norm = _strip_leading_dot_slash(rel_posix_path)
+    """Match a POSIX path against a glob pattern in strict O(N*M) DP time (zero backtracking)."""
+    norm = _strip_leading_dot_slash(rel_posix_path).lower()
     if not norm or not pattern:
         return False
-    return bool(_glob_to_regex(pattern).match(norm))
+    toks = _compile_glob_tokens(pattern)
+    m = len(toks)
+
+    def _eps_closure(states: set[int]) -> set[int]:
+        out = set(states)
+        stack = list(states)
+        while stack:
+            st = stack.pop()
+            if st >= m:
+                continue
+            kind = toks[st][0]
+            if kind in ('*', '**'):
+                nxt = st + 1
+                if nxt not in out:
+                    out.add(nxt)
+                    stack.append(nxt)
+            elif kind == '**/start':
+                for nxt in (st + 1, st + 2):
+                    if nxt not in out:
+                        out.add(nxt)
+                        stack.append(nxt)
+        return out
+
+    cur = _eps_closure({0})
+    for ch in norm:
+        if not cur:
+            return False
+        nxt_states: set[int] = set()
+        for st in cur:
+            if st >= m:
+                continue
+            kind, val = toks[st]
+            if kind == 'lit':
+                if ch == val:
+                    nxt_states.add(st + 1)
+            elif kind == '?':
+                if ch != '/':
+                    nxt_states.add(st + 1)
+            elif kind == '*':
+                if ch != '/':
+                    nxt_states.add(st)
+            elif kind == '**':
+                nxt_states.add(st)
+            elif kind == '**/loop':
+                nxt_states.add(st)
+                if ch == '/':
+                    nxt_states.add(st + 1)
+        cur = _eps_closure(nxt_states)
+    return m in cur
 
 
 def _escape_html_text(val: Any) -> str:
@@ -397,145 +449,14 @@ def _ensure_within_dir(file_path: pathlib.Path, parent_dir: pathlib.Path) -> pat
     return resolved_file
 
 
-def _os_root_symlink_prefixes() -> tuple[pathlib.Path, ...]:
-    """Return known OS root-level symlink aliases (e.g. macOS `/tmp` -> `/private/tmp`, `/var` -> `/private/var`)."""
-    if os.name == 'nt':
-        return ()
-    cands: list[pathlib.Path] = [pathlib.Path('/tmp'), pathlib.Path('/var')]
-    for base in (tempfile.gettempdir(), os.getcwd()):
-        p = pathlib.Path(os.path.abspath(base))
-        for anc in p.parents:
-            if len(anc.parts) == 2 and anc.parts[0] == '/' and anc not in cands:
-                cands.append(anc)
-    return tuple(cands)
-
-
-def _is_inside_working_tree(cand: pathlib.Path, tree_roots: tuple[pathlib.Path, ...]) -> bool:
-    for root in tree_roots:
-        if cand == root or cand.is_relative_to(root):
-            return True
-    return False
-
-
-def _validate_no_symlink_path(
-    raw_path: str | pathlib.Path,
-    *,
-    repo_root: pathlib.Path | None = None,
-    label: str = 'output path',
-) -> pathlib.Path:
-    """Walk every path component from root via `os.lstat()` BEFORE calling `.resolve()` or `mkdir()`.
-
-    Exempts OS root symlinks (e.g. macOS `/tmp` -> `/private/tmp`, `/var` -> `/private/var`)
-    ONLY when outside the repository working tree and never at the target leaf itself.
-    Strictly rejects any symlink inside the repository working tree or at the target leaf itself.
-    """
-    p = pathlib.Path(raw_path)
-    if '\x00' in str(p):
-        raise ValueError(f'{label} contains NUL byte')
-
-    raw_base = repo_root if repo_root is not None else pathlib.Path(os.path.abspath(os.getcwd()))
-    raw_joined = p if p.is_absolute() else (raw_base / p)
-
-    tree_roots_list: list[pathlib.Path] = []
-    for base_cand in (repo_root, pathlib.Path(os.path.abspath(os.getcwd()))):
-        if base_cand is None:
-            continue
-        raw_b = pathlib.Path(os.path.abspath(str(base_cand)))
-        if raw_b not in tree_roots_list:
-            tree_roots_list.append(raw_b)
-        try:
-            res_b = base_cand.resolve()
-            if res_b not in tree_roots_list:
-                tree_roots_list.append(res_b)
-        except OSError:
-            pass
-    tree_roots = tuple(tree_roots_list)
-    os_aliases = _os_root_symlink_prefixes()
-
-    parts = raw_joined.parts
-    if parts:
-        cur = pathlib.Path(parts[0])
-        effective_indices = [idx for idx in range(1, len(parts)) if parts[idx] != '.']
-        last_idx = effective_indices[-1] if effective_indices else 0
-        for idx in range(1, len(parts)):
-            part = parts[idx]
-            if part == '.':
-                continue
-            if part == '..':
-                cur = cur.parent
-                continue
-            cur = cur / part
-            is_leaf = (idx == last_idx)
-            try:
-                st_cur = os.lstat(cur)
-            except FileNotFoundError:
-                break
-            except OSError as exc:
-                raise ValueError(f'Unsafe {label} component ({cur}): {exc}') from exc
-            if stat.S_ISLNK(st_cur.st_mode):
-                exempt = (
-                    not is_leaf
-                    and cur in os_aliases
-                    and not _is_inside_working_tree(cur, tree_roots)
-                )
-                if not exempt:
-                    raise ValueError(f'Refusing to use symlink in {label}: {cur}')
-
-    norm_leaf = pathlib.Path(os.path.abspath(str(raw_joined)))
-    try:
-        st_leaf = os.lstat(norm_leaf)
-    except FileNotFoundError:
-        st_leaf = None
-    except OSError as exc:
-        raise ValueError(f'Unsafe {label} ({norm_leaf}): {exc}') from exc
-    if st_leaf is not None and stat.S_ISLNK(st_leaf.st_mode):
-        raise ValueError(f'Refusing to use symlink as {label}: {norm_leaf}')
-
-    return norm_leaf.resolve()
+# Shared symlink-safe path validation from `ve_fs_guard`
+_validate_no_symlink_path = _vfg.validate_no_symlink_path
 
 
 def _atomic_write_text(target: pathlib.Path, content: str, *, label: str = 'output file') -> None:
-    """Atomically write UTF-8 text via `mkstemp(dir=parent)` + `O_NOFOLLOW` target check + `os.replace()`."""
-    data = _sanitize_utf8(content).encode('utf-8')
-    parent = target.parent
-
-    def _assert_target_not_symlink() -> None:
-        try:
-            st = os.lstat(target)
-        except FileNotFoundError:
-            return
-        except OSError as exc:
-            raise ValueError(f'Unsafe {label} ({target}): {exc}') from exc
-        if stat.S_ISLNK(st.st_mode):
-            raise ValueError(f'Refusing to overwrite symlink {label}: {target}')
-        if not stat.S_ISREG(st.st_mode):
-            raise ValueError(f'Refusing to overwrite non-regular {label}: {target}')
-        o_nofollow = getattr(os, 'O_NOFOLLOW', 0)
-        if o_nofollow:
-            try:
-                fd_chk = os.open(str(target), os.O_RDONLY | o_nofollow)
-            except OSError as exc:
-                if exc.errno in (errno.ELOOP, getattr(errno, 'EMLINK', -1)):
-                    raise ValueError(f'Refusing to overwrite symlink {label}: {target}') from exc
-                if exc.errno != errno.ENOENT:
-                    raise ValueError(f'Unsafe {label} ({target}): {exc}') from exc
-            else:
-                os.close(fd_chk)
-
-    _assert_target_not_symlink()
-    fd, tmp_name = tempfile.mkstemp(dir=str(parent), prefix='.ve-tmp-', suffix='.tmp')
-    try:
-        with os.fdopen(fd, 'wb') as fh:
-            fh.write(data)
-            fh.flush()
-        _assert_target_not_symlink()
-        os.replace(tmp_name, str(target))
-    except BaseException:
-        try:
-            os.unlink(tmp_name)
-        except OSError:
-            pass
-        raise
+    """Atomically write UTF-8 text via `ve_fs_guard.atomic_write_bytes_nofollow`."""
+    _ = label
+    _vfg.atomic_write_bytes_nofollow(target, _sanitize_utf8(content).encode('utf-8'))
 
 
 def _resolve_repo_dir(repo_dir: str | pathlib.Path | None) -> pathlib.Path | None:
@@ -668,6 +589,21 @@ def _git_diff_name_status(
     return entries
 
 
+def _is_skipped_k8s_filename(rel_path: str) -> bool:
+    """Return True for Helm/Kustomize metadata/values files that are not K8s resource manifests."""
+    norm = _strip_leading_dot_slash(rel_path)
+    if not norm:
+        return False
+    p = pathlib.PurePosixPath(norm)
+    name_low = p.name.lower()
+    ext = p.suffix.lower()
+    if name_low in _K8S_SKIP_NAMES:
+        return True
+    if ext in _YAML_EXTS and name_low.startswith('values'):
+        return True
+    return False
+
+
 def _classify_arch_path(rel_path: str) -> str | None:
     """Classify a repository-relative POSIX path into a known architecture format, or None."""
     norm = _strip_leading_dot_slash(rel_path)
@@ -720,13 +656,21 @@ def _classify_arch_path(rel_path: str) -> str | None:
 
     # 8. Kubernetes manifest directories (`k8s/**/*.yml|yaml`, `deploy/**/*.yml|yaml`, `manifests/**/*.yml|yaml`)
     if ext in _YAML_EXTS and any(seg in _K8S_DIRS for seg in parts_low[:-1]):
+        if _is_skipped_k8s_filename(norm):
+            return None
         return 'k8s'
 
     return None
 
 
 def _looks_like_k8s_yaml(text: str) -> bool:
-    return bool(_K8S_APIVERSION_RE.search(text) and _K8S_KIND_RE.search(text))
+    """Return True only when YAML has `apiVersion:` and at least one supported K8s workload/network `kind:`."""
+    if not text or not _K8S_APIVERSION_RE.search(text):
+        return False
+    for m in _K8S_KIND_VALUE_RE.finditer(text):
+        if m.group(1).strip().lower() in VII._K8S_SUPPORTED_KINDS:
+            return True
+    return False
 
 
 def _infer_format_from_blob(text: str, rel_path: str) -> str:
@@ -792,8 +736,27 @@ def find_changed_arch_files(
         if fmt is None and safe_old is not None:
             fmt = _classify_arch_path(safe_old)
 
-        # Fallback 1: any changed `.yml`/`.yaml` matching Kubernetes `apiVersion:` + `kind:`
-        if fmt is None and pathlib.PurePosixPath(safe_path).suffix.lower() in _YAML_EXTS:
+        # Verify directory-matched K8s YAML blobs actually contain a supported workload/network `kind:`
+        if fmt == 'k8s':
+            if _is_skipped_k8s_filename(safe_path):
+                fmt = None
+            else:
+                probe_rev = effective_base if status == 'D' else safe_head
+                blob = _safe_git_show_optional(probe_rev, safe_path, cwd=cwd)
+                if blob is None or not _looks_like_k8s_yaml(blob):
+                    if status in ('M', 'R'):
+                        base_blob = _safe_git_show_optional(effective_base, safe_old or safe_path, cwd=cwd)
+                        if base_blob is None or not _looks_like_k8s_yaml(base_blob):
+                            fmt = None
+                    else:
+                        fmt = None
+
+        # Fallback 1: any changed `.yml`/`.yaml` matching Kubernetes `apiVersion:` + supported `kind:`
+        if (
+            fmt is None
+            and pathlib.PurePosixPath(safe_path).suffix.lower() in _YAML_EXTS
+            and not _is_skipped_k8s_filename(safe_path)
+        ):
             probe_rev = effective_base if status == 'D' else safe_head
             blob = _safe_git_show_optional(probe_rev, safe_path, cwd=cwd)
             if blob is not None and _looks_like_k8s_yaml(blob):
@@ -833,20 +796,22 @@ def _diff_single_changed_file(
     hide_unchanged: bool,
 ) -> VD.DiffResult:
     """Compute a `DiffResult` for an Added, Modified, Deleted, or Renamed architecture file."""
+    eff_fmt = cf.fmt if cf.fmt not in (None, '', 'auto', 'spec') else None
     if cf.status == 'M':
         return VD.diff_git(
             safe_base,
             safe_head,
             cf.path,
             repo_dir=cwd,
-            fmt=None,
+            fmt=eff_fmt,
             title=f'Architecture Diff: {cf.path}',
             hide_unchanged=hide_unchanged,
         )
 
     if cf.status == 'A':
         new_text = VD._git_show(safe_head, cf.path, cwd=cwd)
-        new_spec = VD.parse_spec_or_import(new_text, filename=cf.path)
+        new_spec = VD.parse_spec_or_import(new_text, filename=cf.path, fmt=eff_fmt)
+        new_spec = VD._resolve_git_spec_extends(new_spec, rev=safe_head, rel_path=cf.path, cwd=cwd)
         return VD.diff_specs(
             {},
             new_spec,
@@ -856,7 +821,8 @@ def _diff_single_changed_file(
 
     if cf.status == 'D':
         old_text = VD._git_show(safe_base, cf.path, cwd=cwd)
-        old_spec = VD.parse_spec_or_import(old_text, filename=cf.path)
+        old_spec = VD.parse_spec_or_import(old_text, filename=cf.path, fmt=eff_fmt)
+        old_spec = VD._resolve_git_spec_extends(old_spec, rev=safe_base, rel_path=cf.path, cwd=cwd)
         return VD.diff_specs(
             old_spec,
             {},
@@ -868,8 +834,10 @@ def _diff_single_changed_file(
         src_old = cf.old_path or cf.path
         old_text = VD._git_show(safe_base, src_old, cwd=cwd)
         new_text = VD._git_show(safe_head, cf.path, cwd=cwd)
-        old_spec = VD.parse_spec_or_import(old_text, filename=src_old)
-        new_spec = VD.parse_spec_or_import(new_text, filename=cf.path)
+        old_spec = VD.parse_spec_or_import(old_text, filename=src_old, fmt=eff_fmt)
+        new_spec = VD.parse_spec_or_import(new_text, filename=cf.path, fmt=eff_fmt)
+        old_spec = VD._resolve_git_spec_extends(old_spec, rev=safe_base, rel_path=src_old, cwd=cwd)
+        new_spec = VD._resolve_git_spec_extends(new_spec, rev=safe_head, rel_path=cf.path, cwd=cwd)
         return VD.diff_specs(
             old_spec,
             new_spec,
@@ -1035,7 +1003,7 @@ def run_pr_diff(
 
     resolved_out: pathlib.Path | None = None
     if out_dir is not None:
-        resolved_out = _validate_no_symlink_path(out_dir, repo_root=cwd, label='out_dir')
+        resolved_out = _vfg.validate_no_symlink_path(out_dir, base_dir=cwd, label='out_dir')
 
     effective_base = _resolve_merge_base(safe_base, safe_head, cwd=cwd)
 
@@ -1487,64 +1455,39 @@ def _expand_md_paths(
 
     explicit_repo = _resolve_repo_dir(repo_dir) if repo_dir is not None else None
     base_dir = explicit_repo if explicit_repo is not None else pathlib.Path.cwd().resolve()
-    os_aliases = _os_root_symlink_prefixes()
 
     def _safe_md_path(cand: pathlib.Path, *, enforce_containment: bool, allow_missing: bool) -> pathlib.Path | None:
-        raw_abs = cand if cand.is_absolute() else (base_dir / cand)
-        parts = raw_abs.parts
-        if parts:
-            cur = pathlib.Path(parts[0])
-            eff = [idx for idx in range(1, len(parts)) if parts[idx] != '.']
-            last_idx = eff[-1] if eff else 0
-            for idx in range(1, len(parts)):
-                part = parts[idx]
-                if part == '.':
-                    continue
-                if part == '..':
-                    cur = cur.parent
-                    continue
-                cur = cur / part
-                is_leaf = (idx == last_idx)
-                try:
-                    st = os.lstat(cur)
-                except FileNotFoundError:
-                    if not allow_missing:
-                        return None
-                    break
-                except OSError:
-                    return None
-                if stat.S_ISLNK(st.st_mode):
-                    exempt = (
-                        not is_leaf
-                        and cur in os_aliases
-                        and not (cur == base_dir or cur.is_relative_to(base_dir))
-                    )
-                    if not exempt:
-                        if warnings is not None:
-                            warnings.append(f'Skipped symlink Markdown path: {cur}')
-                        return None
-
-        norm_abs = pathlib.Path(os.path.abspath(str(raw_abs)))
         try:
-            st_leaf = os.lstat(norm_abs)
+            resolved = _vfg.validate_no_symlink_path(
+                cand,
+                base_dir=base_dir,
+                root_dir=base_dir if enforce_containment else None,
+                label='Markdown path',
+            )
+        except ValueError as exc:
+            if warnings is not None:
+                low = str(exc).lower()
+                if 'symlink' in low:
+                    warnings.append(f'Skipped symlink Markdown path: {cand}')
+                elif 'escapes' in low:
+                    warnings.append(f'Skipped Markdown path outside repository root: {cand}')
+                else:
+                    warnings.append(f'Skipped unsafe Markdown path ({cand}): {exc}')
+            return None
+
+        try:
+            st_leaf = os.lstat(resolved)
         except FileNotFoundError:
             if not allow_missing:
                 return None
-            st_leaf = None
+            return resolved
         except OSError:
             return None
-        if st_leaf is not None:
-            if stat.S_ISLNK(st_leaf.st_mode):
-                if warnings is not None:
-                    warnings.append(f'Skipped symlink Markdown path: {norm_abs}')
-                return None
-            if not stat.S_ISREG(st_leaf.st_mode):
-                return None
-
-        resolved = norm_abs.resolve()
-        if enforce_containment and not resolved.is_relative_to(base_dir):
+        if stat.S_ISLNK(st_leaf.st_mode):
             if warnings is not None:
-                warnings.append(f'Skipped Markdown path outside repository root: {cand}')
+                warnings.append(f'Skipped symlink Markdown path: {cand}')
+            return None
+        if not stat.S_ISREG(st_leaf.st_mode):
             return None
         return resolved
 
@@ -1587,12 +1530,28 @@ def run_docs_check(
     `annotations` (`::error ...` workflow commands), `summary_markdown`, and `text_report`.
     """
     expand_warnings: list[str] = []
+    repo_root = _resolve_repo_dir(repo_dir) if repo_dir is not None else None
     resolved_paths = _expand_md_paths(md_paths, repo_dir=repo_dir, warnings=expand_warnings)
+    if repo_root is None:
+        raw_check_items: list[str] = []
+        if isinstance(md_paths, pathlib.Path):
+            raw_check_items = [str(md_paths)]
+        elif isinstance(md_paths, str):
+            raw_check_items = _split_md_path_string(md_paths)
+        else:
+            for item in md_paths:
+                if isinstance(item, pathlib.Path):
+                    raw_check_items.append(str(item))
+                else:
+                    raw_check_items.extend(_split_md_path_string(str(item)))
+        if raw_check_items and all(not pathlib.Path(tok).is_absolute() for tok in raw_check_items):
+            repo_root = pathlib.Path.cwd().resolve()
     summary = VSM.sync_markdown_files(
         resolved_paths,
         assets_dir=assets_dir,
         include_mermaid=include_mermaid,
         check=True,
+        root_dir=repo_root,
     )
 
     annotations: list[str] = []
@@ -1844,7 +1803,7 @@ def main(argv: Sequence[str] | None = None) -> int:
 
     if args.comment_out and comment_body is not None:
         try:
-            cp = _validate_no_symlink_path(args.comment_out, repo_root=repo_dir, label='comment_out')
+            cp = _vfg.validate_no_symlink_path(args.comment_out, base_dir=repo_dir, label='comment_out')
             cp.parent.mkdir(parents=True, exist_ok=True)
             _atomic_write_text(cp, comment_body, label='PR comment output')
             if pr_report is not None:

@@ -49,12 +49,29 @@ from urllib.parse import parse_qs, urlparse
 import ve_autofix as VAF
 import ve_components as VC
 import ve_core as _vc
+import ve_fs_guard as FSG
 import ve_importers as VI
 import ve_lint as _vl
 import ve_render as _vr
 import ve_schema as VS
 import ve_sync_layout as VSYNC
 from ve_core import GOC_WEB, ROOT, STYLES, T, Loi, RenderContext
+
+MAX_SSE_SUBSCRIBERS = 16
+MAX_CONCURRENT_REQUESTS = 32
+STUDIO_REQUEST_TIMEOUT = 30.0
+_STUDIO_CSP = (
+    "default-src 'self'; "
+    "script-src 'unsafe-inline'; "
+    "style-src 'unsafe-inline'; "
+    "img-src 'self' data: blob:; "
+    "font-src 'self' data:; "
+    "connect-src 'self'; "
+    "object-src 'none'; "
+    "base-uri 'none'; "
+    "form-action 'none'; "
+    "frame-ancestors 'none'"
+)
 
 
 def _theme_tokens_css() -> str:
@@ -740,8 +757,13 @@ def _validate_http_relative_path(raw_val, base_dir: pathlib.Path | None, field_n
     if base_dir is None:
         raise ValueError(f'{field_name} file paths are not allowed without a spec base directory')
     base_resolved = base_dir.resolve()
-    cand = (base_resolved / s).resolve()
-    if cand == base_resolved or not cand.is_relative_to(base_resolved):
+    cand = FSG.resolve_confined_path(
+        s,
+        base_dir=base_resolved,
+        root_dir=base_resolved,
+        label=field_name,
+    )
+    if cand == base_resolved:
         raise ValueError(f'{field_name} path must stay within the spec directory')
     return cand
 
@@ -770,7 +792,7 @@ def _validate_http_extends_chain(
     cur_dir: pathlib.Path | None = None,
     seen: set[pathlib.Path] | None = None,
 ) -> None:
-    """Recursively verify every `extends` target in a spec chain stays within `base_dir`."""
+    """Recursively verify every `extends` target in a spec chain stays within `base_dir` without symlinks."""
     ext_val = spec_dict.get('extends')
     if ext_val is None:
         return
@@ -783,8 +805,13 @@ def _validate_http_extends_chain(
         raise ValueError('extends file paths are not allowed without a spec base directory')
     root_resolved = base_dir.resolve()
     parent_resolved = (cur_dir or base_dir).resolve()
-    cand = (parent_resolved / s).resolve()
-    if cand == root_resolved or not cand.is_relative_to(root_resolved):
+    cand = FSG.resolve_confined_path(
+        s,
+        base_dir=parent_resolved,
+        root_dir=root_resolved,
+        label='extends',
+    )
+    if cand == root_resolved:
         raise ValueError('extends path must stay within the spec directory')
     if seen is None:
         seen = set()
@@ -793,8 +820,8 @@ def _validate_http_extends_chain(
     seen.add(cand)
     if cand.is_file():
         try:
-            next_spec = json.loads(cand.read_text(encoding='utf-8'))
-        except (OSError, json.JSONDecodeError):
+            next_spec = json.loads(FSG.open_readonly_nofollow(cand).decode('utf-8'))
+        except (OSError, json.JSONDecodeError, UnicodeDecodeError):
             return
         if isinstance(next_spec, dict):
             _validate_http_extends_chain(next_spec, root_resolved, cur_dir=cand.parent, seen=seen)
@@ -835,10 +862,12 @@ class StudioController:
         watch: bool = True,
         poll_interval: float = 0.3,
         engine_fn=None,
+        max_sse_subscribers: int = MAX_SSE_SUBSCRIBERS,
     ):
         self._lock = threading.RLock()
         self._sub_lock = threading.Lock()
         self._subscribers: list[queue.Queue] = []
+        self._max_sse_subscribers = max(1, int(max_sse_subscribers))
         self._stop_evt = threading.Event()
 
         self._spec_path: pathlib.Path | None = None
@@ -1414,7 +1443,7 @@ class StudioController:
                     else json.dumps(self._spec, ensure_ascii=False, indent=2)
                 )
             to_write = json.dumps(self._spec, ensure_ascii=False, indent=2) + '\n'
-            self._spec_path.write_text(to_write, encoding='utf-8')
+            FSG.atomic_write_text_nofollow(self._spec_path, to_write, encoding='utf-8')
             formatted_text = to_write.rstrip('\n')
             self._spec_text = formatted_text
             saved_spec = copy.deepcopy(self._spec)
@@ -1446,9 +1475,11 @@ class StudioController:
         with self._lock:
             return copy.deepcopy(self._spec)
 
-    def subscribe(self) -> queue.Queue:
+    def subscribe(self) -> queue.Queue | None:
         q: queue.Queue = queue.Queue(maxsize=32)
         with self._sub_lock:
+            if len(self._subscribers) >= self._max_sse_subscribers:
+                return None
             self._subscribers.append(q)
         return q
 
@@ -1780,7 +1811,7 @@ button.has-warns{border-color:var(--warn);background:var(--fill-warn)}
   <div class="modal-dialog">
     <div class="modal-head">
       <div class="modal-tabs" role="tablist">
-        <button type="button" id="tab-templates" class="active" role="tab" aria-selected="true">Templates (35)</button>
+        <button type="button" id="tab-templates" class="active" role="tab" aria-selected="true">Templates (__TOTAL_TEMPLATES__)</button>
         <button type="button" id="tab-import" role="tab" aria-selected="false">Import Code</button>
       </div>
       <button type="button" id="btn-close-modal" title="Close modal (Esc)">✕</button>
@@ -1788,11 +1819,11 @@ button.has-warns{border-color:var(--warn);background:var(--fill-warn)}
     <div class="modal-body">
       <div class="modal-panel active" id="panel-templates" role="tabpanel">
         <div class="tpl-controls">
-          <input type="search" id="tpl-search" placeholder="Search 35 templates by title, slug, or strategy..." autocomplete="off">
+          <input type="search" id="tpl-search" placeholder="Search __TOTAL_TEMPLATES__ templates by title, slug, or strategy..." autocomplete="off">
           <select id="tpl-strategy" aria-label="Filter by strategy">
             <option value="">All strategies</option>
           </select>
-          <span class="meta" id="tpl-meta">35 templates</span>
+          <span class="meta" id="tpl-meta">__TOTAL_TEMPLATES__ templates</span>
         </div>
         <div class="tpl-grid" id="tpl-grid"></div>
       </div>
@@ -1962,34 +1993,86 @@ button.has-warns{border-color:var(--warn);background:var(--fill-warn)}
     requestAnimationFrame(fitZoom);
   }
 
-  const UNSAFE_SVG_TAGS = 'script,foreignObject,iframe,object,embed,animate,set,animateTransform,animateMotion,handler';
+  const XLINK_NS = 'http://www.w3.org/1999/xlink';
+  const XML_NS = 'http://www.w3.org/XML/1998/namespace';
+  const ALLOWED_SVG_TAGS = new Set([
+    'svg', 'g', 'defs', 'mask', 'clipPath', 'path', 'rect', 'circle',
+    'ellipse', 'line', 'polyline', 'polygon', 'text', 'tspan', 'image',
+    'title', 'desc', 'style', 'a', 'linearGradient', 'radialGradient',
+    'stop', 'pattern', 'symbol', 'use', 'filter', 'feGaussianBlur',
+    'feOffset', 'feMerge', 'feMergeNode', 'feDropShadow', 'marker', 'metadata',
+  ]);
+  const FORBIDDEN_SVG_ATTRS = new Set([
+    'formaction', 'action', 'srcdoc', 'src', 'actuate', 'data',
+    'codebase', 'background', 'ping', 'poster', 'dynsrc', 'lowsrc',
+  ]);
   const URL_REF_ATTRS = new Set([
     'mask', 'clip-path', 'fill', 'stroke', 'filter',
     'marker', 'marker-start', 'marker-mid', 'marker-end', 'style',
   ]);
 
   const SAFE_RASTER_DATA_RE = /^data:image\/(png|jpeg|jpg|gif|webp);base64,[a-z0-9+/=\s]+$/i;
-  const SAFE_SVG_DATA_RE = /^data:image\/svg\+xml;base64,([a-z0-9+/=\s]+)$/i;
+  const SAFE_SVG_DATA_RE = /^data:image\/svg\+xml(?:;[a-z0-9_.-]+=[a-z0-9_.-]+)*;base64,([a-z0-9+/=\s]+)$/i;
+  const SAFE_LOCAL_FRAG_RE = /^#[A-Za-z0-9_.:-]+$/;
 
-  function isSafeSvgHref(tagName, attrVal) {
+  function decodeCssEscapes(str) {
+    return String(str || '').replace(/\\([0-9a-fA-F]{1,6})[ \t\r\n\f]?|\\([^\r\n\f])/g, (_, hex, ch) => {
+      if (hex) {
+        const cp = parseInt(hex, 16);
+        if (!cp || cp > 0x10ffff || (cp >= 0xd800 && cp <= 0xdfff) || cp < 0x20 || cp === 0x7f) return '';
+        return String.fromCodePoint(cp);
+      }
+      if (!ch) return '';
+      const code = ch.charCodeAt(0);
+      return (code < 0x20 || code === 0x7f) ? '' : ch;
+    });
+  }
+
+  function sanitizeCssText(css) {
+    if (!css) return '';
+    let s = String(css).replace(/\/\*[\s\S]*?(?:\*\/|$)/g, '');
+    s = decodeCssEscapes(s);
+    s = s.replace(/@import\b(?:[^;"']|"[^"]*"|'[^']*')*(?:;|$)/gi, '');
+    s = s.replace(/(?:behavior|-moz-binding)\s*:[^;{}]*;?/gi, '');
+    s = s.replace(/\bexpression\s*\([^)]*\)/gi, 'none');
+    s = s.replace(/\burl\s*\(([^)]*)\)/gi, (full, inner) => {
+      let target = String(inner || '').trim();
+      if (target.length >= 2 && target[0] === target[target.length - 1] && (target[0] === "'" || target[0] === '"')) {
+        target = target.slice(1, -1);
+      }
+      target = target.replace(/[\u0000-\u001f\u007f]+/g, '').trim();
+      return SAFE_LOCAL_FRAG_RE.test(target) ? full : 'none';
+    });
+    s = s.replace(/<\s*\/?\s*(?:style|script)\b/gi, '');
+    return s;
+  }
+
+  function isSafeSvgHref(tagName, attrVal, allowSvgData) {
     const tag = String(tagName || '').toLowerCase().replace(/^.*:/, '');
     const cleaned = String(attrVal || '').replace(/[\u0000-\u001f\u007f]+/g, '').trim();
     const low = cleaned.toLowerCase();
-    if (!low) return true;
+    if (!low) return false;
     if (low.startsWith('javascript:') || low.startsWith('vbscript:') || low.startsWith('data:text/html')) {
       return false;
     }
-    if (cleaned.startsWith('#')) return true;
+    if (cleaned.startsWith('#')) {
+      return !/[\s<>"'\\]/.test(cleaned);
+    }
+    if (tag === 'a') {
+      if (/[\s\\]/.test(cleaned) || cleaned.startsWith('//')) return false;
+      if (low.startsWith('https://')) return cleaned.length > 8;
+      const prefix = cleaned.split(/[/?#]/, 1)[0];
+      return !prefix.includes(':');
+    }
     if (tag !== 'image') return false;
     if (SAFE_RASTER_DATA_RE.test(cleaned)) return true;
+    if (allowSvgData === false) return false;
     const mSvg = SAFE_SVG_DATA_RE.exec(cleaned);
     if (mSvg) {
       try {
         const decoded = atob(mSvg[1].replace(/\s+/g, ''));
-        if (/<(?:script|foreignObject|iframe|object|embed|handler)\b|javascript:|vbscript:|\bon[a-z]+\s*=/i.test(decoded)) {
-          return false;
-        }
-        return true;
+        if (decoded.length > 2 * 1024 * 1024) return false;
+        return isCleanEmbeddedSvg(decoded);
       } catch (_) {
         return false;
       }
@@ -1997,32 +2080,108 @@ button.has-warns{border-color:var(--warn);background:var(--fill-warn)}
     return false;
   }
 
-  function parseSafeSvg(svgStr) {
-    if (!svgStr || !String(svgStr).trim()) return null;
-    const doc = new DOMParser().parseFromString(String(svgStr).trim(), 'image/svg+xml');
+  function isCleanEmbeddedSvg(svgStr) {
+    const src = String(svgStr || '').trim();
+    if (!src || /<!\s*(?:DOCTYPE|ENTITY)\b|<\?\s*xml-stylesheet\b/i.test(src)) return false;
+    const doc = new DOMParser().parseFromString(src, 'image/svg+xml');
     const rootEl = doc.documentElement;
-    if (!rootEl || rootEl.nodeName.toLowerCase() !== 'svg' || doc.querySelector('parsererror')) {
-      return null;
+    if (!rootEl || rootEl.namespaceURI !== SVG_NS || rootEl.localName !== 'svg' || doc.querySelector('parsererror')) {
+      return false;
     }
-    rootEl.querySelectorAll(UNSAFE_SVG_TAGS).forEach(n => n.remove());
-    const nodes = [rootEl, ...rootEl.querySelectorAll('*')];
-    for (const n of nodes) {
-      const nodeTag = n.localName || n.tagName || '';
+    const stack = [rootEl];
+    let count = 0;
+    while (stack.length) {
+      const n = stack.pop();
+      count++;
+      if (count > 20000) return false;
+      if (n.namespaceURI !== SVG_NS || !ALLOWED_SVG_TAGS.has(n.localName)) return false;
+      if (n.localName === 'style') {
+        if (n.children.length > 0) return false;
+        const origCss = n.textContent || '';
+        const noComments = origCss.replace(/\/\*[\s\S]*?(?:\*\/|$)/g, '');
+        if (sanitizeCssText(origCss) !== decodeCssEscapes(noComments)) return false;
+      }
       for (const attr of Array.from(n.attributes)) {
-        const lname = attr.name.toLowerCase();
-        if (lname.startsWith('on')) {
-          if (attr.namespaceURI) n.removeAttributeNS(attr.namespaceURI, attr.localName);
-          else n.removeAttribute(attr.name);
+        const rawName = attr.name || '';
+        if ((rawName === 'xmlns' && attr.value === SVG_NS) || (rawName === 'xmlns:xlink' && attr.value === XLINK_NS)) {
           continue;
         }
-        if (lname === 'href' || lname === 'xlink:href' || lname === 'src' || lname.endsWith(':href')) {
-          if (!isSafeSvgHref(nodeTag, attr.value)) {
-            if (attr.namespaceURI) n.removeAttributeNS(attr.namespaceURI, attr.localName);
-            else n.removeAttribute(attr.name);
-          }
+        const ans = attr.namespaceURI || '';
+        if (ans && ans !== SVG_NS && ans !== XLINK_NS && ans !== XML_NS) return false;
+        const lname = (attr.localName || rawName).toLowerCase();
+        if (lname.startsWith('on') || FORBIDDEN_SVG_ATTRS.has(lname)) return false;
+        if (lname === 'href' || rawName.toLowerCase() === 'xlink:href' || rawName.toLowerCase().endsWith(':href')) {
+          if (!isSafeSvgHref(n.localName, attr.value, false)) return false;
+        } else if (URL_REF_ATTRS.has(lname)) {
+          const noComments = String(attr.value || '').replace(/\/\*[\s\S]*?(?:\*\/|$)/g, '');
+          if (sanitizeCssText(attr.value) !== decodeCssEscapes(noComments)) return false;
+        }
+      }
+      for (const ch of Array.from(n.children)) stack.push(ch);
+    }
+    return true;
+  }
+
+  function sanitizeSvgSubtree(el, allowSvgData) {
+    const localTag = el.localName || '';
+    if (localTag === 'style') {
+      for (const ch of Array.from(el.children)) ch.remove();
+      el.textContent = sanitizeCssText(el.textContent || '');
+    } else {
+      for (const ch of Array.from(el.children)) {
+        if (ch.namespaceURI !== SVG_NS || !ALLOWED_SVG_TAGS.has(ch.localName)) {
+          ch.remove();
+        } else {
+          sanitizeSvgSubtree(ch, allowSvgData);
         }
       }
     }
+    for (const attr of Array.from(el.attributes)) {
+      const rawName = attr.name || '';
+      if ((rawName === 'xmlns' && attr.value === SVG_NS) || (rawName === 'xmlns:xlink' && attr.value === XLINK_NS)) {
+        continue;
+      }
+      const ans = attr.namespaceURI || '';
+      const lname = (attr.localName || rawName).toLowerCase();
+      if (ans && ans !== SVG_NS && ans !== XLINK_NS && ans !== XML_NS) {
+        el.removeAttributeNS(attr.namespaceURI, attr.localName);
+        continue;
+      }
+      if (lname.startsWith('on') || FORBIDDEN_SVG_ATTRS.has(lname)) {
+        if (attr.namespaceURI) el.removeAttributeNS(attr.namespaceURI, attr.localName);
+        else el.removeAttribute(attr.name);
+        continue;
+      }
+      if (lname === 'href' || rawName.toLowerCase() === 'xlink:href' || rawName.toLowerCase().endsWith(':href')) {
+        if (!isSafeSvgHref(localTag, attr.value, allowSvgData)) {
+          if (attr.namespaceURI) el.removeAttributeNS(attr.namespaceURI, attr.localName);
+          else el.removeAttribute(attr.name);
+        }
+        continue;
+      }
+      if (lname === 'style') {
+        const cleanCss = sanitizeCssText(attr.value);
+        if (cleanCss.trim()) el.setAttribute('style', cleanCss);
+        else el.removeAttribute('style');
+        continue;
+      }
+      if (URL_REF_ATTRS.has(lname) && attr.value.toLowerCase().includes('url(')) {
+        const cleanVal = sanitizeCssText(attr.value);
+        if (attr.namespaceURI) el.setAttributeNS(attr.namespaceURI, attr.name, cleanVal);
+        else el.setAttribute(attr.name, cleanVal);
+      }
+    }
+  }
+
+  function parseSafeSvg(svgStr, allowSvgData) {
+    const src = String(svgStr || '').trim();
+    if (!src || /<!\s*(?:DOCTYPE|ENTITY)\b|<\?\s*xml-stylesheet\b/i.test(src)) return null;
+    const doc = new DOMParser().parseFromString(src, 'image/svg+xml');
+    const rootEl = doc.documentElement;
+    if (!rootEl || rootEl.namespaceURI !== SVG_NS || rootEl.localName !== 'svg' || doc.querySelector('parsererror')) {
+      return null;
+    }
+    sanitizeSvgSubtree(rootEl, allowSvgData !== false);
     return document.importNode(rootEl, true);
   }
 
@@ -2544,34 +2703,46 @@ button.has-warns{border-color:var(--warn);background:var(--fill-warn)}
     if (inspector.classList.contains('open')) openInspector(itemId, info);
   }
 
+  let updateInFlight = false;
+  let applyPointerPending = false;
+
   async function postUpdateItem(itemId, patch) {
-    if (!itemId || !patch || !Object.keys(patch).length) return false;
-    pushUndo();
+    if (!itemId || !patch || !Object.keys(patch).length || updateInFlight) return false;
+    updateInFlight = true;
+    const btnInspApply = $('insp-apply');
+    if (btnInspApply) btnInspApply.disabled = true;
+    const didPushUndo = !!specObj;
+    if (didPushUndo) pushUndo();
     setStatus('');
     inspStatus.textContent = 'Updating...';
-    const r = await fetch('/api/update_item', {
-      method: 'POST',
-      headers: {'Content-Type': 'application/json'},
-      body: JSON.stringify({id: itemId, patch}),
-    });
-    const data = await r.json();
-    if (!r.ok) {
-      undoStack.pop();
-      btnUndo.disabled = undoStack.length === 0;
-      const errMsg = (data.errors || ['Update failed']).join('; ');
-      inspStatus.textContent = errMsg;
-      setStatus(errMsg, false);
-      return false;
+    try {
+      const r = await fetch('/api/update_item', {
+        method: 'POST',
+        headers: {'Content-Type': 'application/json'},
+        body: JSON.stringify({id: itemId, patch}),
+      });
+      const data = await r.json();
+      if (!r.ok) {
+        if (didPushUndo) undoStack.pop();
+        btnUndo.disabled = undoStack.length === 0;
+        const errMsg = (data.errors || ['Update failed']).join('; ');
+        inspStatus.textContent = errMsg;
+        setStatus(errMsg, false);
+        return false;
+      }
+      if (data.spec) specObj = data.spec;
+      if (data.specText) specEditor.value = data.specText;
+      selectedId = itemId;
+      renderState(data);
+      const info = (data.node_map && data.node_map[itemId]) || {};
+      openInspector(itemId, info);
+      inspStatus.textContent = '✓ Saved';
+      setStatus(`✓ Updated ${itemId}`, true);
+      return true;
+    } finally {
+      updateInFlight = false;
+      if (btnInspApply) btnInspApply.disabled = false;
     }
-    if (data.spec) specObj = data.spec;
-    if (data.specText) specEditor.value = data.specText;
-    selectedId = itemId;
-    renderState(data);
-    const info = (data.node_map && data.node_map[itemId]) || {};
-    openInspector(itemId, info);
-    inspStatus.textContent = '✓ Saved';
-    setStatus(`✓ Updated ${itemId}`, true);
-    return true;
   }
 
   function applyInspectorForm() {
@@ -2583,13 +2754,15 @@ button.has-warns{border-color:var(--warn);background:var(--fill-warn)}
       sub: inspSub.value,
       dashed: !!inspDashed.checked,
     };
+    const origW = Math.round(info.w || 0);
+    const origH = Math.round(info.h || 0);
     if (!inspW.disabled && inspW.value !== '') {
       const wVal = Number(inspW.value);
-      if (Number.isFinite(wVal) && wVal > 0) patch.w = wVal;
+      if (Number.isFinite(wVal) && wVal > 0 && wVal !== origW) patch.w = wVal;
     }
     if (!inspH.disabled && inspH.value !== '') {
       const hVal = Number(inspH.value);
-      if (Number.isFinite(hVal) && hVal > 0) patch.h = hVal;
+      if (Number.isFinite(hVal) && hVal > 0 && hVal !== origH) patch.h = hVal;
     }
     postUpdateItem(selectedId, patch);
   }
@@ -2701,6 +2874,7 @@ button.has-warns{border-color:var(--warn);background:var(--fill-warn)}
       const data = await r.json();
       cachedTemplates = data.templates || [];
       tabTemplates.textContent = `Templates (${cachedTemplates.length})`;
+      tplSearch.placeholder = `Search ${cachedTemplates.length} templates by title, slug, or strategy...`;
       const strats = Array.from(new Set(cachedTemplates.map(t => t.strategy))).sort();
       tplStrategy.replaceChildren();
       const optAll = document.createElement('option');
@@ -2719,11 +2893,14 @@ button.has-warns{border-color:var(--warn);background:var(--fill-warn)}
 
   async function loadTemplateIntoCanvas(slug) {
     if (!specObj) await fetchSpec();
-    pushUndo();
+    const prevObj = specObj ? JSON.parse(JSON.stringify(specObj)) : null;
+    const prevText = specEditor.value;
+    const didPushUndo = !!specObj;
+    if (didPushUndo) pushUndo();
     const r = await fetch(`/api/templates?name=${encodeURIComponent(slug)}&standalone=1`);
     const data = await r.json();
     if (!r.ok || !data.spec) {
-      undoStack.pop();
+      if (didPushUndo) undoStack.pop();
       btnUndo.disabled = undoStack.length === 0;
       setStatus((data.errors || ['Failed to load template']).join('; '), false);
       return;
@@ -2738,7 +2915,9 @@ button.has-warns{border-color:var(--warn);background:var(--fill-warn)}
       setStatus(`✓ Loaded template ${slug}`, true);
       showToast(`✓ Loaded template "${data.title || slug}"`, true);
     } else {
-      undoStack.pop();
+      specObj = prevObj;
+      specEditor.value = prevText;
+      if (didPushUndo) undoStack.pop();
       btnUndo.disabled = undoStack.length === 0;
     }
   }
@@ -2865,9 +3044,12 @@ button.has-warns{border-color:var(--warn);background:var(--fill-warn)}
 
   async function insertPreset(p) {
     if (!specObj) await fetchSpec();
+    const prevObj = specObj ? JSON.parse(JSON.stringify(specObj)) : null;
+    const prevText = specEditor.value;
     if (!specObj || typeof specObj !== 'object') specObj = {elements: []};
     if (!Array.isArray(specObj.elements)) specObj.elements = [];
-    pushUndo();
+    const didPushUndo = !!specObj;
+    if (didPushUndo) pushUndo();
 
     const uid = nextUniqueId(p.name);
     const elem = Object.assign({}, p.snippet, {id: uid});
@@ -2899,6 +3081,11 @@ button.has-warns{border-color:var(--warn);background:var(--fill-warn)}
       if (editorPane.classList.contains('open')) {
         jumpToItemInEditor(uid, state && state.node_map && state.node_map[uid]);
       }
+    } else {
+      specObj = prevObj;
+      specEditor.value = prevText;
+      if (didPushUndo) undoStack.pop();
+      btnUndo.disabled = undoStack.length === 0;
     }
   }
 
@@ -2958,15 +3145,28 @@ button.has-warns{border-color:var(--warn);background:var(--fill-warn)}
     undoLast();
   });
   $('insp-close').addEventListener('click', () => closeInspector(true));
-  $('insp-apply').addEventListener('click', applyInspectorForm);
+  const btnInspApplyEl = $('insp-apply');
+  btnInspApplyEl.addEventListener('pointerdown', () => {
+    applyPointerPending = true;
+    setTimeout(() => { applyPointerPending = false; }, 400);
+  });
+  btnInspApplyEl.addEventListener('click', () => {
+    applyPointerPending = false;
+    applyInspectorForm();
+  });
   inspDashed.addEventListener('change', () => {
-    if (selectedId) postUpdateItem(selectedId, {dashed: !!inspDashed.checked});
+    if (selectedId && !applyPointerPending && !updateInFlight) {
+      postUpdateItem(selectedId, {dashed: !!inspDashed.checked});
+    }
   });
   for (const [dimKey, dimInp] of [['w', inspW], ['h', inspH]]) {
     dimInp.addEventListener('change', () => {
-      if (!selectedId || dimInp.disabled) return;
+      if (!selectedId || dimInp.disabled || applyPointerPending || updateInFlight) return;
+      if (document.activeElement === btnInspApplyEl) return;
+      const info = state && state.node_map && state.node_map[selectedId];
       const v = Number(dimInp.value);
-      if (Number.isFinite(v) && v > 0) {
+      const origDim = info ? Math.round((dimKey === 'w' ? info.w : info.h) || 0) : null;
+      if (Number.isFinite(v) && v > 0 && (origDim === null || v !== origDim)) {
         const p = {};
         p[dimKey] = v;
         postUpdateItem(selectedId, p);
@@ -3015,12 +3215,21 @@ button.has-warns{border-color:var(--warn);background:var(--fill-warn)}
   });
   $('btn-reload-spec').addEventListener('click', fetchSpec);
   btnSave.addEventListener('click', postSave);
-  $('btn-apply-spec').addEventListener('click', () => {
+  $('btn-apply-spec').addEventListener('click', async () => {
     try {
       const parsed = JSON.parse(specEditor.value);
-      pushUndo();
+      const prevObj = specObj ? JSON.parse(JSON.stringify(specObj)) : null;
+      const prevText = prevObj ? JSON.stringify(prevObj, null, 2) : specEditor.value;
+      const didPushUndo = !!specObj;
+      if (didPushUndo) pushUndo();
       specObj = parsed;
-      postRender({spec: parsed, specText: specEditor.value});
+      const ok = await postRender({spec: parsed, specText: specEditor.value});
+      if (!ok) {
+        specObj = prevObj;
+        specEditor.value = prevText;
+        if (didPushUndo) undoStack.pop();
+        btnUndo.disabled = undoStack.length === 0;
+      }
     } catch (err) {
       setStatus('Invalid JSON: ' + err.message, false);
     }
@@ -3093,6 +3302,7 @@ def render_studio_html(title: str = 'Excalidraw Studio') -> str:
         .replace('__PAL_OPTS__', pal_opts)
         .replace('__TOTAL_PRESETS__', str(len(VC.PRESETS)))
         .replace('__TOTAL_ALIASES__', str(len(VC.PRESET_ALIASES)))
+        .replace('__TOTAL_TEMPLATES__', str(len(_examples_template_map())))
     )
 
 
@@ -3101,13 +3311,64 @@ class _StudioHTTPServer(ThreadingHTTPServer):
     allow_reuse_address = True
     daemon_threads = True
 
-    def __init__(self, server_address, handler_cls, controller: StudioController):
+    def __init__(
+        self,
+        server_address,
+        handler_cls,
+        controller: StudioController,
+        *,
+        max_concurrent_requests: int = MAX_CONCURRENT_REQUESTS,
+    ):
         self.controller = controller
+        self._req_sem = threading.BoundedSemaphore(max(1, int(max_concurrent_requests)))
         super().__init__(server_address, handler_cls)
+
+    def process_request(self, request, client_address):
+        if not self._req_sem.acquire(blocking=False):
+            try:
+                request.settimeout(2.0)
+                body = b'{"ok":false,"errors":["Too many concurrent Studio requests"]}'
+                resp = (
+                    b'HTTP/1.1 503 Service Unavailable\r\n'
+                    b'Content-Type: application/json; charset=utf-8\r\n'
+                    b'Content-Length: ' + str(len(body)).encode('ascii') + b'\r\n'
+                    b'Cache-Control: no-store\r\n'
+                    b'X-Content-Type-Options: nosniff\r\n'
+                    b'X-Frame-Options: DENY\r\n'
+                    b'Referrer-Policy: no-referrer\r\n'
+                    b'Connection: close\r\n\r\n'
+                    + body
+                )
+                request.sendall(resp)
+            except OSError:
+                pass
+            finally:
+                self.shutdown_request(request)
+            return
+        try:
+            super().process_request(request, client_address)
+        except BaseException:
+            self._req_sem.release()
+            raise
+
+    def process_request_thread(self, request, client_address):
+        try:
+            super().process_request_thread(request, client_address)
+        finally:
+            self._req_sem.release()
 
 
 class _StudioHandler(BaseHTTPRequestHandler):
     protocol_version = 'HTTP/1.1'
+    request_timeout = STUDIO_REQUEST_TIMEOUT
+
+    def setup(self) -> None:
+        if self.request is not None:
+            try:
+                self.request.settimeout(self.request_timeout)
+            except OSError:
+                pass
+        super().setup()
 
     def log_message(self, format, *args):  # noqa: A002 - silence noisy stdout/stderr request logs
         return
@@ -3117,6 +3378,10 @@ class _StudioHandler(BaseHTTPRequestHandler):
         self.send_header('Content-Type', content_type)
         self.send_header('Content-Length', str(len(body)))
         self.send_header('Cache-Control', 'no-store')
+        self.send_header('X-Content-Type-Options', 'nosniff')
+        self.send_header('X-Frame-Options', 'DENY')
+        self.send_header('Referrer-Policy', 'no-referrer')
+        self.send_header('Content-Security-Policy', _STUDIO_CSP)
         if self.close_connection:
             self.send_header('Connection', 'close')
         self.end_headers()
@@ -3254,14 +3519,25 @@ class _StudioHandler(BaseHTTPRequestHandler):
             return
 
         if path == '/events':
-            self.send_response(HTTPStatus.OK)
-            self.send_header('Content-Type', 'text/event-stream; charset=utf-8')
-            self.send_header('Cache-Control', 'no-cache')
-            self.send_header('Connection', 'keep-alive')
-            self.end_headers()
-
             q = ctrl.subscribe()
+            if q is None:
+                self.close_connection = True
+                self._send_json(
+                    HTTPStatus.SERVICE_UNAVAILABLE,
+                    {'ok': False, 'errors': ['Too many concurrent SSE subscribers']},
+                )
+                return
+
             try:
+                self.send_response(HTTPStatus.OK)
+                self.send_header('Content-Type', 'text/event-stream; charset=utf-8')
+                self.send_header('Cache-Control', 'no-cache')
+                self.send_header('Connection', 'keep-alive')
+                self.send_header('X-Content-Type-Options', 'nosniff')
+                self.send_header('X-Frame-Options', 'DENY')
+                self.send_header('Referrer-Policy', 'no-referrer')
+                self.end_headers()
+
                 cur = ctrl.get_state()
                 init_ev = json.dumps({
                     'version': cur['version'],
@@ -3487,10 +3763,23 @@ class _StudioHandler(BaseHTTPRequestHandler):
 class StudioServer:
     """High-level wrapper managing `StudioController` + `ThreadingHTTPServer` lifecycle."""
 
-    def __init__(self, spec_source, *, host: str = '127.0.0.1', port: int = 4321, **ctrl_kwargs):
+    def __init__(
+        self,
+        spec_source,
+        *,
+        host: str = '127.0.0.1',
+        port: int = 4321,
+        max_concurrent_requests: int = MAX_CONCURRENT_REQUESTS,
+        **ctrl_kwargs,
+    ):
         self.controller = StudioController(spec_source, **ctrl_kwargs)
         try:
-            self.httpd = _StudioHTTPServer((host, int(port)), _StudioHandler, self.controller)
+            self.httpd = _StudioHTTPServer(
+                (host, int(port)),
+                _StudioHandler,
+                self.controller,
+                max_concurrent_requests=max_concurrent_requests,
+            )
         except BaseException:
             self.controller.close()
             raise

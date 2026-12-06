@@ -28,6 +28,7 @@ import ast
 from collections import Counter, OrderedDict, defaultdict
 import copy
 from dataclasses import dataclass, field
+import functools
 import html as _html
 import json
 import os
@@ -52,9 +53,11 @@ if _SCR_DIR not in sys.path:
 import ve_components as VC  # noqa: E402
 import ve_core as _vc  # noqa: E402
 from ve_core import COT, GOC_WEB, Loi, RenderContext, chet  # noqa: E402
+import ve_fs_guard as _vfg  # noqa: E402
 import ve_importers as _vi  # noqa: E402
 import ve_importers_infra as _vii  # noqa: E402
 import ve_schema as VS  # noqa: E402
+import ve_yaml as _vy  # noqa: E402
 
 
 # ───────────────────────── Constants & Hardening Defaults ─────────────────────────
@@ -577,68 +580,10 @@ def _escape_md_code(val: Any) -> str:
     return f'<code>{esc}</code>'
 
 
-def _os_root_symlink_aliases() -> tuple[pathlib.Path, ...]:
-    """Return OS root-level symlink aliases (e.g. macOS `/tmp` -> `/private/tmp`, `/var` -> `/private/var`)."""
-    if os.name == 'nt':
-        return ()
-    cands: list[pathlib.Path] = [pathlib.Path('/tmp'), pathlib.Path('/var')]
-    for base in (tempfile.gettempdir(), os.getcwd()):
-        p = pathlib.Path(os.path.abspath(base))
-        for anc in p.parents:
-            if len(anc.parts) == 2 and anc.parts[0] == '/' and anc not in cands:
-                cands.append(anc)
-    return tuple(cands)
-
-
-def _validate_out_dir_no_symlinks(out_dir: str | pathlib.Path) -> pathlib.Path:
-    """Validate `out_dir` components via `os.lstat()` BEFORE `.resolve()`/`mkdir()` (exempting OS root aliases)."""
-    p = pathlib.Path(out_dir)
-    if '\x00' in str(p):
-        raise ValueError('out_dir contains NUL byte')
-    raw_cwd = pathlib.Path(os.path.abspath(os.getcwd()))
-    raw_joined = p if p.is_absolute() else (raw_cwd / p)
-    os_aliases = _os_root_symlink_aliases()
-
-    parts = raw_joined.parts
-    if parts:
-        cur = pathlib.Path(parts[0])
-        eff = [idx for idx in range(1, len(parts)) if parts[idx] != '.']
-        last_idx = eff[-1] if eff else 0
-        for idx in range(1, len(parts)):
-            part = parts[idx]
-            if part == '.':
-                continue
-            if part == '..':
-                cur = cur.parent
-                continue
-            cur = cur / part
-            is_leaf = (idx == last_idx)
-            try:
-                st = os.lstat(cur)
-            except FileNotFoundError:
-                break
-            except OSError as exc:
-                raise ValueError(f'Unsafe out_dir component ({cur}): {exc}') from exc
-            if stat.S_ISLNK(st.st_mode):
-                exempt = (
-                    not is_leaf
-                    and cur in os_aliases
-                    and not (cur == raw_cwd or cur.is_relative_to(raw_cwd))
-                )
-                if not exempt:
-                    raise ValueError(f'Refusing to write scan pack through symlink out_dir: {cur}')
-
-    norm_leaf = pathlib.Path(os.path.abspath(str(raw_joined)))
-    try:
-        st_leaf = os.lstat(norm_leaf)
-    except FileNotFoundError:
-        st_leaf = None
-    except OSError as exc:
-        raise ValueError(f'Unsafe out_dir ({norm_leaf}): {exc}') from exc
-    if st_leaf is not None and stat.S_ISLNK(st_leaf.st_mode):
-        raise ValueError(f'Refusing to write scan pack to symlink out_dir: {norm_leaf}')
-
-    return norm_leaf.resolve()
+_validate_out_dir_no_symlinks = functools.partial(
+    _vfg.validate_no_symlink_path,
+    label='out_dir',
+)
 
 def _slugify_anchor(text: str) -> str:
     s = re.sub(r'[^\w\s-]', '', text.lower()).strip()
@@ -1159,9 +1104,10 @@ def _extract_compose_overview_services(text: str, rel_posix: str) -> list[dict[s
     """Lightweight extraction of service names & inferred presets from Docker Compose."""
     out: list[dict[str, str]] = []
     try:
-        data = _vi._parse_yaml_subset(_vi._strip_code_fence(text))
+        parsed = _vy.parse_yaml(text)
     except Exception:
         return out
+    data = parsed if isinstance(parsed, dict) else {}
     services = data.get('services')
     if not isinstance(services, dict):
         return out
@@ -1202,7 +1148,14 @@ def _extract_k8s_overview_services(text: str, rel_posix: str) -> list[dict[str, 
         elif kind in ('deployment', 'statefulset', 'daemonset', 'cronjob'):
             image = ''
             spec = doc.get('spec') if isinstance(doc.get('spec'), dict) else {}
-            tpl = spec.get('template') if isinstance(spec.get('template'), dict) else {}
+            if kind == 'cronjob':
+                job_tpl = spec.get('jobTemplate') if isinstance(spec.get('jobTemplate'), dict) else {}
+                job_spec = job_tpl.get('spec') if isinstance(job_tpl.get('spec'), dict) else {}
+                tpl = job_spec.get('template') if isinstance(job_spec.get('template'), dict) else {}
+                if not tpl and isinstance(spec.get('template'), dict):
+                    tpl = spec['template']
+            else:
+                tpl = spec.get('template') if isinstance(spec.get('template'), dict) else {}
             pspec = tpl.get('spec') if isinstance(tpl.get('spec'), dict) else {}
             containers = pspec.get('containers')
             if isinstance(containers, list) and containers and isinstance(containers[0], dict):
@@ -2199,7 +2152,8 @@ def _build_overview_spec(inv: RepoInventory) -> dict[str, Any]:
     # Clients -> Gateways -> Backends (or Clients -> Backends directly)
     if client_ids and gw_ids:
         for cid in client_ids:
-            _add_edge(cid, gw_ids[0])
+            for gid in gw_ids:
+                _add_edge(cid, gid)
         for gid in gw_ids:
             for bid in backend_ids:
                 _add_edge(gid, bid)
@@ -2207,8 +2161,7 @@ def _build_overview_spec(inv: RepoInventory) -> dict[str, Any]:
         for cid in client_ids:
             _add_edge(cid, backend_ids[0])
         for extra_bid in backend_ids[1:]:
-            if not rt_ids:
-                _add_edge(client_ids[0], extra_bid)
+            _add_edge(client_ids[0], extra_bid)
     elif client_ids and (data_ids or rt_ids):
         for cid in client_ids:
             for did in (data_ids or rt_ids)[:2]:
@@ -2224,8 +2177,9 @@ def _build_overview_spec(inv: RepoInventory) -> dict[str, Any]:
         for qid in queue_ids:
             _add_edge(primary_backend, qid)
         if queue_ids and worker_ids:
-            for wid in worker_ids:
-                _add_edge(queue_ids[0], wid)
+            for qid in queue_ids:
+                for wid in worker_ids:
+                    _add_edge(qid, wid)
         elif worker_ids:
             for wid in worker_ids:
                 _add_edge(primary_backend, wid)
@@ -2702,8 +2656,14 @@ def write_scan_pack(
         spec_copy = copy.deepcopy(raw_spec)
         if style is not None:
             spec_copy['style'] = style
-        if pal_arg is not None and isinstance(pal_arg, (str, dict)):
-            spec_copy['palette'] = copy.deepcopy(pal_arg)
+        if pal_arg is not None:
+            if isinstance(pal_arg, str) and pal_arg.strip() in VS.PALETTES:
+                spec_copy['palette'] = pal_arg.strip()
+            elif cli_pal is not None:
+                # Embed resolved custom palette dict so saved JSON specs stay self-contained & re-renderable
+                spec_copy['palette'] = copy.deepcopy(cli_pal)
+            elif isinstance(pal_arg, dict):
+                spec_copy['palette'] = copy.deepcopy(pal_arg)
         if target is not None:
             spec_copy['target'] = target
 
