@@ -293,6 +293,179 @@ def _record_routed_segments(pts, existing_segments, record_segments):
         existing_segments.extend(polyline_segments(pts))
 
 
+def _partition_ortho_segments(existing_segments):
+    """Split `existing_segments` into axis-aligned `(coord, lo, hi)` horizontal and vertical lists."""
+    horiz = []
+    vert = []
+    if not existing_segments:
+        return horiz, vert
+    for seg in existing_segments:
+        if not isinstance(seg, (tuple, list)) or len(seg) < 2:
+            continue
+        q0, q1 = seg[0], seg[1]
+        if not (isinstance(q0, (tuple, list)) and isinstance(q1, (tuple, list)) and len(q0) == 2 and len(q1) == 2):
+            continue
+        x0, y0 = float(q0[0]), float(q0[1])
+        x1, y1 = float(q1[0]), float(q1[1])
+        if math.hypot(x1 - x0, y1 - y0) < 2.0:
+            continue
+        if abs(y1 - y0) < 1.0:
+            horiz.append(((y0 + y1) * 0.5, min(x0, x1), max(x0, x1)))
+        elif abs(x1 - x0) < 1.0:
+            vert.append(((x0 + x1) * 0.5, min(y0, y1), max(y0, y1)))
+    return horiz, vert
+
+
+def parallel_overlap_metrics(pts, existing_segments, tol=10.0, min_overlap=8.0):
+    """Return `(overlap_count, total_overlap_len)` for axis-aligned segments in `pts` vs `existing_segments`."""
+    if not pts or len(pts) < 2 or not existing_segments:
+        return 0, 0.0
+    exist_h, exist_v = _partition_ortho_segments(existing_segments)
+    if not exist_h and not exist_v:
+        return 0, 0.0
+    cnt = 0
+    tot_ov = 0.0
+    for k in range(len(pts) - 1):
+        x0, y0 = float(pts[k][0]), float(pts[k][1])
+        x1, y1 = float(pts[k + 1][0]), float(pts[k + 1][1])
+        if math.hypot(x1 - x0, y1 - y0) < 2.0:
+            continue
+        if abs(y1 - y0) < 1.0:
+            y = (y0 + y1) * 0.5
+            xa, xb = (x0, x1) if x0 <= x1 else (x1, x0)
+            for ey, ex0, ex1 in exist_h:
+                if abs(y - ey) < tol:
+                    ov = min(xb, ex1) - max(xa, ex0)
+                    if ov > min_overlap:
+                        cnt += 1
+                        tot_ov += ov
+        elif abs(x1 - x0) < 1.0:
+            x = (x0 + x1) * 0.5
+            ya, yb = (y0, y1) if y0 <= y1 else (y1, y0)
+            for ex, ey0, ey1 in exist_v:
+                if abs(x - ex) < tol:
+                    ov = min(yb, ey1) - max(ya, ey0)
+                    if ov > min_overlap:
+                        cnt += 1
+                        tot_ov += ov
+    return cnt, tot_ov
+
+
+def parallel_overlap_penalty(pts, existing_segments, tol=10.0, min_overlap=8.0):
+    """Scalar cost penalty when `pts` runs parallel on top of already-routed segments."""
+    cnt, tot_ov = parallel_overlap_metrics(pts, existing_segments, tol=tol, min_overlap=min_overlap)
+    if cnt == 0:
+        return 0.0
+    return cnt * 180.0 + tot_ov * 3.0
+
+
+def _count_segment_crossings(pts, existing_segments):
+    """Count strict interior crossings between `pts` and `existing_segments`."""
+    if not pts or len(pts) < 2 or not existing_segments:
+        return 0
+    hits = 0
+    for k in range(len(pts) - 1):
+        p0, p1 = pts[k], pts[k + 1]
+        for seg in existing_segments:
+            if not isinstance(seg, (tuple, list)) or len(seg) < 2:
+                continue
+            if _seg_intersect(p0, p1, seg[0], seg[1], end_margin=6.0) is not None:
+                hits += 1
+    return hits
+
+
+def pick_clear_mid_coord(
+    axis,
+    base_mid,
+    p_pt,
+    q_pt,
+    existing_segments,
+    *,
+    obstacles=None,
+    a=None,
+    b=None,
+    xuyen_fn=None,
+    step=14.0,
+    tol=10.0,
+    end_margin=16.0,
+):
+    """Choose the nearest clean channel lane for an `hvh` (`axis='V'`) or `vhv` (`axis='H'`) middle leg.
+
+    Returns `base_mid` unchanged when it already has zero parallel overlap with `existing_segments`
+    or when the corridor between `p_pt` and `q_pt` has no room to offset.
+    """
+    if not existing_segments:
+        return base_mid
+    px, py = float(p_pt[0]), float(p_pt[1])
+    qx, qy = float(q_pt[0]), float(q_pt[1])
+    if axis == 'V':
+        if abs(qy - py) <= 8.0:
+            return base_mid
+        a_lo, a_hi = (px, qx) if px <= qx else (qx, px)
+    else:
+        if abs(qx - px) <= 8.0:
+            return base_mid
+        a_lo, a_hi = (py, qy) if py <= qy else (qy, py)
+
+    corridor = a_hi - a_lo
+    if corridor < 12.0:
+        return base_mid
+
+    def _build_pts(c):
+        if axis == 'V':
+            return [(px, py), (c, py), (c, qy), (qx, qy)]
+        return [(px, py), (px, c), (qx, c), (qx, qy)]
+
+    def _eval_cand(c):
+        cand_pts = _build_pts(c)
+        obs_hit = 0
+        if obstacles is not None and xuyen_fn is not None and a is not None and b is not None:
+            if xuyen_fn(cand_pts, a, b, obstacles, co=-8) is not None:
+                obs_hit = 1
+        ov_cnt, ov_len = parallel_overlap_metrics(cand_pts, existing_segments, tol=tol)
+        return (obs_hit, ov_cnt, round(ov_len, 2), round(abs(c - base_mid), 2))
+
+    base_score = _eval_cand(base_mid)
+    if base_score[0] == 0 and base_score[1] == 0:
+        return base_mid
+
+    eff_margin = min(float(end_margin), corridor * 0.22)
+    lo_bound = a_lo + eff_margin
+    hi_bound = a_hi - eff_margin
+    usable = hi_bound - lo_bound
+    if usable < 6.0:
+        return base_mid
+
+    eff_step = float(step)
+    if usable < eff_step and usable >= 10.0:
+        eff_step = max(10.0, usable * 0.45)
+
+    max_k = max(1, int(usable // max(eff_step, 1.0)) + 1)
+    cands = []
+    for k in range(1, min(max_k, 16) + 1):
+        for sign in (1.0, -1.0):
+            c = base_mid + sign * k * eff_step
+            if lo_bound - 0.5 <= c <= hi_bound + 0.5:
+                cands.append(c)
+    # Include tight-corridor third points when multiple lanes share a narrow gap
+    if usable >= 16.0:
+        for frac in (0.25, 0.75, 0.15, 0.85):
+            c = lo_bound + usable * frac
+            if all(abs(c - prev) > 3.0 for prev in cands) and abs(c - base_mid) > 3.0:
+                cands.append(c)
+
+    best_c = base_mid
+    best_score = base_score
+    for c in cands:
+        sc = _eval_cand(c)
+        if sc < best_score:
+            best_score = sc
+            best_c = c
+            if sc[0] == 0 and sc[1] == 0:
+                break
+    return best_c
+
+
 def _try_astar_route(e, a, b, than, *, existing_segments=None, hinh=None, allow_strip_spread=True):
     """Invoke `ve_routing.route_arrow_astar` for arrow spec `e` between shapes `a` and `b`."""
     frm_id = e.get('from') or '__src'
@@ -428,9 +601,11 @@ def auto_route_arrow(
         )
 
     base = {k: v for k, v in e.items() if k not in ('route', 'shift', 'bend', 'clearance')}
-    # 1. Straight path first if completely unobstructed
+    # 1. Straight path first if completely unobstructed and not stacked on an existing arrow
     p_str, _ = base_duong(base, a, b)
-    if xuyen_fn(p_str, a, b, than, co=-8) is None:
+    str_clear = xuyen_fn(p_str, a, b, than, co=-8) is None
+    str_par_pen = parallel_overlap_penalty(p_str, existing_segments, tol=10.0) if existing_segments else 0.0
+    if str_clear and str_par_pen == 0.0:
         _record_routed_segments(p_str, existing_segments, record_segments)
         return p_str, False
 
@@ -455,34 +630,50 @@ def auto_route_arrow(
         primary = ('vhv', 'vh', 'hv', 'hvh')
         u_dirs = ('u-left', 'u-right', 'u-top', 'u-bottom')
 
-    for r in primary:
-        cands.append({'route': r})
-    for sh in (-44, 44, -88, 88, -132, 132):
-        cands.append({'route': 'hvh' if horiz else 'vhv', 'shift': sh})
+    ortho_cands = [{'route': r} for r in primary]
+    for sh in (-16, 16, -32, 32, -48, 48, -64, 64, -96, 96, -132, 132):
+        ortho_cands.append({'route': 'hvh' if horiz else 'vhv', 'shift': sh})
+    if existing_segments:
+        for sh in (-16, 16, -32, 32, -48, 48):
+            ortho_cands.append({'route': 'vhv' if horiz else 'hvh', 'shift': sh})
+
+    has_spread = bool(base.get('_spread_from') or base.get('_spread_to'))
+    if has_spread:
+        for oc in ortho_cands:
+            cands.append((base, oc))
+    for oc in ortho_cands:
+        cands.append((alt_base, oc))
     for u in u_dirs:
-        for clr in (36, 68, 104, 144):
-            cands.append({'route': u, 'clearance': clr})
+        for clr in (36, 54, 72, 92, 114, 144):
+            cands.append((alt_base, {'route': u, 'clearance': clr}))
 
     best = None
     best_len = 1e18
-    for cand in cands:
-        spec_c = dict(alt_base, **cand)
+    best_par_pen = 1e18
+    if str_clear:
+        str_cross_pen = (_count_segment_crossings(p_str, existing_segments) * 90.0) if existing_segments else 0.0
+        best = (p_str, False)
+        best_len = path_length(p_str) + str_par_pen + str_cross_pen
+        best_par_pen = str_par_pen
+
+    for src_base, cand in cands:
+        spec_c = dict(src_base, **cand)
         pts, sharp = base_duong(spec_c, a, b)
         if _slides_along_border(pts, a, b):
             continue
         if xuyen_fn(pts, a, b, than, co=-10) is None:
-            score = path_length(pts) + (len(pts) - 2) * 14
+            par_pen = parallel_overlap_penalty(pts, existing_segments, tol=10.0) if existing_segments else 0.0
+            cross_pen = (_count_segment_crossings(pts, existing_segments) * 90.0) if existing_segments else 0.0
+            score = path_length(pts) + (len(pts) - 2) * 14 + par_pen + cross_pen
             if score < best_len:
                 best_len = score
                 best = (pts, sharp)
-    if best is not None:
-        _record_routed_segments(best[0], existing_segments, record_segments)
-        return best
+                best_par_pen = par_pen
 
-    # Intelligent Orthogonal A* fallback when standard templates + shifts + U-turns still pierce an obstacle
-    if not _skip_astar:
+    # If templates still leave a parallel overlap or found no clear route, consult Orthogonal A*
+    if not _skip_astar and (best is None or best_par_pen > 0.0):
         astar_pts = _try_astar_route(
-            alt_base,
+            base if has_spread else alt_base,
             a,
             b,
             than,
@@ -491,8 +682,17 @@ def auto_route_arrow(
             allow_strip_spread=True,
         )
         if astar_pts is not None and xuyen_fn(astar_pts, a, b, than, co=0) is None:
-            _record_routed_segments(astar_pts, existing_segments, record_segments)
-            return astar_pts, True
+            a_par_pen = parallel_overlap_penalty(astar_pts, existing_segments, tol=10.0) if existing_segments else 0.0
+            a_cross_pen = (_count_segment_crossings(astar_pts, existing_segments) * 90.0) if existing_segments else 0.0
+            a_score = path_length(astar_pts) + (len(astar_pts) - 2) * 14 + a_par_pen + a_cross_pen
+            if best is None or a_score < best_len:
+                best = (astar_pts, True)
+                best_len = a_score
+                best_par_pen = a_par_pen
+
+    if best is not None:
+        _record_routed_segments(best[0], existing_segments, record_segments)
+        return best
 
     # Fallback: curved bend detours -- test sampled quadratic Bezier curve (not just control polygon)
     for bnd in (55, -55, 95, -95, 145, -145, 200, -200):

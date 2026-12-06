@@ -1451,7 +1451,7 @@ def m_sequence(e):
 
 def m_tree(e):
     nw, nh = e.get('nw', 110), e.get('nh', 44)
-    dx, dy = e.get('dx', 26), e.get('dy', 64)
+    dx, dy = e.get('dx', 36), e.get('dy', 80)
     ngang = e.get('dir') == 'right'
     out, dem = [], [0]
 
@@ -1674,10 +1674,10 @@ def m_swimlane(e):
     if is_horiz:
         head_w = max(e.get('headW', e.get('labelW', 120)),
                      round(max(_w_txt(ln['label'], 17) for ln in lanes) + 28))
-        base_col_w = e.get('colW', e.get('laneW', 195))
+        base_col_w = e.get('colW', e.get('laneW', 215))
         max_node_w = max([co(n)[0] for n in nodes] + [0])
-        col_w = max(base_col_w, max_node_w + 52)
-        base_lane_h = e.get('laneH', e.get('rowH', 112))
+        col_w = max(base_col_w, max_node_w + 64)
+        base_lane_h = e.get('laneH', e.get('rowH', 128))
         lane_min_h = {}
         for ln in lanes:
             lane_min_h[ln['id']] = ln.get('h', base_lane_h)
@@ -1756,7 +1756,7 @@ def m_swimlane(e):
         return out
 
     # Vertical swimlane (default — 100% backward-compatible)
-    rh = e.get('rowH', 110)
+    rh = e.get('rowH', 128)
     hh = max(e.get('headH', 40), round(max(ln['label'].count('\n') + 1 for ln in lanes) * 17 * 1.35 + 14))
     out, x, cx, li = [], e['x'], {}, {}
     day = e['y'] + hh
@@ -1765,7 +1765,7 @@ def m_swimlane(e):
         day = max(day, e['y'] + hh + 8 + n.get('row', 0) * rh + rh / 2 + n.get('dy', 0) + h / 2 + _below_pad(n))
     H = day - e['y'] + 26
     for k, ln in enumerate(lanes):
-        w = ln.get('w', e.get('laneW', 190))
+        w = ln.get('w', e.get('laneW', 210))
         cx[ln['id']], li[ln['id']] = x + w / 2, k
         out.append(_khung({'x': x, 'y': e['y'], 'w': w, 'h': hh, 'text': ln['label'], 'size': 17,
                            'color': ln.get('color', 'ink')}))
@@ -1886,7 +1886,7 @@ def m_flow(e):
     real example beside it."""
     steps, fid = e['steps'], e['id']
     ts, ds = e.get('size', 17), e.get('textSize', 15)
-    x, y, gap, out = e['x'], e['y'], e.get('gap', 44), []
+    x, y, gap, out = e['x'], e['y'], e.get('gap', 56), []
     if e.get('title'):
         out.append({'t': 'text', 'x': x, 'y': y, 'text': e['title'], 'size': 17, 'color': 'muted'})
         y += 36
@@ -2361,7 +2361,7 @@ def _co_phan_tu(k, *, with_overhang=False):
 
 def m_row(e):
     """Lay child elements out in an evenly spaced row (or column): no hand-computed x,y."""
-    col, gap = e['t'] == 'col', e.get('gap', 60)
+    col, gap = e['t'] == 'col', e.get('gap', 76)
     chay, out = (e['y'] if col else e['x']), []
     kids = e['elements']
     sizes = [_co_phan_tu(k, with_overhang=True) for k in kids]
@@ -3142,9 +3142,19 @@ def _duong(e, a, b, than=None, *, existing_segments=None, hinh=None):
             mid = [(p[0], q[1])]
         elif r == 'hvh':
             mx = (p[0] + q[0]) / 2 + e.get('shift', 0)
+            if 'shift' not in e and existing_segments:
+                mx = VCONN.pick_clear_mid_coord(
+                    'V', mx, p, q, existing_segments,
+                    obstacles=than, a=a, b=b, xuyen_fn=_xuyen,
+                )
             mid = [(mx, p[1]), (mx, q[1])]
         else:
             my = (p[1] + q[1]) / 2 + e.get('shift', 0)
+            if 'shift' not in e and existing_segments:
+                my = VCONN.pick_clear_mid_coord(
+                    'H', my, p, q, existing_segments,
+                    obstacles=than, a=a, b=b, xuyen_fn=_xuyen,
+                )
             mid = [(p[0], my), (q[0], my)]
         p = lui(p, mid[0]) if math.hypot(mid[0][0] - p[0], mid[0][1] - p[1]) >= 1e-3 else lui(p, q)
         q = lui(q, mid[-1]) if math.hypot(mid[-1][0] - q[0], mid[-1][1] - q[1]) >= 1e-3 else lui(q, p)

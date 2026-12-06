@@ -50,7 +50,7 @@ BEND_PENALTY = 45.0
 CROSSING_PENALTY = 120.0
 PARALLEL_OVERLAP_BASE = 160.0
 PARALLEL_OVERLAP_PER_PX = 2.5
-PARALLEL_PROXIMITY_TOL = 6.0
+PARALLEL_PROXIMITY_TOL = 9.0
 SOFT_CLEARANCE_BASE = 28.0
 SOFT_CLEARANCE_PER_PX = 1.5
 
@@ -301,7 +301,7 @@ def _build_visibility_grid(
 ) -> tuple[list[float], list[float]]:
     """Construct compact non-uniform orthogonal Hanan/visibility coordinates `(xs, ys)`."""
     clr = max(clearance, 2.0)
-    track_step = max(8.0, min(14.0, clr * 0.85))
+    track_step = max(12.0, min(16.0, clr * 0.9))
 
     req_x = [p0[0], p1[0], s0[0], s1[0]]
     req_y = [p0[1], p1[1], s0[1], s1[1]]
@@ -341,18 +341,24 @@ def _build_visibility_grid(
     opt_x.extend([env_min_x - clr - track_step, env_max_x + clr + track_step])
     opt_y.extend([env_min_y - clr - track_step, env_max_y + clr + track_step])
 
-    # Corridor centerlines between narrow adjacent obstacle gaps (0 < gap < 2 * clr)
+    # Corridor centerlines and multi-lane tracks between narrow adjacent obstacle gaps (0 < gap < 2.2 * clr)
     if len(obstacles) >= 2:
         x_edges = sorted({ox0 for ox0, _, _, _ in obstacles} | {ox1 for _, _, ox1, _ in obstacles})
         for i in range(len(x_edges) - 1):
             gap = x_edges[i + 1] - x_edges[i]
             if 1.0 < gap < 2.2 * clr:
                 opt_x.append((x_edges[i] + x_edges[i + 1]) * 0.5)
+                if gap >= 16.0:
+                    opt_x.append(x_edges[i] + gap / 3.0)
+                    opt_x.append(x_edges[i] + 2.0 * gap / 3.0)
         y_edges = sorted({oy0 for _, oy0, _, _ in obstacles} | {oy1 for _, _, _, oy1 in obstacles})
         for i in range(len(y_edges) - 1):
             gap = y_edges[i + 1] - y_edges[i]
             if 1.0 < gap < 2.2 * clr:
                 opt_y.append((y_edges[i] + y_edges[i + 1]) * 0.5)
+                if gap >= 16.0:
+                    opt_y.append(y_edges[i] + gap / 3.0)
+                    opt_y.append(y_edges[i] + 2.0 * gap / 3.0)
 
     # Shifted parallel corridor tracks so bundled arrows separate onto distinct non-overlapping lanes
     if exist_h:
