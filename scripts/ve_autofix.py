@@ -30,6 +30,7 @@ _ENG_DIR = str(_ROOT_DIR / 'engine')
 if _ENG_DIR not in sys.path:
     sys.path.insert(0, _ENG_DIR)
 
+import ve_autolayout as VAL  # noqa: E402
 import ve_connectors as VCONN  # noqa: E402
 import ve_core as _vc  # noqa: E402
 import ve_layout as VLAY  # noqa: E402
@@ -61,6 +62,10 @@ _REL_POS_KEYS = frozenset(VLAY.REL_KEYS)
 # Regex parsers for actionable hints inside `ve_lint.soat()` messages
 _RE_LAB_AT_LEAST_DY = re.compile(r'labelDy(?:\s+of)?\s+at\s+least\s+(\d+(?:\.\d+)?)|at\s+least\s+(\d+(?:\.\d+)?)\s+units\s+of\s+labelDy', re.I)
 _RE_LAB_AT_LEAST_DX = re.compile(r'labelDx\s+at\s+least\s+(\d+(?:\.\d+)?)', re.I)
+_RE_LABEL_SPANS = re.compile(r'spans\s+(\d+(?:\.\d+)?)\s+along\s+an\s+arrow\s+only\s+(\d+(?:\.\d+)?)\s+long', re.I)
+_RE_LABEL_OVERLAPS_HEAD = re.compile(r'\((\d+(?:\.\d+)?)\s+along\s+a\s+(\d+(?:\.\d+)?)-long\s+arrow\)\s+overlaps\s+its\s+own\s+arrowhead', re.I)
+_RE_ARROW_TOO_SHORT = re.compile(r'^arrow (\S+) → (\S+) is only (\d+(?:\.\d+)?) long for (\d+) head\(s\)')
+_RE_WIDTH_TOO_WIDE = re.compile(r'too\s+wide|text\s+shrinks\s+to\s+0\.\d+|smallest\s+text\s+[\d.]+px\s*\([^)]*\)\s*is\s+below', re.I)
 _RE_SHAPE_GREW = re.compile(r"^shape '([^']+)' grew from (\d+)×(\d+) to (\d+)×(\d+)")
 _RE_SHAPE_WRAPPED = re.compile(r"in shape '([^']+)' wrapped .*?widen `w` \(`cw`\) to about (\d+)")
 _RE_ROUTE_SLIDE = re.compile(r"^arrow (\S+) → (\S+) uses route='(hv|vh)' .*?: use '(vhv|hvh)'")
@@ -69,6 +74,13 @@ _RE_TEXT_OVERLAP = re.compile(r"^text “([^”]+)” overlaps text “([^”]+)
 _RE_TEXT_BORDER = re.compile(r"^text “([^”]+)” (?:straddles|crosses|touches) the border of shape '([^']+)'[^:]*:\s*(.+)$")
 _RE_COORD_SUGGEST = re.compile(r'([xy])≈(-?\d+(?:\.\d+)?)')
 _RE_QUOTED_KV = re.compile(r'"(\w+)":\s*("(?:[^"]*)"|-?\d+(?:\.\d+)?)')
+
+# Composite/macro types whose full X-span must never be split during horizontal gap compaction
+_ATOMIC_HORIZONTAL_TYPES = frozenset({
+    'group', 'row', 'col', 'table', 'cells', 'grid', 'sequence', 'swimlane',
+    'lanes', 'tree', 'flow', 'gantt', 'mindmap', 'plot', 'bar', 'donut', 'legend',
+})
+_CONTAINER_BG_TYPES = frozenset({'frame', 'cloudzone'})
 
 
 # ───────────────────────── Public Dataclasses ─────────────────────────
@@ -368,6 +380,19 @@ class _TightBoxIssue:
 
 
 @dataclass
+class _ScaleMetrics:
+    diagram_w: float
+    diagram_h: float
+    col: float
+    max_w: float
+    max_h: float
+    scale: float
+    min_font: float
+    min_font_text: str
+    smallest_px: float
+
+
+@dataclass
 class _EvalReport:
     compile_error: str | None = None
     hard_errors: list[str] = field(default_factory=list)
@@ -383,6 +408,7 @@ class _EvalReport:
     overlaps: list[_OverlapIssue] = field(default_factory=list)
     tight_boxes: list[_TightBoxIssue] = field(default_factory=list)
     neg_bounds: tuple[float, float] | None = None
+    scale_metrics: _ScaleMetrics | None = None
 
     @property
     def all_warnings(self) -> list[str]:
@@ -667,9 +693,7 @@ def _check_negative_coords(
     """Detect explicit negative coordinates on standalone (non-extends, non-DAG) specs."""
     if spec.get('extends'):
         return None, []
-    lay = spec.get('layout')
-    lay_mode = lay.get('mode') if isinstance(lay, dict) else (lay if isinstance(lay, str) else None)
-    if lay_mode in ('dag-lr', 'dag-tb'):
+    if _get_dag_layout_mode(spec) is not None:
         return None, []
 
     min_x = 0.0
@@ -705,6 +729,140 @@ def _check_negative_coords(
     return None, []
 
 
+def _get_dag_layout_mode(spec: dict[str, Any]) -> str | None:
+    """Return normalized DAG layout mode (`'dag-lr'`, `'dag-tb'`, `'dag-auto'`) or None."""
+    lay = spec.get('layout')
+    if isinstance(lay, str):
+        m = lay.strip().lower()
+        return m if m in ('dag-lr', 'dag-tb', 'dag-auto') else None
+    if isinstance(lay, dict):
+        m = str(lay.get('mode', 'dag-lr')).strip().lower()
+        return m if m in ('dag-lr', 'dag-tb', 'dag-auto') else None
+    return None
+
+
+def _compute_scale_metrics(
+    spec: dict[str, Any],
+    conv: list[dict],
+    active_ctx: _vc.RenderContext,
+) -> _ScaleMetrics:
+    """Estimate rendered SVG dimensions, column scale factor, and smallest rendered text size (px)."""
+    raw_col = spec.get('col')
+    if _is_num(raw_col) and float(raw_col) > 0:
+        col = float(raw_col)
+        max_w = round(col / 0.75)
+    else:
+        col = float(active_ctx.cot or _vc.COT)
+        max_w = float(active_ctx.max_w or _vc.MAN_RONG)
+    max_h = float(active_ctx.max_h or _vc.MAN_CAO)
+
+    xs: list[float] = []
+    ys: list[float] = []
+    min_font = float('inf')
+    min_font_text = ''
+    for e in conv:
+        if e.get('isDeleted'):
+            continue
+        pts = e.get('points')
+        if pts:
+            ex, ey = float(e.get('x', 0.0)), float(e.get('y', 0.0))
+            for q in pts:
+                xs.append(ex + float(q[0]))
+                ys.append(ey + float(q[1]))
+        else:
+            ex, ey = float(e.get('x', 0.0)), float(e.get('y', 0.0))
+            ew, eh = float(e.get('width', 0.0)), float(e.get('height', 0.0))
+            xs.extend((ex, ex + ew))
+            ys.extend((ey, ey + eh))
+        if e.get('type') == 'text' and str(e.get('text', '')).strip():
+            fs = float(e.get('fontSize', 16.0))
+            if fs < min_font:
+                min_font = fs
+                min_font_text = str(e.get('text', '')).replace('\n', ' ')[:24]
+
+    diagram_w = max(1.0, (max(xs) - min(xs) + 32.0)) if xs else 1.0
+    diagram_h = max(1.0, (max(ys) - min(ys) + 32.0)) if ys else 1.0
+    scale = min(1.0, col / diagram_w)
+    smallest_px = (min_font * scale) if min_font < float('inf') else 99.0
+    return _ScaleMetrics(
+        diagram_w=diagram_w,
+        diagram_h=diagram_h,
+        col=col,
+        max_w=max_w,
+        max_h=max_h,
+        scale=scale,
+        min_font=(min_font if min_font < float('inf') else 16.0),
+        min_font_text=min_font_text,
+        smallest_px=smallest_px,
+    )
+
+
+def _check_conservative_er_end_warnings(
+    sk: list[dict],
+    raw: list[dict],
+    existing: list[str],
+) -> list[str]:
+    """Check ER zero-one/zero-many ring and crow's-foot end clearance against conservative `_synth_conv`
+    widths so specs like `24-er-crowfoot.json` match `ve.py --dry-run` warnings cleanly."""
+    has_er = any(
+        str(s.get('id', '')).startswith('_zero')
+        or str(s.get('endArrowhead') or '').startswith('crowfoot')
+        or str(s.get('startArrowhead') or '').startswith('crowfoot')
+        for s in sk
+    )
+    if not has_er:
+        return []
+    synth = _vl._synth_conv(sk, raw)
+    alltext = [e for e in synth if e.get('type') == 'text' and not e.get('isDeleted')]
+    free = [e for e in alltext if not e.get('containerId')]
+    seen = set(existing)
+    extra: list[str] = []
+
+    def _giao(p: dict, q: dict) -> float:
+        w = min(p['x'] + p['width'], q['x'] + q['width']) - max(p['x'], q['x'])
+        h = min(p['y'] + p['height'], q['y'] + q['height']) - max(p['y'], q['y'])
+        return max(w, 0.0) * max(h, 0.0)
+
+    for r in (e for e in synth if e.get('type') == 'ellipse' and str(e.get('id', '')).startswith('_zero')):
+        vong = {'x': r['x'] - 3, 'y': r['y'] - 3, 'width': r['width'] + 6, 'height': r['height'] + 6}
+        for f in alltext:
+            if _giao(f, vong) > 0:
+                msg = (
+                    f"label “{f['text'][:22]}” touches the ring of a zero-one/zero-many end: "
+                    f"raise it with labelDy, slide it with labelAt, or lengthen the edge"
+                )
+                if msg not in seen:
+                    seen.add(msg)
+                    extra.append(msg)
+
+    da_bao: set[str] = set()
+    for ar in (e for e in synth if e.get('type') == 'arrow' and len(e.get('points', [])) >= 2):
+        pts = [(ar['x'] + p[0], ar['y'] + p[1]) for p in ar['points']]
+        for kieu, tip, prev in ((ar.get('endArrowhead'), pts[-1], pts[-2]), (ar.get('startArrowhead'), pts[0], pts[1])):
+            if not str(kieu or '').startswith('crowfoot'):
+                continue
+            L = math.hypot(prev[0] - tip[0], prev[1] - tip[1]) or 1.0
+            ux, uy = (prev[0] - tip[0]) / L, (prev[1] - tip[1]) / L
+            q = (tip[0] + ux * min(24.0, L), tip[1] + uy * min(24.0, L))
+            xs = [tip[0] - uy * 8, tip[0] + uy * 8, q[0] - uy * 8, q[0] + uy * 8]
+            ys = [tip[1] + ux * 8, tip[1] - ux * 8, q[1] + ux * 8, q[1] - ux * 8]
+            vung = {
+                'x': min(xs) - 1, 'y': min(ys) - 1,
+                'width': max(xs) - min(xs) + 2, 'height': max(ys) - min(ys) + 2,
+            }
+            for f in free:
+                if f['id'] not in da_bao and _giao(f, vung) > 0:
+                    da_bao.add(f['id'])
+                    msg = (
+                        f"label “{f['text'][:22]}” touches the bar or crow of an ER end at ({tip[0]:.0f},{tip[1]:.0f}): "
+                        f"slide it with labelAt toward the middle of the edge, or raise it with labelDy"
+                    )
+                    if msg not in seen:
+                        seen.add(msg)
+                        extra.append(msg)
+    return extra
+
+
 def _evaluate_spec(
     spec: dict[str, Any],
     *,
@@ -720,7 +878,15 @@ def _evaluate_spec(
         return _EvalReport(compile_error='not a spec: missing "elements"')
 
     try:
-        active_ctx = ctx.copy() if ctx is not None else _vc.RenderContext.from_spec(spec, base_dir=base_dir)
+        if ctx is not None:
+            active_ctx = ctx.copy(
+                layout=spec.get('layout', ctx.layout),
+                layout_gap=spec.get('layoutGap', ctx.layout_gap),
+                layout_rank_gap=spec.get('layoutRankGap', ctx.layout_rank_gap),
+                layout_align=spec.get('layoutAlign', ctx.layout_align),
+            )
+        else:
+            active_ctx = _vc.RenderContext.from_spec(spec, base_dir=base_dir)
         strat = spec.get('strategy')
         if strat is not None and strat not in _vc.STRATEGIES:
             return _EvalReport(compile_error=f"strategy '{strat}' is not known")
@@ -734,14 +900,33 @@ def _evaluate_spec(
             msg = msg[2:]
         return _EvalReport(compile_error=msg or type(exc).__name__)
 
+    hard_list = list(cung)
+    soft_list = list(nhac)
+    soft_list.extend(_check_conservative_er_end_warnings(sk, raw, soft_list))
+
     tight_boxes, box_warns = _check_composite_and_primitive_boxes(sk, hinh, entries)
     overlaps, ov_warns = _check_sibling_overlaps(entries, hinh)
     neg_bounds, neg_warns = _check_negative_coords(spec, entries)
 
+    scale_metrics = _compute_scale_metrics(spec, conv, active_ctx)
+    width_warns: list[str] = []
+    if scale_metrics.smallest_px < _vc.CHU_MIN:
+        hard_list.append(
+            f"smallest text {scale_metrics.smallest_px:.1f}px (“{scale_metrics.min_font_text}”) "
+            f"is below the {_vc.CHU_MIN}px limit: figure is {scale_metrics.diagram_w:.0f} wide, "
+            f"stack it vertically or split the figure, do not shrink the text"
+        )
+    if scale_metrics.diagram_w > scale_metrics.max_w:
+        width_warns.extend(_vl.kich_thuoc(
+            conv, scale_metrics.diagram_w, scale_metrics.diagram_h,
+            int(round(scale_metrics.col)),
+            max_w=scale_metrics.max_w, max_h=10**9, ctx=active_ctx,
+        ))
+
     return _EvalReport(
-        hard_errors=list(cung),
-        soft_warnings=list(nhac),
-        geo_warnings=list(dict.fromkeys(box_warns + ov_warns + neg_warns)),
+        hard_errors=list(dict.fromkeys(hard_list)),
+        soft_warnings=list(dict.fromkeys(soft_list)),
+        geo_warnings=list(dict.fromkeys(box_warns + ov_warns + neg_warns + width_warns)),
         sk=sk,
         raw=raw,
         conv=conv,
@@ -752,10 +937,16 @@ def _evaluate_spec(
         overlaps=overlaps,
         tight_boxes=tight_boxes,
         neg_bounds=neg_bounds,
+        scale_metrics=scale_metrics,
     )
 
 
 # ───────────────────────── Monotonic Safety Guard ─────────────────────────
+def _non_scale_hard_errors(rep: _EvalReport) -> list[str]:
+    """Return `soat()` hard errors excluding synthetic scale `smallest text < 8.0px` errors."""
+    return [e for e in rep.hard_errors if 'is below the ' not in e or not e.startswith('smallest text ')]
+
+
 def _is_strictly_better(before: _EvalReport, after: _EvalReport) -> bool:
     """Return True iff `after` compiled cleanly, did not worsen errors/warnings, and improved."""
     if after.compile_error is not None:
@@ -765,6 +956,9 @@ def _is_strictly_better(before: _EvalReport, after: _EvalReport) -> bool:
     h_before = len(before.hard_errors)
     h_after = len(after.hard_errors)
     if h_after > h_before or w_after > w_before:
+        return False
+    # Never trade a scale `smallest text` hard error for a brand-new `soat()` hard lint error
+    if len(_non_scale_hard_errors(after)) > len(_non_scale_hard_errors(before)):
         return False
     return (w_after < w_before) or (h_after < h_before)
 
@@ -1215,8 +1409,15 @@ def _map_arrow_labels(cur_eval: _EvalReport) -> dict[str, tuple[int, tuple]]:
     return lab_map
 
 
+def _polyline_len(pts: list[tuple[float, float]]) -> float:
+    return sum(
+        math.hypot(pts[k + 1][0] - pts[k][0], pts[k + 1][1] - pts[k][1])
+        for k in range(len(pts) - 1)
+    )
+
+
 def _find_offending_arrows(cur_eval: _EvalReport) -> list[tuple[int, tuple, dict[str, Any]]]:
-    """Identify every arrow whose label triggers a `soat()` collision/overlap warning, plus hints."""
+    """Identify every arrow whose label triggers a `soat()` collision/overlap/crowded warning, plus hints."""
     lab_map = _map_arrow_labels(cur_eval)
     conv_texts = [e for e in cur_eval.conv if e.get('type') == 'text']
     out: dict[int, tuple[tuple, dict[str, Any]]] = {}
@@ -1228,40 +1429,54 @@ def _find_offending_arrows(cur_eval: _EvalReport) -> list[tuple[int, tuple, dict
             prev_hint = out[eidx][1]
             prev_hint['min_dy'] = max(prev_hint.get('min_dy', 0.0), hint.get('min_dy', 0.0))
             prev_hint['min_dx'] = max(prev_hint.get('min_dx', 0.0), hint.get('min_dx', 0.0))
-            if hint.get('er_end'):
-                prev_hint['er_end'] = True
-            if hint.get('obstacle'):
-                prev_hint['obstacle'] = True
+            prev_hint['span_doc'] = max(prev_hint.get('span_doc', 0.0), hint.get('span_doc', 0.0))
+            if hint.get('arrow_len') and not prev_hint.get('arrow_len'):
+                prev_hint['arrow_len'] = hint['arrow_len']
+            for flag in ('er_end', 'obstacle', 'crowded', 'too_short'):
+                if hint.get(flag):
+                    prev_hint[flag] = True
             if hint.get('reason') and not prev_hint.get('reason'):
                 prev_hint['reason'] = hint['reason']
 
     for w in cur_eval.soft_warnings:
+        w_low = w.lower()
         is_arrow_shaft = w.startswith('arrow label “') and "rests on an arrow's line" in w
+        is_crowded_short = (
+            (w.startswith('label “') and ('no room left for the line' in w or ('spans ' in w and ' along an arrow only ' in w)))
+            or 'nhãn quá dài so với mũi tên' in w_low
+        )
         is_arrowhead = w.startswith('label “') and 'overlaps its own arrowhead' in w
         is_er_end = w.startswith('label “') and ('zero-one/zero-many' in w or 'bar or crow of an ER end' in w)
         is_text_hit = (
             (w.startswith('text “') and ('overlaps text “' in w or 'border of shape' in w))
             or (w.startswith('bound label “') and 'overlaps bound label “' in w)
         )
-        if not (is_arrow_shaft or is_arrowhead or is_er_end or is_text_hit):
+        if not (is_arrow_shaft or is_crowded_short or is_arrowhead or is_er_end or is_text_hit):
             continue
 
-        # Extract the quoted snippet(s) from the warning
-        quoted = re.findall(r'“([^”]+)”', w)
+        # Extract the quoted snippet(s) from the warning (supports both curly “...” and ASCII "...")
+        quoted = re.findall(r'“([^”]+)”', w) or re.findall(r'"([^"]+)"', w)
         if not quoted:
             continue
 
         hint_dy = 0.0
         hint_dx = 0.0
+        span_doc = 0.0
+        arrow_len = 0.0
         mdy = _RE_LAB_AT_LEAST_DY.search(w)
         if mdy:
             hint_dy = float(mdy.group(1) or mdy.group(2))
         mdx = _RE_LAB_AT_LEAST_DX.search(w)
         if mdx:
             hint_dx = float(mdx.group(1))
+        msp = _RE_LABEL_SPANS.search(w) or _RE_LABEL_OVERLAPS_HEAD.search(w)
+        if msp:
+            span_doc = float(msp.group(1))
+            arrow_len = float(msp.group(2))
 
         for snip in quoted:
             snip_norm = snip.replace('\n', ' ')
+            matched_te: list[tuple[int, tuple, dict]] = []
             for te in conv_texts:
                 tid = str(te.get('id', ''))
                 if tid not in lab_map:
@@ -1270,20 +1485,32 @@ def _find_offending_arrows(cur_eval: _EvalReport) -> list[tuple[int, tuple, dict
                 t_norm = t_txt.replace('\n', ' ')
                 if t_norm.startswith(snip_norm) or snip_norm in t_norm:
                     eidx, la = lab_map[tid]
-                    reason = (
-                        'move arrow label clear of arrow shaft' if is_arrow_shaft else
-                        'float arrow label clear of arrowhead' if is_arrowhead else
-                        'move arrow label clear of ER endpoint marker' if is_er_end else
-                        'move arrow label clear of overlapping text/shape'
-                    )
-                    _register(eidx, la, {
-                        'min_dy': hint_dy,
-                        'min_dx': hint_dx,
-                        'er_end': is_er_end,
-                        'obstacle': is_text_hit,
-                        'reason': reason,
-                        'label_el': te,
-                    })
+                    matched_te.append((eidx, la, te))
+            # If multiple arrows share the same label text and warning reported arrow length, pinpoint closest match
+            if arrow_len > 0.0 and len(matched_te) > 1:
+                close = [m for m in matched_te if abs(_polyline_len(m[1][2]) - arrow_len) <= 18.0]
+                if close:
+                    matched_te = close
+            for eidx, la, te in matched_te:
+                reason = (
+                    'give crowded arrow label room or float clear of short arrow' if is_crowded_short else
+                    'move arrow label clear of arrow shaft' if is_arrow_shaft else
+                    'float arrow label clear of arrowhead' if is_arrowhead else
+                    'move arrow label clear of ER endpoint marker' if is_er_end else
+                    'move arrow label clear of overlapping text/shape'
+                )
+                _register(eidx, la, {
+                    'min_dy': hint_dy,
+                    'min_dx': hint_dx,
+                    'span_doc': span_doc,
+                    'arrow_len': arrow_len,
+                    'crowded': bool(is_crowded_short or is_arrowhead),
+                    'too_short': is_crowded_short,
+                    'er_end': is_er_end,
+                    'obstacle': is_text_hit,
+                    'reason': reason,
+                    'label_el': te,
+                })
 
     return [(eidx, la, hint) for eidx, (la, hint) in out.items()]
 
@@ -1309,6 +1536,144 @@ def _segment_at_label(pts: list[tuple[float, float]], at: float) -> tuple[float,
     return dx, dy, slope_abs, slope_abs > 3.0
 
 
+def _try_widen_dag_gap_for_arrow(
+    working: dict[str, Any],
+    cur_eval: _EvalReport,
+    pts: list[tuple[float, float]],
+    needed_gap: int,
+    reason: str,
+    round_num: int,
+    *,
+    ctx: _vc.RenderContext | None,
+    base_dir: pathlib.Path | None,
+) -> tuple[dict[str, Any], _EvalReport, list[FixAction]] | None:
+    """Increase DAG `layoutRankGap`/`layoutGap` (capped at 220px) to give a short arrow room."""
+    lay_mode = _get_dag_layout_mode(working)
+    if lay_mode is None or needed_gap > 220:
+        return None
+    if lay_mode == 'dag-auto':
+        eff_col = working.get('col')
+        eff_target = working.get('target')
+        if eff_col is None and eff_target is None and ctx is not None:
+            eff_col = ctx.cot
+            eff_target = ctx.target
+        resolved = VAL.choose_dag_orientation(working, col=eff_col, target=eff_target)
+        is_lr = (resolved == 'dag-lr')
+    else:
+        is_lr = (lay_mode != 'dag-tb')
+    overall_horiz = len(pts) >= 2 and abs(pts[-1][0] - pts[0][0]) >= abs(pts[-1][1] - pts[0][1])
+    is_cross_rank = overall_horiz if is_lr else (not overall_horiz)
+
+    lay = working.get('layout')
+    is_dict_lay = isinstance(lay, dict)
+    if is_cross_rank:
+        dict_k, top_k = 'rankGap', 'layoutRankGap'
+        default_g = VAL._AUTO_TB_DEFAULT_RANK_GAP if (lay_mode == 'dag-auto' and not is_lr) else 90.0
+    else:
+        dict_k, top_k, default_g = 'nodeGap', 'layoutGap', 44.0
+
+    if is_dict_lay and _is_num(lay.get(dict_k)):
+        cur_gap = float(lay[dict_k])
+    elif _is_num(working.get(top_k)):
+        cur_gap = float(working[top_k])
+    else:
+        cur_gap = default_g
+
+    if needed_gap <= cur_gap:
+        return None
+
+    trials = [min(220, needed_gap)]
+    if trials[0] + 16 <= 220:
+        trials.append(min(220, trials[0] + 16))
+
+    for target_g in trials:
+        cand = copy.deepcopy(working)
+        if is_dict_lay:
+            old_v = cand['layout'].get(dict_k)
+            cand['layout'][dict_k] = target_g
+            fld = f'layout.{dict_k}'
+        else:
+            old_v = cand.get(top_k)
+            cand[top_k] = target_g
+            fld = top_k
+        c_eval = _evaluate_spec(cand, ctx=ctx, base_dir=base_dir)
+        if _is_strictly_better(cur_eval, c_eval):
+            act = FixAction('layout', fld, old_v, target_g, reason, round_num)
+            return cand, c_eval, [act]
+    return None
+
+
+def _try_widen_relative_gap_for_arrow(
+    working: dict[str, Any],
+    cur_eval: _EvalReport,
+    from_id: str | None,
+    to_id: str | None,
+    needed_gap: int,
+    reason: str,
+    round_num: int,
+    *,
+    ctx: _vc.RenderContext | None,
+    base_dir: pathlib.Path | None,
+) -> tuple[dict[str, Any], _EvalReport, list[FixAction]] | None:
+    """Increase relative `gap`/`gapX`/`gapY`/`relGap` (capped at 220px) on a node placed relative to its peer."""
+    if not from_id or not to_id or needed_gap > 220:
+        return None
+    by_id = {e.resolved_id: e for e in cur_eval.entries if e.resolved_id}
+    pair_checks = [
+        (by_id.get(to_id), from_id),
+        (by_id.get(from_id), to_id),
+    ]
+    target_ent: _SpecEntry | None = None
+    rel_key: str | None = None
+    for ent, peer_id in pair_checks:
+        if ent is None:
+            continue
+        for rk in ('rightOf', 'leftOf', 'below', 'above'):
+            if ent.elem.get(rk) == peer_id:
+                target_ent = ent
+                rel_key = rk
+                break
+        if target_ent is not None:
+            break
+    if target_ent is None or rel_key is None:
+        return None
+
+    el = target_ent.elem
+    is_horiz = rel_key in ('rightOf', 'leftOf')
+    use_own_gap = target_ent.effective_type in VLAY._MACRO_GAP_TYPES
+    if is_horiz and 'gapX' in el:
+        gap_field = 'gapX'
+    elif (not is_horiz) and 'gapY' in el:
+        gap_field = 'gapY'
+    elif 'relGap' in el or use_own_gap:
+        gap_field = 'relGap'
+    else:
+        gap_field = 'gap'
+
+    default_g = 64.0 if is_horiz else 48.0
+    old_v = el.get(gap_field)
+    cur_gap = float(old_v) if _is_num(old_v) else default_g
+    if needed_gap <= cur_gap:
+        return None
+
+    trials = [min(220, needed_gap)]
+    if trials[0] + 16 <= 220:
+        trials.append(min(220, trials[0] + 16))
+
+    for target_g in trials:
+        cand = copy.deepcopy(working)
+        c_ent = _collect_spec_entries(cand)[target_ent.entry_idx]
+        c_ent.elem[gap_field] = target_g
+        c_eval = _evaluate_spec(cand, ctx=ctx, base_dir=base_dir)
+        if (
+            len(c_eval.overlaps) <= len(cur_eval.overlaps)
+            and _is_strictly_better(cur_eval, c_eval)
+        ):
+            act = FixAction(target_ent.target_label, gap_field, old_v, target_g, reason, round_num)
+            return cand, c_eval, [act]
+    return None
+
+
 def _fix_arrow_labels_and_routes(
     working: dict[str, Any],
     cur_eval: _EvalReport,
@@ -1321,14 +1686,14 @@ def _fix_arrow_labels_and_routes(
     actions: list[FixAction] = []
     max_off = 180 if aggressive else 120
 
-    # 1. Fix colliding arrow labels (`labelDy` / `labelDx` / `labelAt`)
+    # 1. Fix colliding / crowded / ER-ring-touching arrow labels
     offending = _find_offending_arrows(cur_eval)
     for eidx, la, hint in offending:
         if eidx >= len(cur_eval.entries):
             continue
         ent0 = cur_eval.entries[eidx]
         el0 = ent0.elem
-        pts = la[2]
+        from_id, to_id, pts, dau, _sp = la
         at = float(el0.get('labelAt', 0.5))
         seg_dx, seg_dy, slope_abs, near_vert = _segment_at_label(pts, at)
         sz = float(el0.get('size', 16))
@@ -1338,19 +1703,63 @@ def _fix_arrow_labels_and_routes(
         cur_dy = el0.get('labelDy')
         cur_dx = el0.get('labelDx')
 
+        # Strategy A1/A2: On crowded short arrows in DAG or relative-positioned specs, widen gap cleanly first
+        if hint.get('crowded'):
+            doc = max(float(hint.get('span_doc', 0.0)), th if near_vert else tw)
+            needed_gap = _snap_up(doc + (58.0 if dau >= 1 else 30.0), 4)
+            gap_reason = f"widen spacing for crowded arrow label “{txt[:22]}”"
+
+            dag_res = _try_widen_dag_gap_for_arrow(
+                working, cur_eval, pts, needed_gap, gap_reason, round_num,
+                ctx=ctx, base_dir=base_dir,
+            )
+            if dag_res is not None:
+                working, cur_eval, gap_acts = dag_res
+                actions.extend(gap_acts)
+                continue
+
+            if _get_dag_layout_mode(working) is None:
+                rel_res = _try_widen_relative_gap_for_arrow(
+                    working, cur_eval, from_id, to_id, needed_gap, gap_reason, round_num,
+                    ctx=ctx, base_dir=base_dir,
+                )
+                if rel_res is not None:
+                    working, cur_eval, gap_acts = rel_res
+                    actions.extend(gap_acts)
+                    continue
+
+        # Strategy A3: Float/lift/shift arrow label (`labelDy` / `labelDx` / `labelAt`)
         candidates: list[dict[str, Any]] = []
+        A = cur_eval.hinh.get(from_id) if from_id else None
+        B = cur_eval.hinh.get(to_id) if to_id else None
+        lx, ly, _ = VCONN.point_along(pts, at) if len(pts) >= 2 else (0.0, 0.0, 0.0)
+
         if near_vert or hint.get('min_dx', 0.0) > 0.0:
             base_dx = _snap_up(max(tw / 2.0 + 8.0, hint.get('min_dx', 0.0) + 2.0), 2)
             sign = -1 if (_is_num(cur_dx) and float(cur_dx) < 0) else 1
             dx_vals: list[int] = []
+            if hint.get('er_end') and _is_num(cur_dx):
+                cur_mag = int(abs(float(cur_dx)))
+                sgn_x = 1 if float(cur_dx) >= 0 else -1
+                dx_vals.extend([sgn_x * (cur_mag + step) for step in (2, 4, 6, 8, 12)])
             if hint.get('obstacle') and _is_num(cur_dx) and abs(float(cur_dx)) >= base_dx:
                 mag = int(abs(float(cur_dx)))
                 dx_vals.extend([sign * (mag + 16), -sign * base_dx, -sign * (base_dx + 14), sign * (mag + 32)])
             else:
                 dx_vals.extend([sign * base_dx, sign * (base_dx + 12), -sign * base_dx, -sign * (base_dx + 12)])
+            if hint.get('crowded') and A and B:
+                right_lim = max(float(A['x']) + float(A['w']), float(B['x']) + float(B['w']))
+                left_lim = min(float(A['x']), float(B['x']))
+                dx_vals.extend([
+                    _snap_up(max(base_dx, right_lim - lx + tw / 2.0 + 8.0), 2),
+                    -_snap_up(max(base_dx, lx - left_lim + tw / 2.0 + 8.0), 2),
+                ])
+            seen_dx: set[int] = set()
             for dv in dx_vals:
-                if -max_off <= dv <= max_off:
-                    candidates.append({'labelDx': dv})
+                if dv in seen_dx or not (-max_off <= dv <= max_off):
+                    continue
+                seen_dx.add(dv)
+                candidates.append({'labelDx': dv})
         else:
             slope_signed = seg_dy / seg_dx if abs(seg_dx) > 1e-6 else 0.0
             dx_eff = float(cur_dx) if _is_num(cur_dx) else 0.0
@@ -1367,10 +1776,22 @@ def _fix_arrow_labels_and_routes(
             ), 2)
             prefer_pos = _is_num(cur_dy) and float(cur_dy) > 0
             dy_vals: list[int] = []
+            if hint.get('er_end') and _is_num(cur_dy):
+                cur_mag = int(abs(float(cur_dy)))
+                sgn_y = 1 if float(cur_dy) >= 0 else -1
+                dy_vals.extend([sgn_y * (cur_mag + step) for step in (2, 4, 6, 8, 12)])
             if prefer_pos:
-                dy_vals.extend([need_pos, need_pos + 10, -need_neg, -(need_neg + 10), need_pos + 24, -(need_neg + 24)])
+                dy_vals.extend([need_pos, need_pos + 6, need_pos + 10, -need_neg, -(need_neg + 10), need_pos + 24, -(need_neg + 24)])
             else:
-                dy_vals.extend([-need_neg, -(need_neg + 10), need_pos, need_pos + 10, -(need_neg + 24), need_pos + 24])
+                dy_vals.extend([-need_neg, -(need_neg + 6), -(need_neg + 10), need_pos, need_pos + 10, -(need_neg + 24), need_pos + 24])
+            if hint.get('crowded') or hint.get('er_end'):
+                dy_vals.extend([-22, -24, -26, -30, 22, 24, 26, 30])
+            if hint.get('crowded') and A and B:
+                top_lim = min(float(A['y']), float(B['y']))
+                bot_lim = max(float(A['y']) + float(A['h']), float(B['y']) + float(B['h']))
+                dy_clear_above = -_snap_up(max(need_neg, ly - top_lim + th / 2.0 + 8.0), 2)
+                dy_clear_below = _snap_up(max(need_pos, bot_lim - ly + th / 2.0 + 8.0), 2)
+                dy_vals.extend([dy_clear_above, dy_clear_below, dy_clear_above - 6, dy_clear_below + 6])
             if hint.get('obstacle') and _is_num(cur_dy):
                 cur_mag = int(abs(float(cur_dy)))
                 sgn = 1 if float(cur_dy) >= 0 else -1
@@ -1390,8 +1811,8 @@ def _fix_arrow_labels_and_routes(
                     candidates.append({'labelAt': alt_at})
                     if not near_vert:
                         base_dy = _snap_up(th / 2.0 + 6.0, 2)
-                        candidates.append({'labelAt': alt_at, 'labelDy': -base_dy})
-                        candidates.append({'labelAt': alt_at, 'labelDy': base_dy})
+                        for ld in (-base_dy, -22, -24, base_dy, 22):
+                            candidates.append({'labelAt': alt_at, 'labelDy': ld})
 
         best_cand = None
         best_eval = cur_eval
@@ -1411,8 +1832,15 @@ def _fix_arrow_labels_and_routes(
             c_eval = _evaluate_spec(cand, ctx=ctx, base_dir=base_dir)
             if not _is_strictly_better(cur_eval, c_eval):
                 continue
-            # Prefer fewer warnings, then smallest displacement from existing values
-            cost = sum(abs(float(pv) - float(el0.get(pk, 0))) for pk, pv in patch.items() if _is_num(pv))
+            # Prefer fewer warnings, then smallest visual displacement (normalize fractional labelAt to px)
+            arr_len = max(_polyline_len(pts), 100.0)
+            cost = 0.0
+            for pk, pv in patch.items():
+                if not _is_num(pv):
+                    continue
+                old_pv = float(el0.get(pk, 0.5 if pk == 'labelAt' else 0.0))
+                diff = abs(float(pv) - old_pv)
+                cost += (diff * arr_len) if pk == 'labelAt' else diff
             if best_cand is None or _score_report(c_eval) < _score_report(best_eval) or (
                 _score_report(c_eval) == _score_report(best_eval) and cost < best_cost
             ):
@@ -1434,7 +1862,65 @@ def _fix_arrow_labels_and_routes(
             working = best_cand
             cur_eval = best_eval
 
-    # 2. Fix route-slide (`hv`/`vh` -> `vhv`/`hvh`) and `_goi_y_duong` crossing detours reported by `soat()`
+    # 2. Fix very short arrows hiding arrowheads (Rule 2: `arrow a → b is only N long for D head(s)`)
+    for w in list(cur_eval.soft_warnings):
+        m_sh = _RE_ARROW_TOO_SHORT.match(w)
+        if not m_sh:
+            continue
+        fa, fb, dai_s, dau_s = m_sh.groups()
+        dau_n = int(dau_s)
+        needed_gap = 84 if dau_n >= 2 else 44
+        eidx = _find_arrow_entry_by_endpoints(cur_eval, fa, fb)
+        la_match = next((x for x in cur_eval.lint_arrows if str(x[0]) == fa and str(x[1]) == fb), None)
+        pts_m = la_match[2] if la_match is not None else []
+        reason_sh = f"lengthen short arrow {fa}->{fb} ({dai_s}px) for arrowheads"
+
+        dag_res = _try_widen_dag_gap_for_arrow(
+            working, cur_eval, pts_m, needed_gap, reason_sh, round_num,
+            ctx=ctx, base_dir=base_dir,
+        )
+        if dag_res is not None:
+            working, cur_eval, gap_acts = dag_res
+            actions.extend(gap_acts)
+            continue
+
+        if _get_dag_layout_mode(working) is None:
+            rel_res = _try_widen_relative_gap_for_arrow(
+                working, cur_eval, fa, fb, needed_gap, reason_sh, round_num,
+                ctx=ctx, base_dir=base_dir,
+            )
+            if rel_res is not None:
+                working, cur_eval, gap_acts = rel_res
+                actions.extend(gap_acts)
+                continue
+
+            # Explicit-coordinate fallback: nudge target shape slightly along arrow axis
+            by_id = {e.resolved_id: e for e in cur_eval.entries if e.resolved_id}
+            ea, eb = by_id.get(fa), by_id.get(fb)
+            if (
+                ea is not None and eb is not None
+                and not any(k in eb.elem for k in _REL_POS_KEYS)
+                and _is_num(eb.elem.get('x')) and _is_num(eb.elem.get('y'))
+                and fa in cur_eval.hinh and fb in cur_eval.hinh
+            ):
+                ha, hb = cur_eval.hinh[fa], cur_eval.hinh[fb]
+                acx, acy = float(ha['x']) + float(ha['w']) / 2.0, float(ha['y']) + float(ha['h']) / 2.0
+                bcx, bcy = float(hb['x']) + float(hb['w']) / 2.0, float(hb['y']) + float(hb['h']) / 2.0
+                deficit = _snap_up(max(12.0, (needed_gap - 12.0) - float(dai_s) + 8.0), 4)
+                axis = 'x' if abs(bcx - acx) >= abs(bcy - acy) else 'y'
+                sign = 1 if (bcx >= acx if axis == 'x' else bcy >= acy) else -1
+                old_v = eb.elem[axis]
+                new_v = _snap_nearest(float(old_v) + sign * deficit, 4)
+                if new_v >= 0 and new_v != old_v:
+                    cand = copy.deepcopy(working)
+                    c_ent = _collect_spec_entries(cand)[eb.entry_idx]
+                    c_ent.elem[axis] = new_v
+                    c_eval = _evaluate_spec(cand, ctx=ctx, base_dir=base_dir)
+                    if len(c_eval.overlaps) <= len(cur_eval.overlaps) and _is_strictly_better(cur_eval, c_eval):
+                        actions.append(FixAction(eb.target_label, axis, old_v, new_v, reason_sh, round_num))
+                        working, cur_eval = cand, c_eval
+
+    # 3. Fix route-slide (`hv`/`vh` -> `vhv`/`hvh`) and `_goi_y_duong` crossing detours reported by `soat()`
     for w in list(cur_eval.soft_warnings):
         m_slide = _RE_ROUTE_SLIDE.match(w)
         if m_slide:
@@ -1485,6 +1971,389 @@ def _fix_arrow_labels_and_routes(
                             f"reroute arrow clear of shape '{obs_id}'", round_num,
                         ))
                 working, cur_eval = cand, c_eval
+
+    return working, cur_eval, actions
+
+
+# ───────────────────────── Fixer Phase D-Width (Strategy B): Oversized Horizontal Width ─────────────────────────
+def _clean_coord(v: float) -> int | float:
+    rv = round(v, 2)
+    return int(rv) if float(rv).is_integer() else rv
+
+
+def _is_width_issue(cur_eval: _EvalReport) -> bool:
+    sm = cur_eval.scale_metrics
+    if sm is not None and (sm.smallest_px < _vc.CHU_MIN or sm.diagram_w > sm.max_w):
+        return True
+    return any(_RE_WIDTH_TOO_WIDE.search(w) for w in cur_eval.all_warnings)
+
+
+def _occupied_x_intervals(cur_eval: _EvalReport) -> list[tuple[float, float]]:
+    """Collect occupied horizontal X-intervals for all non-background, non-arrow top-level elements."""
+    raw_spans: list[tuple[float, float]] = []
+    # Index conv extents by veId and groupId for full visual width (including below-labels, icons, tags)
+    ve_x: dict[str, list[float]] = {}
+    grp_x: dict[str, list[float]] = {}
+    for c in cur_eval.conv:
+        if c.get('isDeleted') or c.get('type') in ('arrow', 'line'):
+            continue
+        cx0 = float(c.get('x', 0.0))
+        cx1 = cx0 + float(c.get('width', 0.0))
+        cd = c.get('customData')
+        if isinstance(cd, dict) and isinstance(cd.get('veId'), str) and cd['veId']:
+            ve_x.setdefault(cd['veId'], []).extend((cx0, cx1))
+        for gid in c.get('groupIds') or ():
+            if isinstance(gid, str) and gid.startswith('grp_'):
+                grp_x.setdefault(gid[4:], []).extend((cx0, cx1))
+
+    for ent in cur_eval.entries:
+        if ent.parent_type is not None:
+            continue
+        el = ent.elem
+        et = ent.effective_type
+        if et in ('arrow', 'line', 'fanout', 'fanin', 'pair', 'callout', 'boundary', 'anchor', 'raw'):
+            continue
+        # Skip background zone frames so internal dead whitespace can be compacted
+        if (
+            et in _CONTAINER_BG_TYPES
+            or el.get('under')
+            or el.get('contains')
+            or (et in ('k8s', 'state', 'c4') and str(el.get('kind', '')).lower() in ('namespace', 'ns', 'composite', 'boundary'))
+        ):
+            continue
+        xs: list[float] = []
+        rid = ent.resolved_id
+        if rid:
+            if rid in cur_eval.hinh:
+                h = cur_eval.hinh[rid]
+                xs.extend((float(h['x']), float(h['x']) + float(h['w'])))
+            if rid in ve_x:
+                xs.extend(ve_x[rid])
+            if rid in grp_x:
+                xs.extend(grp_x[rid])
+        if et in _ATOMIC_HORIZONTAL_TYPES and isinstance(el.get('elements'), list):
+            for ch in cur_eval.entries:
+                if ch.container is el['elements']:
+                    crid = ch.resolved_id
+                    if crid and crid in cur_eval.hinh:
+                        h = cur_eval.hinh[crid]
+                        xs.extend((float(h['x']), float(h['x']) + float(h['w'])))
+                    elif _is_num(ch.elem.get('x')) and _is_num(ch.elem.get('w')):
+                        ox = float(el.get('dx', 0.0)) if et == 'group' else 0.0
+                        xs.extend((ox + float(ch.elem['x']), ox + float(ch.elem['x']) + float(ch.elem['w'])))
+        if not xs:
+            if _is_num(el.get('x')) and _is_num(el.get('w')):
+                xs.extend((float(el['x']), float(el['x']) + float(el['w'])))
+            elif et == 'text' and _is_num(el.get('x')):
+                tw = _est_text_w(str(el.get('text', '')), float(el.get('size', 16.0)), mono=bool(el.get('mono')))
+                al = el.get('align', 'left')
+                tx = float(el['x']) - (tw / 2.0 if al == 'center' else (tw if al == 'right' else 0.0))
+                xs.extend((tx, tx + tw))
+        if xs:
+            raw_spans.append((min(xs), max(xs)))
+
+    if not raw_spans:
+        return []
+    raw_spans.sort()
+    merged: list[list[float]] = [[raw_spans[0][0], raw_spans[0][1]]]
+    for a, b in raw_spans[1:]:
+        if a <= merged[-1][1] + 2.0:
+            merged[-1][1] = max(merged[-1][1], b)
+        else:
+            merged.append([a, b])
+    return [(m[0], m[1]) for m in merged]
+
+
+def _piecewise_compress_x(vx: float, cuts: list[tuple[float, float, float]]) -> float:
+    """Strictly monotonic piecewise-linear X-compression across gap intervals `(g0, g1, cut_amt)`."""
+    shift = 0.0
+    for g0, g1, cut_amt in cuts:
+        if vx >= g1:
+            shift += cut_amt
+        elif vx > g0:
+            span = max(g1 - g0, 1e-6)
+            shift += cut_amt * ((vx - g0) / span)
+    return vx - shift
+
+
+def _fix_oversized_width(
+    working: dict[str, Any],
+    cur_eval: _EvalReport,
+    round_num: int,
+    *,
+    aggressive: bool,
+    ctx: _vc.RenderContext | None,
+    base_dir: pathlib.Path | None,
+) -> tuple[dict[str, Any], _EvalReport, list[FixAction]]:
+    """Strategy B: Repair oversized horizontal width / `smallest text < 8.0px`.
+
+    1. For `layout: "dag-lr"` specs: switch to `"dag-tb"` under the monotonic guard when it
+       brings `smallest_px >= 8.0` (or eliminates width warnings without adding lint errors).
+    2. For `layout: "dag-tb"` specs with oversized `layoutGap`/`nodeGap`: compact horizontal gap.
+    3. For explicit / relative layouts: compact oversized `frame` horizontal margins, oversized
+       relative horizontal gaps (> 140px), or excessive empty inter-column whitespace (> 140px).
+    """
+    if not _is_width_issue(cur_eval) or cur_eval.scale_metrics is None:
+        return working, cur_eval, []
+
+    sm0 = cur_eval.scale_metrics
+    lay_mode = _get_dag_layout_mode(working)
+
+    # B1 · DAG layout orientation switch (`dag-lr` -> `dag-tb`) or oversized `dag-tb` horizontal nodeGap
+    if lay_mode == 'dag-lr':
+        cand = copy.deepcopy(working)
+        if isinstance(cand.get('layout'), dict):
+            old_v = cand['layout'].get('mode', 'dag-lr')
+            cand['layout']['mode'] = 'dag-tb'
+            fld = 'layout.mode'
+        else:
+            old_v = cand.get('layout')
+            cand['layout'] = 'dag-tb'
+            fld = 'layout'
+        c_eval = _evaluate_spec(cand, ctx=ctx, base_dir=base_dir)
+        if (
+            c_eval.compile_error is None
+            and c_eval.scale_metrics is not None
+            and len(c_eval.hard_errors) <= len(cur_eval.hard_errors)
+            and _is_strictly_better(cur_eval, c_eval)
+            and c_eval.scale_metrics.diagram_w < sm0.diagram_w
+            and (
+                (sm0.smallest_px < _vc.CHU_MIN and c_eval.scale_metrics.smallest_px >= _vc.CHU_MIN)
+                or (sm0.smallest_px >= _vc.CHU_MIN and c_eval.scale_metrics.smallest_px >= sm0.smallest_px)
+            )
+        ):
+            sm1 = c_eval.scale_metrics
+            act = FixAction(
+                'layout', fld, old_v, 'dag-tb',
+                f"switch overly wide dag-lr ({sm0.diagram_w:.0f}px, smallest text {sm0.smallest_px:.1f}px) "
+                f"to dag-tb ({sm1.diagram_w:.0f}px, {sm1.smallest_px:.1f}px)",
+                round_num,
+            )
+            return cand, c_eval, [act]
+        return working, cur_eval, []
+
+    if lay_mode == 'dag-tb':
+        lay = working.get('layout')
+        is_dict = isinstance(lay, dict)
+        cur_ng = float(lay['nodeGap']) if (is_dict and _is_num(lay.get('nodeGap'))) else (
+            float(working['layoutGap']) if _is_num(working.get('layoutGap')) else 44.0
+        )
+        if cur_ng > 64.0:
+            cand = copy.deepcopy(working)
+            if is_dict:
+                old_v = cand['layout'].get('nodeGap')
+                cand['layout']['nodeGap'] = 44
+                fld = 'layout.nodeGap'
+            else:
+                old_v = cand.get('layoutGap')
+                cand['layoutGap'] = 44
+                fld = 'layoutGap'
+            c_eval = _evaluate_spec(cand, ctx=ctx, base_dir=base_dir)
+            if (
+                c_eval.compile_error is None
+                and c_eval.scale_metrics is not None
+                and c_eval.scale_metrics.diagram_w < sm0.diagram_w - 8.0
+                and _is_strictly_better(cur_eval, c_eval)
+            ):
+                act = FixAction('layout', fld, old_v, 44, 'compact oversized dag-tb horizontal nodeGap', round_num)
+                return cand, c_eval, [act]
+        return working, cur_eval, []
+
+    if working.get('extends'):
+        return working, cur_eval, []
+
+    actions: list[FixAction] = []
+
+    # B2.1 · Compact oversized horizontal padding on auto-fit `frame`/`cloudzone` containers
+    cand_pad = copy.deepcopy(working)
+    pad_acts: list[FixAction] = []
+    for ent in _collect_spec_entries(cand_pad):
+        el = ent.elem
+        if ent.effective_type not in VLAY._CONTAINS_MACRO_TYPES or not el.get('contains'):
+            continue
+        for pk in ('padX', 'padLeft', 'padRight', 'padding'):
+            pv = el.get(pk)
+            if _is_num(pv) and float(pv) > 48.0:
+                el[pk] = 26
+                pad_acts.append(FixAction(ent.target_label, pk, pv, 26, 'compact oversized horizontal frame margin', round_num))
+            elif pk == 'padding' and isinstance(pv, list) and len(pv) == 2 and _is_num(pv[0]) and float(pv[0]) > 48.0:
+                old_p = list(pv)
+                el['padding'] = [26, pv[1]]
+                pad_acts.append(FixAction(ent.target_label, 'padding', old_p, [26, pv[1]], 'compact oversized horizontal frame margin', round_num))
+    if pad_acts:
+        c_eval = _evaluate_spec(cand_pad, ctx=ctx, base_dir=base_dir)
+        if (
+            c_eval.compile_error is None
+            and c_eval.scale_metrics is not None
+            and c_eval.scale_metrics.diagram_w < cur_eval.scale_metrics.diagram_w - 8.0
+            and _is_strictly_better(cur_eval, c_eval)
+        ):
+            working, cur_eval = cand_pad, c_eval
+            actions.extend(pad_acts)
+            if not _is_width_issue(cur_eval):
+                return working, cur_eval, actions
+
+    # B2.2 · Compact oversized relative horizontal gaps (> 140px) on `rightOf`/`leftOf` or `row`
+    cand_rel = copy.deepcopy(working)
+    rel_acts: list[FixAction] = []
+    for ent in _collect_spec_entries(cand_rel):
+        if ent.parent_type is not None:
+            continue
+        el = ent.elem
+        et = ent.effective_type
+        if et == 'row' and _is_num(el.get('gap')) and float(el['gap']) > 140.0:
+            old_g = el['gap']
+            el['gap'] = 84
+            rel_acts.append(FixAction(ent.target_label, 'gap', old_g, 84, 'compact oversized horizontal row gap', round_num))
+        elif 'rightOf' in el or 'leftOf' in el:
+            for gk in ('gapX', 'relGap', 'gap'):
+                if gk == 'gap' and et in VLAY._MACRO_GAP_TYPES:
+                    continue
+                if _is_num(el.get(gk)) and float(el[gk]) > 140.0:
+                    old_g = el[gk]
+                    el[gk] = 88
+                    rel_acts.append(FixAction(ent.target_label, gk, old_g, 88, 'compact oversized relative horizontal gap', round_num))
+    if rel_acts:
+        c_eval = _evaluate_spec(cand_rel, ctx=ctx, base_dir=base_dir)
+        if (
+            c_eval.compile_error is None
+            and c_eval.scale_metrics is not None
+            and c_eval.scale_metrics.diagram_w < cur_eval.scale_metrics.diagram_w - 8.0
+            and _is_strictly_better(cur_eval, c_eval)
+        ):
+            working, cur_eval = cand_rel, c_eval
+            actions.extend(rel_acts)
+            if not _is_width_issue(cur_eval):
+                return working, cur_eval, actions
+
+    # B2.3 · Compact excessive explicit inter-column horizontal whitespace (> 140px)
+    cols = _occupied_x_intervals(cur_eval)
+    if len(cols) >= 2:
+        best_comp_cand: dict[str, Any] | None = None
+        best_comp_eval: _EvalReport = cur_eval
+        best_comp_acts: list[FixAction] = []
+        # Evaluate both gentle (88px) and tighter (64px) targets; pick fewest remaining warnings (tie-break gentler)
+        for target_gap in (88.0, 64.0):
+            cuts: list[tuple[float, float, float]] = []  # (g0, g1, cut_amt)
+            for idx_c in range(len(cols) - 1):
+                g0, g1 = cols[idx_c][1], cols[idx_c + 1][0]
+                gap_w = g1 - g0
+                if gap_w <= 140.0:
+                    continue
+                min_safe = target_gap
+                for _fa, _fb, pts, dau, sp in cur_eval.lint_arrows:
+                    if len(pts) < 2:
+                        continue
+                    ax0 = min(p[0] for p in pts)
+                    ax1 = max(p[0] for p in pts)
+                    if ax0 <= g0 + 14.0 and ax1 >= g1 - 14.0:
+                        min_safe = max(min_safe, 84.0 if dau >= 2 else 48.0)
+                        atxt = str(sp.get('text') or '').strip()
+                        if atxt and not any(k in sp for k in ('labelDy', 'labelDx')):
+                            tw = _est_text_w(atxt, float(sp.get('size', 16.0)), mono=False)
+                            min_safe = max(min_safe, float(_snap_up(tw + 58.0, 4)))
+                min_safe = min(140.0, min_safe)
+                excess = gap_w - min_safe
+                if excess >= 16.0:
+                    cut_amt = float(int(excess // 4) * 4)
+                    if cut_amt >= 16.0:
+                        cuts.append((g0, g1, cut_amt))
+            if not cuts:
+                continue
+
+            cand = copy.deepcopy(working)
+            cand_acts: list[FixAction] = []
+            cand_entries = _collect_spec_entries(cand)
+            for ent in cand_entries:
+                if ent.parent_type is not None:
+                    continue
+                el = ent.elem
+                et = ent.effective_type
+                if any(k in el for k in ('rightOf', 'leftOf', 'alignX', 'alignLeft', 'alignRight', 'centerX')):
+                    continue
+                if et == 'group':
+                    # Find group's leftmost child X to compute uniform dx compression
+                    xs_g = []
+                    for ch in cand_entries:
+                        if ch.container is el.get('elements'):
+                            crid = ch.resolved_id
+                            if crid and crid in cur_eval.hinh:
+                                xs_g.append(float(cur_eval.hinh[crid]['x']))
+                            elif _is_num(ch.elem.get('x')):
+                                xs_g.append(float(el.get('dx', 0.0)) + float(ch.elem['x']))
+                    if xs_g:
+                        gx0 = min(xs_g)
+                        delta_g = _piecewise_compress_x(gx0, cuts) - gx0
+                        if abs(delta_g) >= 2.0:
+                            old_dx = el.get('dx', 0)
+                            new_dx = _clean_coord(float(old_dx) + delta_g)
+                            el['dx'] = new_dx
+                            cand_acts.append(FixAction(ent.target_label, 'dx', old_dx, new_dx, 'compact excessive horizontal column gap', round_num))
+                    continue
+
+                is_bg_box = (
+                    (et in _CONTAINER_BG_TYPES or el.get('under'))
+                    and not el.get('contains')
+                    and _is_num(el.get('x')) and _is_num(el.get('w'))
+                )
+                if is_bg_box:
+                    old_x, old_w = el['x'], el['w']
+                    nx0 = _clean_coord(_piecewise_compress_x(float(old_x), cuts))
+                    nx1 = _clean_coord(_piecewise_compress_x(float(old_x) + float(old_w), cuts))
+                    nw = _clean_coord(max(40.0, float(nx1) - float(nx0)))
+                    if nx0 != old_x:
+                        el['x'] = nx0
+                        cand_acts.append(FixAction(ent.target_label, 'x', old_x, nx0, 'compact excessive horizontal column gap', round_num))
+                    if nw != old_w:
+                        el['w'] = nw
+                        cand_acts.append(FixAction(ent.target_label, 'w', old_w, nw, 'shrink container width after horizontal gap compaction', round_num))
+                    continue
+
+                for xk in ('x', 'x1', 'x2', 'cx'):
+                    if _is_num(el.get(xk)):
+                        old_v = el[xk]
+                        new_v = _clean_coord(_piecewise_compress_x(float(old_v), cuts))
+                        if new_v != old_v:
+                            el[xk] = new_v
+                            cand_acts.append(FixAction(ent.target_label, xk, old_v, new_v, 'compact excessive horizontal column gap', round_num))
+
+                pts_el = el.get('points')
+                if isinstance(pts_el, list):
+                    new_pts = []
+                    pts_changed = False
+                    for pt in pts_el:
+                        if isinstance(pt, (list, tuple)) and len(pt) == 2 and _is_num(pt[0]) and _is_num(pt[1]):
+                            nx = _clean_coord(_piecewise_compress_x(float(pt[0]), cuts))
+                            if nx != pt[0]:
+                                pts_changed = True
+                            new_pts.append([nx, pt[1]])
+                        else:
+                            new_pts.append(pt)
+                    if pts_changed:
+                        old_pts = copy.deepcopy(pts_el)
+                        el['points'] = new_pts
+                        cand_acts.append(FixAction(ent.target_label, 'points', old_pts, new_pts, 'compact excessive horizontal column gap', round_num))
+
+            if not cand_acts:
+                continue
+            c_eval = _evaluate_spec(cand, ctx=ctx, base_dir=base_dir)
+            if (
+                c_eval.compile_error is None
+                and c_eval.scale_metrics is not None
+                and c_eval.scale_metrics.diagram_w < cur_eval.scale_metrics.diagram_w - 8.0
+                and len(c_eval.overlaps) <= len(cur_eval.overlaps)
+                and _is_strictly_better(cur_eval, c_eval)
+            ):
+                if best_comp_cand is None or _score_report(c_eval) < _score_report(best_comp_eval):
+                    best_comp_cand = cand
+                    best_comp_eval = c_eval
+                    best_comp_acts = cand_acts
+                if not _is_width_issue(c_eval):
+                    break
+
+        if best_comp_cand is not None:
+            working, cur_eval = best_comp_cand, best_comp_eval
+            actions.extend(best_comp_acts)
 
     return working, cur_eval, actions
 
@@ -1635,13 +2504,19 @@ def autofix_spec(
         )
         round_actions.extend(acts_c)
 
-        # Phase D: Adjust colliding arrow labels (`labelDy`/`labelDx`/`labelAt`) & clear detours
+        # Phase D: Repair oversized horizontal width / `smallest text < 8.0px` (dag-lr -> dag-tb or compact gaps)
+        working, cur_eval, acts_w = _fix_oversized_width(
+            working, cur_eval, round_num, aggressive=aggressive, ctx=ctx, base_dir=eff_base,
+        )
+        round_actions.extend(acts_w)
+
+        # Phase E: Adjust crowded/colliding arrow labels (`layoutRankGap`/`gap`/`labelDy`/`labelDx`/`labelAt`) & detours
         working, cur_eval, acts_d = _fix_arrow_labels_and_routes(
             working, cur_eval, round_num, aggressive=aggressive, ctx=ctx, base_dir=eff_base,
         )
         round_actions.extend(acts_d)
 
-        # Phase E: Nudge plain free text that overlaps text or clips a shape border
+        # Phase F: Nudge plain free text that overlaps text or clips a shape border
         working, cur_eval, acts_e = _fix_free_text_collisions(
             working, cur_eval, round_num, ctx=ctx, base_dir=eff_base,
         )

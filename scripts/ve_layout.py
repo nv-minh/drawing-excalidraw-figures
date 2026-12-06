@@ -12,6 +12,8 @@ from __future__ import annotations
 import copy
 import math
 
+import ve_components as VC
+
 REL_KEYS = ('rightOf', 'leftOf', 'below', 'above', 'alignX', 'alignY', 'alignLeft', 'alignRight',
             'alignTop', 'alignBottom', 'centerX', 'centerY')
 
@@ -670,10 +672,55 @@ def expand_callout(e, hinh, chet):
 
 
 # ───────────────────────── component corner/edge tags ─────────────────────────
+# Component types with a top header strip / title bar where border-centered tags (`y - ph/2`) graze header text
+_HEADER_STRIP_TYPES = frozenset({
+    'entity', 'card', 'table', 'uml', 'swimlane', 'frame', 'cloudzone', 'window', 'code',
+})
+
+
+def _has_top_header_strip(e) -> bool:
+    """Return True when component `e` renders a top header strip or title bar right below its top border."""
+    if not isinstance(e, dict):
+        return False
+    et = str(e.get('t') or '').strip().lower()
+    if et in _HEADER_STRIP_TYPES:
+        return True
+    if et == 'node' and e.get('preset'):
+        try:
+            _canon, entry = VC.resolve_preset(e['preset'])
+        except Exception:
+            entry = None
+        if entry:
+            base_t = str(entry[0] or '').strip().lower()
+            if base_t in _HEADER_STRIP_TYPES:
+                return True
+            defaults = entry[4] if len(entry) > 4 and isinstance(entry[4], dict) else {}
+            base_kind = str(e.get('kind') or defaults.get('kind') or '').strip().lower()
+            if base_t == 'state' and (base_kind == 'composite' or any(e.get(k) for k in ('actions', 'entry', 'do', 'exit'))):
+                return True
+            if base_t == 'k8s' and base_kind in ('namespace', 'ns'):
+                return True
+            if base_t == 'c4' and base_kind == 'boundary':
+                return True
+        return False
+    if et == 'state' and (
+        str(e.get('kind', '')).strip().lower() == 'composite'
+        or any(e.get(k) for k in ('actions', 'entry', 'do', 'exit'))
+    ):
+        return True
+    if et == 'k8s' and str(e.get('kind', '')).strip().lower() in ('namespace', 'ns'):
+        return True
+    if et == 'c4' and str(e.get('kind', '')).strip().lower() == 'boundary':
+        return True
+    return False
+
+
 def build_component_tags(e, body_box, accent_tokens):
     """Build compact status/metric pill boxes for `tag` / `tags` on a component.
 
-    Automatically avoids the top-right corner when the component already carries an icon badge there.
+    Automatically avoids the top-right corner when the component already carries an icon badge there,
+    and perches top-edge tags cleanly on the top rim of header-strip components (`entity`, `card`,
+    `table`, `uml`, `swimlane`, `frame`, `cloudzone`, etc.) so they never graze header titles.
     """
     raw_tags = []
     if e.get('tag') is not None:
@@ -688,6 +735,7 @@ def build_component_tags(e, body_box, accent_tokens):
     has_icon = bool(e.get('icon') or e.get('logo') or e.get('t') == 'node')
     icon_pos = str(e.get('iconPos', '')).strip().lower()
     has_tr_icon = has_icon and icon_pos not in ('tl', 'top-left', 'bl', 'bottom-left', 'br', 'bottom-right', 'left')
+    has_header_strip = _has_top_header_strip(e)
     default_col = e.get('color', 'l4')
     if default_col not in accent_tokens and default_col != 'muted':
         default_col = 'l4'
@@ -712,7 +760,10 @@ def build_component_tags(e, body_box, accent_tokens):
         # Default placement: top-left if icon badge sits at top-right, else top-right; subsequent tags flow right
         default_pos = 'tl' if (has_icon or len(raw_tags) > 1) else 'tr'
         raw_p = str(spec.get('pos', default_pos)).strip().lower()
-        pos = {'top-left': 'tl', 'top-right': 'tr', 'bottom-left': 'bl', 'bottom-right': 'br'}.get(raw_p, raw_p)
+        pos = {
+            'top-left': 'tl', 'top-right': 'tr', 'top-center': 'top', 'tc': 'top',
+            'bottom-left': 'bl', 'bottom-right': 'br', 'bottom-center': 'bottom', 'bc': 'bottom',
+        }.get(raw_p, raw_p)
         if pos not in ('tl', 'tr', 'top', 'bl', 'br', 'bottom'):
             pos = 'tl'
         parsed.append((k, spec, txt, sz, tc, tf, pw, ph, pos))
@@ -737,11 +788,16 @@ def build_component_tags(e, body_box, accent_tokens):
     for k, spec, txt, sz, tc, tf, pw, ph, pos in parsed:
         if pos == 'tl':
             tx = cursors['tl']
-            ty = (y - ph - 6) if lift_tl else (y - ph / 2 - 2)
+            if lift_tl:
+                ty = y - ph - 6
+            elif has_header_strip:
+                ty = y - ph + 3
+            else:
+                ty = y - ph / 2 - 2
             cursors['tl'] = tx + pw + 6
         elif pos == 'tr':
             tx = cursors['tr'] - pw
-            ty = y - ph / 2 - 2
+            ty = (y - ph + 3) if has_header_strip else (y - ph / 2 - 2)
             cursors['tr'] = tx - 6
         elif pos == 'top':
             tx = cursors['top']

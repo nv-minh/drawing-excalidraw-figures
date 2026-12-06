@@ -142,7 +142,8 @@
           "enum": [
             "manual",
             "dag-lr",
-            "dag-tb"
+            "dag-tb",
+            "dag-auto"
           ]
         },
         {
@@ -154,7 +155,8 @@
               "enum": [
                 "manual",
                 "dag-lr",
-                "dag-tb"
+                "dag-tb",
+                "dag-auto"
               ],
               "default": "dag-lr"
             },
@@ -178,6 +180,9 @@
                 "end"
               ],
               "default": "center"
+            },
+            "labelAwareGap": {
+              "type": "boolean"
             }
           }
         }

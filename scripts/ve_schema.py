@@ -398,9 +398,9 @@ VALID_ICON_STYLES = ('brand', 'vector', 'none')
 VALID_ICON_POS = ('badge', 'top-right', 'top-left', 'bottom-right', 'bottom-left', 'tr', 'tl', 'br', 'bl', 'top', 'left')
 VALID_LABEL_POS = ('inside', 'below', 'above', 'left', 'right', 'center')
 VALID_LABEL_STYLES = ('plain', 'pill')
-VALID_LAYOUT_MODES = ('manual', 'dag-lr', 'dag-tb')
+VALID_LAYOUT_MODES = ('manual', 'dag-lr', 'dag-tb', 'dag-auto')
 VALID_LAYOUT_ALIGNS = ('center', 'start', 'end')
-VALID_LAYOUT_DICT_KEYS = frozenset({'mode', 'rankGap', 'nodeGap', 'pad', 'align'})
+VALID_LAYOUT_DICT_KEYS = frozenset({'mode', 'rankGap', 'nodeGap', 'pad', 'align', 'labelAwareGap'})
 VALID_C4_KINDS = ('person', 'system', 'container', 'component', 'external', 'boundary')
 VALID_K8S_KINDS = ('ingress', 'ing', 'svc', 'service', 'deployment', 'deploy', 'pod', 'statefulset', 'sts', 'pvc', 'secret', 'configmap', 'cm', 'cronjob', 'cj', 'namespace', 'ns')
 VALID_UML_KINDS = ('class', 'interface', 'abstract', 'component')
@@ -579,6 +579,9 @@ def validate_spec(spec, ve_mod, strict_keys=False, base_dir=None, libs=None):
             la = lay_v.get('align')
             if la is not None and la not in VALID_LAYOUT_ALIGNS:
                 errors.append(f"layout.align '{la}' is invalid (use: {' '.join(VALID_LAYOUT_ALIGNS)}).{_suggest(la, VALID_LAYOUT_ALIGNS)}")
+            lag = lay_v.get('labelAwareGap')
+            if lag is not None and not isinstance(lag, bool):
+                errors.append(f"layout.labelAwareGap must be a boolean, got {lag!r}")
         else:
             errors.append(f"layout must be a string ({' '.join(VALID_LAYOUT_MODES)}) or object, got {type(lay_v).__name__}")
     if spec.get('layoutAlign') is not None and spec['layoutAlign'] not in VALID_LAYOUT_ALIGNS:
@@ -649,7 +652,7 @@ def validate_spec(spec, ve_mod, strict_keys=False, base_dir=None, libs=None):
     _collect_declared_ids(els or [], declared_ids)
     has_extends = bool(spec.get('extends'))
     lay_mode = lay_v.get('mode', 'dag-lr') if isinstance(lay_v, dict) else (lay_v if isinstance(lay_v, str) else 'manual')
-    has_dag_layout = lay_mode in ('dag-lr', 'dag-tb')
+    has_dag_layout = lay_mode in ('dag-lr', 'dag-tb', 'dag-auto')
     _COORDS_OPTIONAL_TYPES = frozenset({
         'arrow', 'line', 'fanout', 'fanin', 'pair', 'callout', 'note',
         'group', 'boundary', 'anchor', 'donut', 'brace', 'bubble',
@@ -1086,6 +1089,7 @@ def generate_json_schema(ve_mod) -> dict:
                             'nodeGap': {'type': 'number', 'minimum': 0},
                             'pad': {'type': 'number', 'minimum': 0},
                             'align': {'type': 'string', 'enum': list(VALID_LAYOUT_ALIGNS), 'default': 'center'},
+                            'labelAwareGap': {'type': 'boolean'},
                         },
                     },
                 ],

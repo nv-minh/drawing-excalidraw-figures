@@ -1579,10 +1579,10 @@ def _spec_layout_mode(spec: dict[str, Any]) -> str | None:
     lay = spec.get('layout')
     if isinstance(lay, str):
         m = lay.strip().lower()
-        return m if m in ('dag-lr', 'dag-tb', 'manual') else None
+        return m if m in ('dag-lr', 'dag-tb', 'dag-auto', 'manual') else None
     if isinstance(lay, dict):
         m = str(lay.get('mode', 'dag-lr')).strip().lower()
-        return m if m in ('dag-lr', 'dag-tb', 'manual') else None
+        return m if m in ('dag-lr', 'dag-tb', 'dag-auto', 'manual') else None
     return None
 
 
@@ -1718,13 +1718,16 @@ def diff_specs(
 
     if layout is not None:
         lay_str = str(layout).strip().lower()
-        if lay_str not in ('dag-lr', 'dag-tb', 'manual'):
-            raise ValueError(f"Unsupported layout '{layout}'. Use: dag-lr, dag-tb, or manual")
-        use_auto_layout = lay_str in ('dag-lr', 'dag-tb')
+        if lay_str not in ('dag-lr', 'dag-tb', 'dag-auto', 'manual'):
+            raise ValueError(f"Unsupported layout '{layout}'. Use: dag-lr, dag-tb, dag-auto, or manual")
+        use_auto_layout = lay_str in ('dag-lr', 'dag-tb', 'dag-auto')
         target_layout = lay_str
-    elif old_lm in ('dag-lr', 'dag-tb') or new_lm in ('dag-lr', 'dag-tb'):
+    elif old_lm in ('dag-lr', 'dag-tb', 'dag-auto') or new_lm in ('dag-lr', 'dag-tb', 'dag-auto'):
         use_auto_layout = True
-        target_layout = 'dag-tb' if (new_lm == 'dag-tb' or (new_lm is None and old_lm == 'dag-tb')) else 'dag-lr'
+        if new_lm in ('dag-lr', 'dag-tb', 'dag-auto'):
+            target_layout = new_lm
+        else:
+            target_layout = old_lm
     elif hide_unchanged or not raw_probe_nodes or _has_manual_collisions(raw_probe_nodes):
         use_auto_layout = True
         target_layout = 'dag-lr'
@@ -2147,22 +2150,35 @@ def parse_git_diff_arg(arg: str) -> tuple[str, str, str]:
     )
 
 
+_GIT_SHOW_TIMEOUT_S = 30
+_MAX_GIT_BLOB_BYTES = 16 * 1024 * 1024  # 16 MiB
+
+
 def _git_show(rev: str, rel_path: str, *, cwd: pathlib.Path | None = None) -> str:
-    """Safely read `<rev>:<rel_path>` via `git show` with `shell=False` and validated inputs."""
+    """Safely read `<rev>:<rel_path>` via `git show` with `shell=False`, timeout, and size cap."""
     safe_rev = _validate_git_ref(rev, role='rev')
     safe_path = _validate_git_path(rel_path)
-    proc = subprocess.run(
-        ['git', 'show', f'{safe_rev}:{safe_path}'],
-        cwd=str(cwd) if cwd is not None else None,
-        capture_output=True,
-        text=True,
-        check=False,
-        shell=False,
-    )
+    try:
+        proc = subprocess.run(
+            ['git', 'show', f'{safe_rev}:{safe_path}'],
+            cwd=str(cwd) if cwd is not None else None,
+            capture_output=True,
+            text=True,
+            check=False,
+            shell=False,
+            timeout=_GIT_SHOW_TIMEOUT_S,
+        )
+    except subprocess.TimeoutExpired as exc:
+        raise ValueError(f'git show {safe_rev}:{safe_path} timed out after {_GIT_SHOW_TIMEOUT_S}s') from exc
     if proc.returncode != 0:
         err_msg = (proc.stderr or proc.stdout or '').strip()
         raise ValueError(f'git show {safe_rev}:{safe_path} failed (exit {proc.returncode}): {err_msg}')
-    return proc.stdout
+    out = proc.stdout or ''
+    if len(out.encode('utf-8', errors='replace')) > _MAX_GIT_BLOB_BYTES:
+        raise ValueError(
+            f'git show {safe_rev}:{safe_path} exceeds maximum blob size ({_MAX_GIT_BLOB_BYTES} bytes)'
+        )
+    return out
 
 
 def diff_git(

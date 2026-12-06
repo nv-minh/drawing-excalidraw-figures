@@ -929,8 +929,41 @@ def _k8s_extract_pod_refs(pod_spec: dict) -> tuple[list[str], list[str], list[st
     return pvcs, cms, secrets
 
 
-def import_k8s(text: str, *, name: str | None = None, title: str | None = None) -> dict:
-    """Convert multi-document Kubernetes / Helm YAML into a `dag-lr` Excalidraw spec."""
+def _k8s_chain_depth(node_ids: list[str], edges: list[tuple[str, str]]) -> int:
+    """Return the longest acyclic path length (in layers/nodes) among `node_ids`."""
+    if not node_ids:
+        return 0
+    id_set = set(node_ids)
+    out_adj: dict[str, list[str]] = {n: [] for n in node_ids}
+    indeg: dict[str, int] = {n: 0 for n in node_ids}
+    for u, v in edges:
+        if u in id_set and v in id_set and u != v:
+            out_adj[u].append(v)
+            indeg[v] += 1
+    q = [n for n in node_ids if indeg[n] == 0]
+    depth: dict[str, int] = {n: 1 for n in node_ids}
+    head = 0
+    while head < len(q):
+        u = q[head]
+        head += 1
+        du = depth[u]
+        for v in out_adj[u]:
+            if depth[v] < du + 1:
+                depth[v] = du + 1
+            indeg[v] -= 1
+            if indeg[v] == 0:
+                q.append(v)
+    return max(depth.values(), default=1)
+
+
+def import_k8s(
+    text: str,
+    *,
+    name: str | None = None,
+    title: str | None = None,
+    layout: str | None = None,
+) -> dict:
+    """Convert multi-document Kubernetes / Helm YAML into an Excalidraw architecture spec."""
     if not isinstance(text, str) or not text.strip():
         raise ValueError('Kubernetes input is empty')
     _check_input_size(text, 'Kubernetes input')
@@ -1297,10 +1330,26 @@ def import_k8s(text: str, *, name: str | None = None, title: str | None = None) 
                 'contains': list(members),
             })
 
+    non_empty_ns = [ns_name for ns_name, members in ns_members.items() if members]
+    node_ids_all = [el['id'] for el in node_elements if isinstance(el, dict) and el.get('id')]
+    edge_pairs_all = [
+        (el['from'], el['to'])
+        for el in edge_elements
+        if isinstance(el, dict) and el.get('from') and el.get('to')
+    ]
+    chain_layers = _k8s_chain_depth(node_ids_all, edge_pairs_all)
+    if layout is not None:
+        eff_layout = layout
+    elif chain_layers >= 4 and len(non_empty_ns) <= 1:
+        # Deep single-namespace chains (e.g. Ingress -> Service -> Deployment -> PVC)
+        # automatically adapt orientation to fit blog columns without shrinking text < 8px.
+        eff_layout = 'dag-auto'
+    else:
+        eff_layout = 'dag-lr'
+
     spec_out: dict = {
         'strategy': 'architecture',
-        'layout': 'dag-lr',
-        'layoutRankGap': 156,
+        'layout': eff_layout,
         'layoutGap': 58,
         'elements': zone_elements + node_elements + edge_elements,
     }

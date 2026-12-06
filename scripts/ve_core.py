@@ -3001,7 +3001,7 @@ CAU_TRUC = {'t', 'id', 'from', 'to', 'color', 'fill', 'fillStyle', 'titleColor',
             'external', 'provider', 'innerRatio', 'innerR', 'showPct', 'showValues', 'stacked', 'milestone',
             'dependsOn', 'rowH', 'labelW', 'headW', 'colW', 'laneH', 'today', 'depth', 'fold', 'tailSide',
             'history', 'initial', 'final', 'box', 'frame', 'targets', 'target', 'for', 'rankGap', 'nodeGap',
-            'pad', 'mode', 'col', 'legend',
+            'pad', 'mode', 'col', 'legend', 'labelAwareGap',
             'animate', 'show', 'highlight', 'dim', 'hide', 'cumulative', 'replace'}
 
 
