@@ -1676,8 +1676,8 @@ def import_drawio(text: str, *, title: str | None = None) -> dict[str, Any]:
     }
     if not all_have_geom:
         spec['layout'] = 'dag-auto'
-        spec['layoutRankGap'] = 88
-        spec['layoutGap'] = 48
+        spec['layoutRankGap'] = 112
+        spec['layoutGap'] = 58
     eff_title = title or diag_name
     if eff_title:
         spec['title'] = _trunc(eff_title, 100)
@@ -2213,8 +2213,8 @@ def import_dot(text: str, *, title: str | None = None) -> dict[str, Any]:
     spec: dict[str, Any] = {
         'strategy': 'architecture',
         'layout': 'dag-auto',
-        'layoutRankGap': 88,
-        'layoutGap': 48,
+        'layoutRankGap': 112,
+        'layoutGap': 58,
         'elements': elements,
     }
     eff_title = title or graph_title or (graph_name if graph_name and graph_name.lower() not in ('g', 'graph', 'digraph') else None)

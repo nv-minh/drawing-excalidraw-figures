@@ -290,8 +290,8 @@ def resolve_layout(spec_els, bung_fn, shapes, chet):
         ny = float(e['y']) if has_y else 0.0
         use_own_gap = t in _MACRO_GAP_TYPES
         base_gap = e.get('relGap') if use_own_gap else e.get('relGap', e.get('gap'))
-        gap_h = float(e.get('gapX', base_gap if base_gap is not None else 64))
-        gap_v = float(e.get('gapY', base_gap if base_gap is not None else 48))
+        gap_h = float(e.get('gapX', base_gap if base_gap is not None else 80))
+        gap_v = float(e.get('gapY', base_gap if base_gap is not None else 64))
 
         has_h = ('rightOf' in e) or ('leftOf' in e)
         has_v = ('below' in e) or ('above' in e)

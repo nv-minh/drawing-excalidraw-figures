@@ -2,9 +2,9 @@
 
 Triggered when a spec specifies `"layout": "dag-lr" | "dag-tb" | "dag-auto" | "radial" | "grid"`
 (or a config dict such as:
-  `{"mode": "dag-lr"|"dag-tb"|"dag-auto", "rankGap": 90, "nodeGap": 44, "pad": 24, "align": "center", "labelAwareGap": true}`
+  `{"mode": "dag-lr"|"dag-tb"|"dag-auto", "rankGap": 112, "nodeGap": 60, "pad": 24, "align": "center", "labelAwareGap": true}`
   `{"mode": "radial", "center": "<node_id>", "radius": 220, "ringGap": 160}`
-  `{"mode": "grid", "cols": 3, "gapX": 60, "gapY": 50}`).
+  `{"mode": "grid", "cols": 3, "gapX": 80, "gapY": 68}`).
 
 Pipeline:
   1. Collect layable nodes (elements with an `id`, excluding connectors, zones, overlays, and
@@ -53,8 +53,14 @@ _TARGET_BUDGETS: dict[str, dict[str, float]] = {
 }
 _EXPORT_PAD_TOTAL = 32.0        # Excalidraw exportPadding: 16 on each side
 _MAX_LABEL_RANK_GAP = 240.0     # Cap label-driven rank gap so absurd labels don't explode canvas
-_MIN_LABELED_TB_GAP = 68.0      # Minimum vertical rank gap when edges between tiers carry labels
-_AUTO_TB_DEFAULT_RANK_GAP = 72.0
+_MIN_LABELED_TB_GAP = 84.0      # Minimum vertical rank gap when edges between tiers carry labels
+_AUTO_TB_DEFAULT_RANK_GAP = 92.0
+_DEFAULT_RANK_GAP = 112.0
+_DEFAULT_NODE_GAP = 60.0
+_DEFAULT_GRID_GAP_X = 80.0
+_DEFAULT_GRID_GAP_Y = 68.0
+_CHANNEL_LANE_PITCH = 16.0      # Spacing per additional parallel lane sharing a rank boundary
+_CHANNEL_END_MARGIN = 28.0      # Clearance on each end of a multi-lane rank boundary
 _READABLE_FONT_HARD = 8.0       # Hard readability floor (ve_core.CHU_MIN)
 _READABLE_FONT_PREF = 8.5       # Preferred smallest rendered text floor
 
@@ -93,10 +99,10 @@ def parse_layout_config(layout, *, layout_gap=None, layout_rank_gap=None, layout
 
     rank_gap_explicit = (cfg.get('rankGap') is not None) or (layout_rank_gap is not None)
     rank_gap_raw = cfg.get('rankGap') if cfg.get('rankGap') is not None else (
-        layout_rank_gap if layout_rank_gap is not None else 90
+        layout_rank_gap if layout_rank_gap is not None else _DEFAULT_RANK_GAP
     )
     node_gap_raw = cfg.get('nodeGap') if cfg.get('nodeGap') is not None else (
-        layout_gap if layout_gap is not None else 44
+        layout_gap if layout_gap is not None else _DEFAULT_NODE_GAP
     )
     pad_raw = cfg.get('pad') if cfg.get('pad') is not None else 24
 
@@ -196,10 +202,10 @@ def parse_layout_config(layout, *, layout_gap=None, layout_rank_gap=None, layout
         else:
             cols_val = None
         gap_x_raw = cfg.get('gapX') if cfg.get('gapX') is not None else (
-            layout_gap if layout_gap is not None else 60
+            layout_gap if layout_gap is not None else _DEFAULT_GRID_GAP_X
         )
         gap_y_raw = cfg.get('gapY') if cfg.get('gapY') is not None else (
-            layout_gap if layout_gap is not None else 50
+            layout_gap if layout_gap is not None else _DEFAULT_GRID_GAP_Y
         )
         parsed.update({
             'cols': cols_val,
@@ -866,33 +872,57 @@ def _compute_boundary_rank_gaps(
     *,
     is_lr: bool,
     enabled: bool,
+    edge_pairs: list[tuple[str, str]] | None = None,
 ) -> list[float]:
-    """Compute per-boundary inter-layer rank gaps `[gap_0, ..., gap_{n_ranks-2}]`."""
+    """Compute per-boundary inter-layer rank gaps `[gap_0, ..., gap_{n_ranks-2}]`.
+
+    Accounts for both edge label width/height and channel density (number of edges
+    crossing the same rank boundary so parallel orthogonal lanes never stack).
+    """
     if n_ranks <= 1:
         return []
     gaps = [float(base_rank_gap)] * (n_ranks - 1)
-    if not enabled or not labeled_edges:
+    if not enabled:
         return gaps
 
-    for u, v, txt, sz, is_bidir, is_pill in labeled_edges:
-        if u not in c_rank or v not in c_rank:
-            continue
-        ru, rv = c_rank[u], c_rank[v]
-        if rv == ru + 1:
-            b_idx = ru
-        elif is_bidir and ru == rv + 1:
-            b_idx = rv
-        else:
-            continue
-        lw, lh = _est_edge_label_dims(txt, sz, is_pill=is_pill)
-        if is_lr:
-            # 12px end-retraction (6px each side) + 44px arrowhead clearance (>= 42px required by ve_lint)
-            needed = lw + 56.0
-            gaps[b_idx] = max(gaps[b_idx], min(needed, _MAX_LABEL_RANK_GAP))
-        else:
-            # Vertical arrow: label height + 56px end-retraction & arrowhead clearance, >= 68px when labeled
-            needed = max(_MIN_LABELED_TB_GAP, lh + 56.0)
-            gaps[b_idx] = max(gaps[b_idx], min(needed, _MAX_LABEL_RANK_GAP))
+    if labeled_edges:
+        for u, v, txt, sz, is_bidir, is_pill in labeled_edges:
+            if u not in c_rank or v not in c_rank:
+                continue
+            ru, rv = c_rank[u], c_rank[v]
+            if rv == ru + 1:
+                b_idx = ru
+            elif is_bidir and ru == rv + 1:
+                b_idx = rv
+            else:
+                continue
+            lw, lh = _est_edge_label_dims(txt, sz, is_pill=is_pill)
+            if is_lr:
+                # 12px end-retraction (6px each side) + 44px arrowhead clearance (>= 42px required by ve_lint)
+                needed = lw + 56.0
+                gaps[b_idx] = max(gaps[b_idx], min(needed, _MAX_LABEL_RANK_GAP))
+            else:
+                # Vertical arrow: label height + 56px end-retraction & arrowhead clearance, >= 84px when labeled
+                needed = max(_MIN_LABELED_TB_GAP, lh + 56.0)
+                gaps[b_idx] = max(gaps[b_idx], min(needed, _MAX_LABEL_RANK_GAP))
+
+    if edge_pairs:
+        boundary_load = [0] * (n_ranks - 1)
+        for u, v in edge_pairs:
+            if u not in c_rank or v not in c_rank:
+                continue
+            ru, rv = c_rank[u], c_rank[v]
+            if ru == rv:
+                continue
+            lo, hi = (ru, rv) if ru < rv else (rv, ru)
+            for b_idx in range(lo, hi):
+                if 0 <= b_idx < n_ranks - 1:
+                    boundary_load[b_idx] += 1
+        for b_idx, cnt in enumerate(boundary_load):
+            if cnt >= 2:
+                needed_ch = 2.0 * _CHANNEL_END_MARGIN + (cnt - 1) * _CHANNEL_LANE_PITCH
+                gaps[b_idx] = max(gaps[b_idx], min(needed_ch, _MAX_LABEL_RANK_GAP))
+
     return gaps
 
 
@@ -1241,11 +1271,13 @@ def _place_compound_clusters(
 
         # 2. Lift edges & labeled edges to direct items of `cid`
         edge_counts: dict[tuple[str, str], int] = defaultdict(int)
+        lifted_edge_pairs: list[tuple[str, str]] = []
         for u, v in edge_pairs:
             iu = desc_to_item.get(u)
             iv = desc_to_item.get(v)
             if iu and iv and iu != iv:
                 edge_counts[(iu, iv)] += 1
+                lifted_edge_pairs.append((iu, iv))
 
         local_edges: list[tuple[str, str]] = []
         seen_unordered: set[tuple[str, str]] = set()
@@ -1322,7 +1354,7 @@ def _place_compound_clusters(
                     if idx_i < len(lay) - 1:
                         nxt_it = lay[idx_i + 1]
                         is_zone_adj = (it in active_set) or (nxt_it in active_set)
-                        g_val = max(node_gap, 36.0) if is_zone_adj else node_gap
+                        g_val = max(node_gap, 56.0) if is_zone_adj else node_gap
                         gaps_r.append(g_val)
                         tot_c += g_val
                 rank_cross_spans.append(tot_c)
@@ -1330,14 +1362,15 @@ def _place_compound_clusters(
 
             max_cross = max(rank_cross_spans, default=0.0)
             b_gaps = _compute_boundary_rank_gaps(
-                lifted_labeled, crk, n_ranks, base_rank_gap, is_lr=is_lr, enabled=label_aware,
+                lifted_labeled, crk, n_ranks, base_rank_gap,
+                is_lr=is_lr, enabled=label_aware, edge_pairs=lifted_edge_pairs,
             )
             rank_pos = [0.0]
             for r in range(1, n_ranks):
                 has_zone_boundary = any(it in active_set for it in clays[r - 1]) or any(it in active_set for it in clays[r])
                 rg = b_gaps[r - 1]
                 if has_zone_boundary:
-                    rg = max(rg, min(base_rank_gap, 52.0) if base_rank_gap < 52.0 else max(rg, 44.0))
+                    rg = max(rg, min(base_rank_gap, 76.0) if base_rank_gap < 76.0 else max(rg, 68.0))
                 rank_pos.append(rank_pos[-1] + rank_primary[r - 1] + rg)
 
             for r, lay in enumerate(clays):
@@ -1765,8 +1798,8 @@ def _apply_grid_layout(
 
     pad = float(layout_cfg['pad'])
     align = layout_cfg['align']
-    gap_x = float(layout_cfg.get('gapX', 60.0))
-    gap_y = float(layout_cfg.get('gapY', 50.0))
+    gap_x = float(layout_cfg.get('gapX', _DEFAULT_GRID_GAP_X))
+    gap_y = float(layout_cfg.get('gapY', _DEFAULT_GRID_GAP_Y))
     cols_cfg = layout_cfg.get('cols')
 
     coords: dict[str, tuple[float, float]] = {}
@@ -1896,7 +1929,7 @@ def _zone_boundary_extra(sig_a: tuple[str, ...], sig_b: tuple[str, ...]) -> floa
     if sig_a == sig_b:
         return 0.0
     diff = len(set(sig_a) ^ set(sig_b))
-    return min(76.0, 32.0 + 18.0 * max(0, diff - 1))
+    return min(88.0, 44.0 + 18.0 * max(0, diff - 1))
 
 
 def _place_layered_components(
@@ -1913,6 +1946,7 @@ def _place_layered_components(
     pad: float,
     align: str,
     label_aware: bool,
+    edge_pairs: list[tuple[str, str]] | None = None,
 ):
     """Compute coordinates & full bounding boxes for all components in a given orientation without mutating nodes."""
     global_rank: dict[str, int] = {}
@@ -1958,7 +1992,8 @@ def _place_layered_components(
 
         max_cross_span = max(rank_cross_spans, default=0.0)
         boundary_gaps = _compute_boundary_rank_gaps(
-            labeled_edges, c_rank, n_ranks, base_rank_gap, is_lr=is_lr, enabled=label_aware,
+            labeled_edges, c_rank, n_ranks, base_rank_gap,
+            is_lr=is_lr, enabled=label_aware, edge_pairs=edge_pairs,
         )
 
         # Primary axis rank start positions (per-boundary label-aware + zone transition spacing)
@@ -2283,7 +2318,7 @@ def choose_dag_orientation(
         layout_rank_gap=spec_d.get('layoutRankGap'),
         layout_align=spec_d.get('layoutAlign'),
     ) or {
-        'mode': 'dag-auto', 'rankGap': 90.0, 'nodeGap': 44.0, 'pad': 24.0,
+        'mode': 'dag-auto', 'rankGap': _DEFAULT_RANK_GAP, 'nodeGap': _DEFAULT_NODE_GAP, 'pad': 24.0,
         'align': 'center', 'rankGapExplicit': False, 'labelAwareGap': True,
     }
     eff_bung, eff_shapes, _ = _default_bung_and_shapes(bung_fn, shapes, chet)
@@ -2338,12 +2373,14 @@ def choose_dag_orientation(
             prep['node_zone_sig'], prep['labeled_edges'],
             is_lr=True, base_rank_gap=lr_gap, node_gap=lcfg['nodeGap'],
             pad=lcfg['pad'], align=lcfg['align'], label_aware=label_aware,
+            edge_pairs=prep['edge_pairs'],
         )
         _, pf_tb, _, _, _ = _place_layered_components(
             prep['comp_plans'], prep['geom'], prep['node_map'], prep['pinned_ids'],
             prep['node_zone_sig'], prep['labeled_edges'],
             is_lr=False, base_rank_gap=tb_gap, node_gap=lcfg['nodeGap'],
             pad=lcfg['pad'], align=lcfg['align'], label_aware=label_aware,
+            edge_pairs=prep['edge_pairs'],
         )
         if hierarchy and not has_pinned_in_zone:
             if _has_zone_overlap(out, pf_lr, hierarchy):
@@ -2501,6 +2538,7 @@ def apply_dag_layout(
             comp_plans, geom, node_map, pinned_ids, node_zone_sig, labeled_edges,
             is_lr=orient_lr, base_rank_gap=orient_rank_gap, node_gap=node_gap,
             pad=pad, align=align, label_aware=label_aware,
+            edge_pairs=edge_pairs,
         )
         if hierarchy and not has_pinned_in_zone and _has_zone_overlap(out, pf_l, hierarchy):
             c_c, pf_c = _place_compound_clusters(

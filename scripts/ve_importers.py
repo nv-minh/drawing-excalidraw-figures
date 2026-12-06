@@ -903,8 +903,8 @@ def _import_mermaid_flowchart(lines: list[str], direction: str, *, title: str | 
     spec: dict = {
         'strategy': 'architecture',
         'layout': layout_mode,
-        'layoutRankGap': 84,
-        'layoutGap': 48,
+        'layoutRankGap': 112,
+        'layoutGap': 58,
         'elements': elements,
     }
     if title:
@@ -1813,8 +1813,8 @@ def _import_mermaid_class(lines: list[str], *, title: str | None = None) -> dict
     spec: dict = {
         'strategy': 'data-model',
         'layout': layout_mode,
-        'layoutRankGap': 88,
-        'layoutGap': 52,
+        'layoutRankGap': 112,
+        'layoutGap': 58,
         'elements': elements,
     }
     if title:
@@ -3131,8 +3131,8 @@ def import_sql(text: str, *, title: str | None = None) -> dict:
     spec: dict = {
         'strategy': 'data-model',
         'layout': 'dag-lr',
-        'layoutRankGap': 92,
-        'layoutGap': 54,
+        'layoutRankGap': 112,
+        'layoutGap': 58,
         'elements': elements,
     }
     if title:
