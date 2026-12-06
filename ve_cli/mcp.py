@@ -20,15 +20,23 @@ Usage:
     ve-mcp --version      Print package version and exit
     ve-mcp --help         Show this help message and exit
 
-Exposed MCP tools:
+Exposed MCP tools (10):
     validate_spec         Schema + macro compilation + static geometric lint (zero Chromium)
     search_presets        Search 258 presets (+85 aliases), 194 brand logos, 188 icons, 20 families
     import_source         Convert Mermaid, Compose, SQL, K8s, GHA, Prisma, OpenAPI, or Terraform to a spec
-    render_diagram        Render a spec in an isolated RenderContext (.excalidraw, .svg, PNGs, optional animate & audit_visual)
+    render_diagram        Warm daemon-backed (with direct fallback) render (.excalidraw, .svg, PNGs, optional images & audit_visual)
     autofix_spec          Iteratively auto-repair geometric lint warnings without Chromium
     diff_diagrams         Diff two architectures into a color-coded diff spec, summary, and Markdown report
     scan_repository       Scan a local repository into a Living Architecture Pack + ARCHITECTURE.md index
     audit_visual          Pixel-level Visual QA audit on a single PNG or Light/Dark PNG pair
+    get_template          Dynamically list or fetch built-in templates from examples/*.json
+    polish_and_render     Single-shot self-healing pipeline (validate -> autofix -> warm render -> visual QA -> PNG images)
+
+Exposed MCP resources:
+    ve://templates, ve://templates/{{stem}}, ve://strategies, ve://schema, ve://cheatsheet
+
+Exposed MCP prompts:
+    draw-figure, fresh-eyes-review, architecture-diff
 """
 
 

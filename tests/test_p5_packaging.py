@@ -292,7 +292,7 @@ class TestVeCliEntrypoints:
         resps = [json.loads(ln) for ln in lines]
         assert [r['id'] for r in resps] == [1, 2, 3, 4]
         assert resps[0]['result']['serverInfo']['name'] == 'drawing-excalidraw-figures'
-        assert len(resps[2]['result']['tools']) == 8
+        assert len(resps[2]['result']['tools']) == 10
         search_res = json.loads(resps[3]['result']['content'][0]['text'])
         assert any(p['preset'] == 'redis' for p in search_res['presets'])
 
@@ -309,7 +309,7 @@ class TestVeCliEntrypoints:
         assert p_lsp.returncode == 0, p_lsp.stderr.decode('utf-8', errors='replace')
         lsp_resps = _parse_lsp_frames(p_lsp.stdout)
         assert [r['id'] for r in lsp_resps] == [10, 11]
-        assert lsp_resps[0]['result']['capabilities'] == {'tools': {}}
+        assert lsp_resps[0]['result']['capabilities'] == {'tools': {}, 'resources': {}, 'prompts': {}}
         assert lsp_resps[1]['result'] == {}
 
 

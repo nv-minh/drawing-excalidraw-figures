@@ -11,20 +11,31 @@ Auto-detects BOTH framing conventions per incoming message and responds in match
 All diagnostic output goes strictly to `stderr`; `stdout` is reserved exclusively for
 JSON-RPC protocol frames.
 
-Exposed MCP tools:
-  1. `validate_spec`   — schema + build + static geometric lint (zero Chromium)
-  2. `search_presets`  — search all 258 presets (+85 aliases), 194 brand logos, 188 icons, 20 families
-  3. `import_source`   — convert Mermaid / Compose / SQL / K8s / GHA / Prisma / OpenAPI / Terraform to spec JSON
-  4. `render_diagram`  — isolated `RenderContext` render via `ve_render.render_spec` (supports `animate` & `audit_visual`)
-  5. `autofix_spec`    — iteratively auto-repair geometric lint warnings without Chromium
-  6. `diff_diagrams`   — color-coded architecture diff spec, structured summary, and Markdown report
-  7. `scan_repository` — zero-dependency repo-to-architecture Living Architecture Pack generator
-  8. `audit_visual`    — pixel-level Visual QA probe for single PNG or Light/Dark PNG pair
+Exposed MCP tools (10):
+  1. `validate_spec`     — schema + build + static geometric lint (zero Chromium)
+  2. `search_presets`    — search all 258 presets (+85 aliases), 194 brand logos, 188 icons, 20 families
+  3. `import_source`     — convert Mermaid / Compose / SQL / K8s / GHA / Prisma / OpenAPI / Terraform to spec JSON
+  4. `render_diagram`    — warm daemon-backed (with direct fallback) render to .excalidraw, .svg, PNGs, optional images & audit_visual
+  5. `autofix_spec`      — iteratively auto-repair geometric lint warnings without Chromium
+  6. `diff_diagrams`     — color-coded architecture diff spec, structured summary, and Markdown report
+  7. `scan_repository`   — zero-dependency repo-to-architecture Living Architecture Pack generator
+  8. `audit_visual`      — pixel-level Visual QA probe for single PNG or Light/Dark PNG pair
+  9. `get_template`      — dynamically browse or fetch built-in templates from `examples/*.json`
+ 10. `polish_and_render` — single-shot self-healing pipeline (validate -> autofix -> warm render -> visual QA -> PNG images)
+
+Exposed MCP resources:
+  - `ve://templates` (+ `ve://templates/{stem}`), `ve://strategies`, `ve://schema`, `ve://cheatsheet`
+
+Exposed MCP prompts:
+  - `draw-figure`, `fresh-eyes-review`, `architecture-diff`
 """
 from __future__ import annotations
 
+import base64
 import contextlib
+import difflib
 import json
+import math
 import os
 import pathlib
 import re
@@ -42,6 +53,7 @@ if _REPO_ROOT not in sys.path:
 import ve_autofix as VAF  # noqa: E402
 import ve_components as VC  # noqa: E402
 import ve_core as _vc  # noqa: E402
+import ve_daemon as VDAEMON  # noqa: E402
 import ve_diff as VDIFF  # noqa: E402
 import ve_fs_guard as FSG  # noqa: E402
 import ve_importers as VI  # noqa: E402
@@ -61,7 +73,13 @@ SERVER_NAME = 'drawing-excalidraw-figures'
 SERVER_VERSION = _VE_CLI_VERSION
 DEFAULT_PROTOCOL_VERSION = '2024-11-05'
 MAX_CONTENT_LENGTH = 16 * 1024 * 1024
+DEFAULT_MAX_IMAGE_BYTES = 5 * 1024 * 1024
+MAX_IMAGE_BYTES_CAP = 10 * 1024 * 1024
+_VALID_IMAGE_THEMES: tuple[str, ...] = ('light', 'dark')
+_PNG_MAGIC = b'\x89PNG\r\n\x1a\n'
 _SAFE_NAME_RE = re.compile(r'[A-Za-z0-9][A-Za-z0-9._-]*')
+_LANG_RE = re.compile(r'^[A-Za-z0-9_-]{1,24}$')
+_TEMPLATE_STEM_RE = re.compile(r'^[A-Za-z0-9._-]+$')
 _MCP_FORBIDDEN_OUT_PREFIXES: tuple[pathlib.Path, ...] = tuple(
     pathlib.Path(p) for p in (
         '/etc', '/private/etc', '/usr', '/bin', '/sbin',
@@ -224,6 +242,20 @@ TOOLS: list[dict] = [
                     'default': False,
                     'description': 'Inline scoped light/dark CSS tokens inside the emitted SVG.',
                 },
+                'standalone_svg': {
+                    'type': 'boolean',
+                    'default': False,
+                    'description': 'Alias for standalone: inline scoped light/dark CSS tokens inside the emitted SVG.',
+                },
+                'lang': {
+                    'type': 'string',
+                    'description': 'Optional localization language code (e.g. "en", "vi"). Inline specs also require "labels".',
+                },
+                'labels': {
+                    'type': 'object',
+                    'additionalProperties': {'type': 'string'},
+                    'description': 'Optional label translation dictionary mapping source label strings to localized strings (required when "lang" is set on an inline spec).',
+                },
                 'animate': {
                     'description': 'Optional CSS animation mode ("flow", "pulse", "steps", or true for "flow") applied to the rendered SVG.',
                     'oneOf': [
@@ -245,6 +277,29 @@ TOOLS: list[dict] = [
                     'type': 'boolean',
                     'default': True,
                     'description': 'Include the raw SVG string in the JSON response.',
+                },
+                'use_daemon': {
+                    'type': 'boolean',
+                    'default': True,
+                    'description': 'Route Chromium rendering through the warm ve_daemon for 5-8x faster repeated renders (falls back to direct render on error; overridden to false when VE_MCP_NO_DAEMON=1).',
+                },
+                'include_images': {
+                    'type': 'boolean',
+                    'default': False,
+                    'description': 'Attach rendered Light/Dark PNGs as native MCP multimodal image content blocks.',
+                },
+                'image_themes': {
+                    'type': 'array',
+                    'items': {'type': 'string', 'enum': ['light', 'dark']},
+                    'default': ['light', 'dark'],
+                    'description': 'Which rendered PNG themes to attach when include_images=true.',
+                },
+                'max_image_bytes': {
+                    'type': 'integer',
+                    'minimum': 1,
+                    'maximum': MAX_IMAGE_BYTES_CAP,
+                    'default': DEFAULT_MAX_IMAGE_BYTES,
+                    'description': 'Maximum PNG byte size per attached image block (default 5 MiB).',
                 },
                 'audit_visual': {
                     'type': 'boolean',
@@ -385,9 +440,247 @@ TOOLS: list[dict] = [
             'required': ['light_png'],
         },
     },
+    {
+        'name': 'get_template',
+        'description': (
+            'Dynamically list or retrieve built-in Excalidraw figure templates from examples/*.json '
+            'by exact stem (e.g. "31-cloud-vpc-zones"), filename, or fuzzy keyword (e.g. "vpc", "sequence", "dag").'
+        ),
+        'inputSchema': {
+            'type': 'object',
+            'properties': {
+                'name': {
+                    'type': 'string',
+                    'description': 'Optional template stem, filename, numeric prefix, or fuzzy keyword. Omit to list all templates.',
+                },
+                'list_only': {
+                    'type': 'boolean',
+                    'default': False,
+                    'description': 'Return the catalog of available templates without loading a full spec.',
+                },
+            },
+        },
+    },
+    {
+        'name': 'polish_and_render',
+        'description': (
+            'Single-shot self-healing diagram pipeline for AI agents: validates schema & compiles, '
+            'iteratively repairs layout/lint warnings with autofix_spec, renders via warm ve_daemon '
+            '(with direct fallback), runs pixel-level Light/Dark Visual QA, and returns structured JSON '
+            'plus inline base64 Light/Dark PNG image blocks.'
+        ),
+        'inputSchema': {
+            'type': 'object',
+            'properties': {
+                'spec': {
+                    'description': 'Spec JSON object or JSON string containing "elements".',
+                    'oneOf': [{'type': 'object'}, {'type': 'string'}],
+                },
+                'spec_path': {
+                    'type': 'string',
+                    'description': 'Path to a local spec .json file inside allowed MCP roots (alternative to inline spec).',
+                },
+                'name': {
+                    'type': 'string',
+                    'default': 'diagram',
+                    'description': 'Base filename stem for emitted outputs.',
+                },
+                'out_dir': {
+                    'type': 'string',
+                    'description': 'Optional output directory path inside allowed MCP output roots.',
+                },
+                'max_iters': {
+                    'type': 'integer',
+                    'minimum': 1,
+                    'maximum': 5,
+                    'default': 3,
+                    'description': 'Maximum iterative autofix rounds (clamped 1..5).',
+                },
+                'aggressive': {
+                    'type': 'boolean',
+                    'default': False,
+                    'description': 'Allow more aggressive autofix nudges to clear stubborn collisions.',
+                },
+                'style': {
+                    'type': 'string',
+                    'enum': list(STYLES),
+                    'description': 'Rendering style override (sketch, clean, blueprint).',
+                },
+                'palette': {
+                    'description': 'Color palette name (default, warm, slate, ocean, pastel) or custom inline object.',
+                    'oneOf': [{'type': 'string'}, {'type': 'object'}],
+                },
+                'scale': {
+                    'type': 'number',
+                    'minimum': 0.5,
+                    'maximum': 4.0,
+                    'default': 1.0,
+                    'description': 'PNG device scale factor (default 1).',
+                },
+                'lang': {
+                    'type': 'string',
+                    'description': 'Optional localization language code (e.g. "en", "vi"). Uses "labels" if provided, or sibling <stem>.<lang>.labels.json when "spec_path" is set.',
+                },
+                'labels': {
+                    'type': 'object',
+                    'additionalProperties': {'type': 'string'},
+                    'description': 'Optional label translation dictionary mapping source label strings to localized strings (overrides sibling <stem>.<lang>.labels.json; required when "lang" is set with inline "spec").',
+                },
+                'use_daemon': {
+                    'type': 'boolean',
+                    'default': True,
+                    'description': 'Use warm ve_daemon for faster rendering (falls back to direct render on error; overridden to false when VE_MCP_NO_DAEMON=1).',
+                },
+                'audit_visual': {
+                    'type': 'boolean',
+                    'default': True,
+                    'description': 'Run Light/Dark pixel-level Visual QA audit after rendering.',
+                },
+                'min_visual_score': {
+                    'type': 'integer',
+                    'minimum': 0,
+                    'maximum': 100,
+                    'default': 85,
+                    'description': 'Minimum acceptable Visual QA score (0..100, default 85).',
+                },
+                'include_images': {
+                    'type': 'boolean',
+                    'default': True,
+                    'description': 'Attach rendered Light/Dark PNGs as native MCP multimodal image content blocks.',
+                },
+                'image_themes': {
+                    'type': 'array',
+                    'items': {'type': 'string', 'enum': ['light', 'dark']},
+                    'default': ['light', 'dark'],
+                    'description': 'Which rendered PNG themes to attach when include_images=true.',
+                },
+                'max_image_bytes': {
+                    'type': 'integer',
+                    'minimum': 1,
+                    'maximum': MAX_IMAGE_BYTES_CAP,
+                    'default': DEFAULT_MAX_IMAGE_BYTES,
+                    'description': 'Maximum PNG byte size per attached image block (default 5 MiB).',
+                },
+                'include_svg': {
+                    'type': 'boolean',
+                    'default': False,
+                    'description': 'Optionally include the raw SVG string in the JSON summary.',
+                },
+            },
+        },
+    },
 ]
 
 _TOOL_NAMES = {t['name'] for t in TOOLS}
+
+# ───────────────────────── MCP Resources & Prompts Metadata ─────────────────────────
+RESOURCES: list[dict] = [
+    {
+        'uri': 've://templates',
+        'name': 'Diagram Templates Index',
+        'description': 'Dynamic index of all built-in Excalidraw figure templates in examples/*.json.',
+        'mimeType': 'application/json',
+    },
+    {
+        'uri': 've://strategies',
+        'name': 'Visual Strategies Guide',
+        'description': 'Guide to the 13 visual strategies and figure-selection patterns for planning Excalidraw figures.',
+        'mimeType': 'text/markdown',
+    },
+    {
+        'uri': 've://schema',
+        'name': 'Figure Spec JSON Schema',
+        'description': 'Authoritative JSON Schema (assets/spec.schema.json) for Excalidraw figure specs.',
+        'mimeType': 'application/schema+json',
+    },
+    {
+        'uri': 've://cheatsheet',
+        'name': 'Authoring Cheat Sheet',
+        'description': 'Concise Excalidraw authoring workflow, template matrix, and 9-line pre-render checklist from SKILL.md.',
+        'mimeType': 'text/markdown',
+    },
+]
+
+RESOURCE_TEMPLATES: list[dict] = [
+    {
+        'uriTemplate': 've://templates/{stem}',
+        'name': 'Diagram Template Spec',
+        'description': 'Full Excalidraw spec JSON for a built-in example template by stem (e.g. ve://templates/31-cloud-vpc-zones).',
+        'mimeType': 'application/json',
+    },
+]
+
+PROMPTS: list[dict] = [
+    {
+        'name': 'draw-figure',
+        'description': (
+            'Plan, author, self-heal, and render a publication-grade Excalidraw figure '
+            'from a topic or technical description using semantic presets and Visual QA.'
+        ),
+        'arguments': [
+            {
+                'name': 'topic',
+                'description': 'Topic, system, protocol, workflow, or concept to visualize.',
+                'required': True,
+            },
+            {
+                'name': 'style',
+                'description': 'Optional visual style: sketch, clean, or blueprint.',
+                'required': False,
+            },
+            {
+                'name': 'layout',
+                'description': 'Optional layout engine hint: dag-auto, dag-lr, or dag-tb.',
+                'required': False,
+            },
+        ],
+    },
+    {
+        'name': 'fresh-eyes-review',
+        'description': (
+            'Run a fresh-eyes visual and structural critique of an Excalidraw diagram spec '
+            'and its rendered Light/Dark PNGs to catch overlaps, clipping, weak contrast, or missing facts.'
+        ),
+        'arguments': [
+            {
+                'name': 'topic',
+                'description': 'Optional diagram subject or reader goal to evaluate against.',
+                'required': False,
+            },
+            {
+                'name': 'spec_path',
+                'description': 'Optional path to the diagram spec JSON file to review.',
+                'required': False,
+            },
+        ],
+    },
+    {
+        'name': 'architecture-diff',
+        'description': (
+            'Compare two architecture states (specs or source files) into a color-coded diff diagram, '
+            'Markdown summary, and Light/Dark visual verification.'
+        ),
+        'arguments': [
+            {
+                'name': 'base_ref',
+                'description': 'Optional baseline git ref, branch, tag, or version label (e.g. main, v1.0).',
+                'required': False,
+            },
+            {
+                'name': 'head_ref',
+                'description': 'Optional target git ref, branch, or working-tree label (e.g. HEAD, feat/cache).',
+                'required': False,
+            },
+            {
+                'name': 'source_path',
+                'description': 'Optional path to the architecture file (spec JSON, Mermaid, Compose, SQL, K8s, Terraform, OpenAPI, Prisma).',
+                'required': False,
+            },
+        ],
+    },
+]
+
+_PROMPT_NAMES = {p['name'] for p in PROMPTS}
 
 
 # ───────────────────────── Tool Implementations ─────────────────────────
@@ -762,6 +1055,9 @@ def _validate_mcp_out_dir(raw_out_dir) -> pathlib.Path:
                 continue
             raise ValueError(f'refusing to write outputs inside restricted system directory: {resolved}')
 
+    if FSG.is_blocked_default_out_dir(resolved) or FSG.is_sensitive_home_path(resolved):
+        raise ValueError(f'refusing to write outputs inside restricted or sensitive directory: {resolved}')
+
     if not any(resolved == root or resolved.is_relative_to(root) for root in resolved_roots):
         raise ValueError(f'out_dir {resolved} is outside allowed MCP output roots')
 
@@ -871,6 +1167,9 @@ def _validate_mcp_png_path(raw_png_path, *, label: str = 'light_png') -> pathlib
                 continue
             raise ValueError(f'refusing to read restricted system path for {label}: {resolved}')
 
+    if FSG.is_sensitive_home_path(resolved):
+        raise ValueError(f'refusing to read restricted system or credential path for {label}: {resolved}')
+
     for secret_dir in _mcp_sensitive_home_prefixes():
         if resolved == secret_dir or resolved.is_relative_to(secret_dir):
             raise ValueError(f'refusing to read restricted credential path for {label}: {resolved}')
@@ -886,6 +1185,318 @@ def _validate_mcp_png_path(raw_png_path, *, label: str = 'light_png') -> pathlib
     return resolved
 
 
+def _parse_safe_name(raw_name, *, default: str = 'figure') -> str:
+    """Validate a single-segment safe output filename stem without path traversal."""
+    if raw_name is None:
+        name = default
+    elif not isinstance(raw_name, str):
+        raise ValueError('name must be a string')
+    else:
+        name = raw_name.strip() or default
+    if (
+        '\x00' in name
+        or '/' in name
+        or '\\' in name
+        or '..' in name
+        or pathlib.Path(name).name != name
+        or not _SAFE_NAME_RE.fullmatch(name)
+    ):
+        raise ValueError(
+            f"invalid name '{name}': must match [A-Za-z0-9][A-Za-z0-9._-]* "
+            f"without '/', '\\\\', '..', or NUL"
+        )
+    return name
+
+
+def _parse_lang_arg(raw_lang) -> str | None:
+    """Validate optional localization language code."""
+    if raw_lang is None:
+        return None
+    if not isinstance(raw_lang, str) or '\x00' in raw_lang:
+        raise ValueError('lang must be a string')
+    s = raw_lang.strip()
+    if not s:
+        return None
+    if not _LANG_RE.fullmatch(s):
+        raise ValueError(f'invalid lang {raw_lang!r}: must match ^[A-Za-z0-9_-]{{1,24}}$')
+    return s
+
+
+def _parse_labels_arg(raw_labels) -> dict[str, str] | None:
+    """Validate optional localization `labels` dictionary mapping source strings to translated strings."""
+    if raw_labels is None:
+        return None
+    if not isinstance(raw_labels, dict):
+        raise ValueError('labels must be a JSON object mapping label keys to translated strings')
+    cleaned: dict[str, str] = {}
+    for k, v in raw_labels.items():
+        if not isinstance(k, str) or not isinstance(v, str):
+            raise ValueError('labels must map string keys to string values')
+        if '\x00' in k or '\x00' in v:
+            raise ValueError('labels entries must not contain NUL bytes')
+        cleaned[k] = v
+    return cleaned
+
+
+def _load_confined_sibling_labels(spec_path: pathlib.Path, lang: str) -> dict[str, str]:
+    """Safely load sibling `<stem>.<lang>.labels.json` confined to `spec_path.parent`."""
+    labels_name = f'{spec_path.stem}.{lang}.labels.json'
+    labels_path = FSG.resolve_confined_path(
+        labels_name,
+        base_dir=spec_path.parent,
+        root_dir=spec_path.parent,
+        label='labels file',
+    )
+    if FSG.is_sensitive_home_path(labels_path):
+        raise ValueError(f'refusing to read restricted system or credential path for labels file: {labels_path}')
+    try:
+        raw_bytes = FSG.open_readonly_nofollow(labels_path, max_bytes=MAX_CONTENT_LENGTH)
+    except FileNotFoundError as exc:
+        raise ValueError(
+            f'missing sibling labels file {labels_name} next to {spec_path.name}; '
+            f'create it or pass an inline "labels" dict'
+        ) from exc
+    except OSError as exc:
+        raise ValueError(f'unable to read labels file {labels_name}: {exc}') from exc
+    try:
+        obj = json.loads(raw_bytes.decode('utf-8'))
+    except (UnicodeDecodeError, json.JSONDecodeError) as exc:
+        raise ValueError(f'{labels_name} is not valid UTF-8 JSON: {exc}') from exc
+    parsed = _parse_labels_arg(obj)
+    assert parsed is not None
+    return parsed
+
+
+def _parse_scale_arg(raw_scale, *, default: float = 1.0) -> float:
+    """Validate PNG device scale factor (finite number in [0.5, 4.0])."""
+    val = default if raw_scale is None else raw_scale
+    if isinstance(val, bool):
+        raise ValueError('scale must be a number between 0.5 and 4.0')
+    try:
+        sc = float(val)
+    except (TypeError, ValueError) as exc:
+        raise ValueError(f'scale must be a number between 0.5 and 4.0, got {val!r}') from exc
+    if not math.isfinite(sc) or not (0.5 <= sc <= 4.0):
+        raise ValueError(f'scale must be a finite number between 0.5 and 4.0, got {val!r}')
+    return sc
+
+
+def _parse_image_options(args: dict, *, default_include: bool) -> tuple[bool, list[str], int]:
+    """Validate multimodal `include_images`, `image_themes`, and `max_image_bytes` arguments."""
+    raw_inc = args.get('include_images', default_include)
+    if not isinstance(raw_inc, bool):
+        raise ValueError('include_images must be a boolean')
+
+    raw_themes = args.get('image_themes')
+    if raw_themes is None:
+        themes = list(_VALID_IMAGE_THEMES)
+    else:
+        if not isinstance(raw_themes, list) or not raw_themes:
+            raise ValueError('image_themes must be a non-empty list containing "light" and/or "dark"')
+        themes = []
+        for item in raw_themes:
+            if not isinstance(item, str):
+                raise ValueError('image_themes entries must be strings ("light" or "dark")')
+            t = item.strip().lower()
+            if t not in _VALID_IMAGE_THEMES:
+                raise ValueError(f"invalid image_themes entry {item!r}: use 'light' or 'dark'")
+            if t not in themes:
+                themes.append(t)
+
+    raw_cap = args.get('max_image_bytes', DEFAULT_MAX_IMAGE_BYTES)
+    if isinstance(raw_cap, bool) or not isinstance(raw_cap, int) or not (1 <= raw_cap <= MAX_IMAGE_BYTES_CAP):
+        raise ValueError(f'max_image_bytes must be an integer between 1 and {MAX_IMAGE_BYTES_CAP}')
+
+    return raw_inc, themes, raw_cap
+
+
+def _load_png_image_blocks(
+    outputs: dict,
+    themes: list[str],
+    max_image_bytes: int,
+    warnings: list[str],
+    *,
+    out_dir: pathlib.Path | None = None,
+) -> list[dict]:
+    """Safely read rendered PNGs via `ve_fs_guard.open_readonly_nofollow` into MCP image blocks."""
+    theme_to_key = {'light': 'lightPng', 'dark': 'darkPng'}
+    blocks: list[dict] = []
+    for theme in themes:
+        raw_path = outputs.get(theme_to_key[theme])
+        if not raw_path:
+            continue
+        try:
+            safe_p = FSG.validate_no_symlink_path(raw_path, root_dir=out_dir, label=f'{theme} PNG')
+            raw_bytes = FSG.open_readonly_nofollow(safe_p, max_bytes=max_image_bytes)
+            if not raw_bytes.startswith(_PNG_MAGIC):
+                warnings.append(f'skipped {theme} image block: file is not a valid PNG')
+                continue
+            blocks.append({
+                'type': 'image',
+                'data': base64.b64encode(raw_bytes).decode('ascii'),
+                'mimeType': 'image/png',
+            })
+        except (ValueError, OSError) as exc:
+            warnings.append(f'skipped {theme} image block: {exc}')
+    return blocks
+
+
+def _use_daemon_enabled(args: dict, *, dry_run: bool, has_unsupported: bool = False) -> bool:
+    """Return True when warm daemon rendering should be attempted."""
+    raw_flag = args.get('use_daemon')
+    if raw_flag is not None and not isinstance(raw_flag, bool):
+        raise ValueError('use_daemon must be a boolean')
+    if dry_run or has_unsupported:
+        return False
+    if os.environ.get('VE_MCP_NO_DAEMON', '').strip().lower() in ('1', 'true', 'yes', 'on'):
+        return False
+    if raw_flag is False:
+        return False
+    # Preserve monkeypatched unit tests that replace `ve_render.render_spec` directly
+    if getattr(_vr.render_spec, '__module__', '') != 've_render':
+        return False
+    return True
+
+
+_DAEMON_FALLBACK_CODES: frozenset[str] = frozenset({
+    'BUSY',
+    'PAYLOAD_TOO_LARGE',
+    'INVALID_JSON',
+    'INVALID_REQUEST',
+    'UNKNOWN_COMMAND',
+    'INVALID_FRAME',
+    'WORKER_CRASH',
+})
+
+
+def _extract_render_errors(rec: dict) -> list[str]:
+    """Return structured render error strings, preserving scalar `error` when `errors` is empty."""
+    errs = [str(e) for e in (rec.get('errors') or []) if e]
+    if not errs and rec.get('error'):
+        errs = [str(rec['error'])]
+    return errs
+
+
+def _render_with_backend(
+    spec_dict: dict,
+    out_dir: pathlib.Path,
+    *,
+    name: str,
+    ctx: RenderContext,
+    style: str | None = None,
+    palette: str | dict | None = None,
+    scale: float = 1.0,
+    svg_only: bool = False,
+    standalone: bool = False,
+    dry_run: bool = False,
+    strict: bool = False,
+    lang: str | None = None,
+    labels: dict[str, str] | None = None,
+    animate: str | bool | None = None,
+    include_svg: bool = True,
+    use_daemon: bool = True,
+) -> tuple[dict, str]:
+    """Render `spec_dict` via warm `ve_daemon` when enabled, transparently falling back to `ve_render.render_spec`."""
+    if use_daemon and labels is None:
+        sock_override = os.environ.get('VE_MCP_DAEMON_SOCKET', '').strip() or None
+        try:
+            resp = VDAEMON.render_via_daemon(
+                spec_dict,
+                out_dir=out_dir.resolve(),
+                name=name,
+                style=style,
+                palette=palette,
+                scale=scale,
+                svg_only=svg_only,
+                strict=strict,
+                standalone=standalone,
+                lang=lang,
+                animate=animate,
+                include_svg=include_svg,
+                auto_start=True,
+                socket_path=sock_override,
+            )
+            if isinstance(resp, dict) and resp.get('code') not in _DAEMON_FALLBACK_CODES:
+                return resp, 'daemon'
+        except (Exception, SystemExit):
+            pass
+
+    render_kw: dict = dict(
+        name=name,
+        ctx=ctx,
+        standalone=standalone,
+        dry_run=dry_run,
+        strict=strict,
+        quiet=True,
+        animate=animate,
+    )
+    if lang is not None:
+        render_kw['lang'] = lang
+    if labels is not None:
+        render_kw['labels'] = labels
+    rec = _vr.render_spec(spec_dict, out_dir, **render_kw)
+    return rec, 'direct'
+
+
+def _load_confined_spec_json(raw_spec_path) -> tuple[dict, pathlib.Path]:
+    """Load and confine a local `.json` spec file within allowed MCP roots without following symlinks."""
+    if not isinstance(raw_spec_path, str) or not raw_spec_path.strip():
+        raise ValueError('spec_path must be a non-empty string path')
+    if '\x00' in raw_spec_path:
+        raise ValueError('spec_path contains NUL byte')
+    if _MCP_WIN_FORBIDDEN_RE.match(raw_spec_path.strip()):
+        raise ValueError(f'refusing to read restricted system path for spec_path: {raw_spec_path}')
+    if pathlib.Path(raw_spec_path.strip()).suffix.lower() != '.json':
+        raise ValueError(f'spec_path must have a .json file extension: {raw_spec_path}')
+
+    expanded = pathlib.Path(raw_spec_path).expanduser()
+    raw_abs = expanded if expanded.is_absolute() else (pathlib.Path.cwd() / expanded)
+    resolved = FSG.validate_no_symlink_path(raw_abs, label='spec_path')
+
+    try:
+        st_res = os.lstat(resolved)
+    except FileNotFoundError as exc:
+        raise ValueError(f'spec_path does not exist: {raw_spec_path}') from exc
+    except OSError as exc:
+        raise ValueError(f'invalid spec_path {raw_spec_path!r}: {exc}') from exc
+    if stat.S_ISLNK(st_res.st_mode):
+        raise ValueError(f'refusing to read symlink spec_path: {raw_spec_path}')
+    if not stat.S_ISREG(st_res.st_mode):
+        raise ValueError(f'spec_path is not a regular file: {raw_spec_path}')
+    if resolved.suffix.lower() != '.json':
+        raise ValueError(f'spec_path must resolve to a .json file: {resolved}')
+
+    if FSG.is_sensitive_home_path(resolved):
+        raise ValueError(f'refusing to read restricted system or credential path for spec_path: {resolved}')
+
+    temp_root = pathlib.Path(tempfile.gettempdir()).resolve()
+    in_system_temp = (
+        temp_root not in (pathlib.Path('/var'), pathlib.Path('/private/var'))
+        and (resolved == temp_root or resolved.is_relative_to(temp_root))
+    )
+    for forbidden in _MCP_FORBIDDEN_OUT_PREFIXES:
+        if resolved == forbidden or resolved.is_relative_to(forbidden):
+            if forbidden in (pathlib.Path('/var'), pathlib.Path('/private/var')) and in_system_temp:
+                continue
+            raise ValueError(f'refusing to read restricted system path for spec_path: {resolved}')
+
+    resolved_roots, _raw_roots = _mcp_allowed_out_roots()
+    if not resolved_roots:
+        raise ValueError('VE_MCP_ALLOWED_OUT_ROOTS contains no valid directories')
+    if not any(resolved == root or resolved.is_relative_to(root) for root in resolved_roots):
+        raise ValueError(f'spec_path {resolved} is outside allowed MCP roots')
+
+    raw_bytes = FSG.open_readonly_nofollow(resolved, max_bytes=MAX_CONTENT_LENGTH)
+    try:
+        obj = json.loads(raw_bytes.decode('utf-8'))
+    except (UnicodeDecodeError, json.JSONDecodeError) as exc:
+        raise ValueError(f'spec_path is not valid UTF-8 JSON: {exc}') from exc
+    if not isinstance(obj, dict):
+        raise ValueError('spec_path JSON must be an object')
+    _guard_mcp_in_memory_spec(obj)
+    return obj, resolved
+
+
 def _tool_render_diagram(args: dict) -> tuple[dict, bool]:
     if 'spec' not in args:
         return {'ok': False, 'errors': ['missing required argument: spec']}, True
@@ -895,36 +1506,39 @@ def _tool_render_diagram(args: dict) -> tuple[dict, bool]:
     except ValueError as exc:
         return {'ok': False, 'errors': [str(exc)], 'warnings': []}, True
 
-    raw_name = args.get('name')
-    if raw_name is None:
-        name = 'figure'
-    elif not isinstance(raw_name, str):
-        return {'ok': False, 'errors': ['name must be a string'], 'warnings': []}, True
-    else:
-        name = raw_name.strip() or 'figure'
-    if (
-        '\x00' in name
-        or '/' in name
-        or '\\' in name
-        or '..' in name
-        or pathlib.Path(name).name != name
-        or not _SAFE_NAME_RE.fullmatch(name)
-    ):
+    try:
+        name = _parse_safe_name(args.get('name'), default='figure')
+    except ValueError as exc:
+        raw_n = args.get('name')
         return {
             'ok': False,
-            'name': name,
-            'errors': [
-                f"invalid name '{name}': must match [A-Za-z0-9][A-Za-z0-9._-]* "
-                f"without '/', '\\\\', '..', or NUL"
-            ],
+            'name': raw_n if isinstance(raw_n, str) else 'figure',
+            'errors': [str(exc)],
             'warnings': [],
         }, True
+
     dry_run = bool(args.get('dry_run', False))
     strict = bool(args.get('strict', False))
-    standalone = bool(args.get('standalone', False))
+    standalone = bool(args.get('standalone', args.get('standalone_svg', False)))
     svg_only = bool(args.get('svg_only', False))
     include_svg = bool(args.get('include_svg', True))
     do_audit_visual = bool(args.get('audit_visual', False))
+
+    try:
+        lang = _parse_lang_arg(args.get('lang'))
+        labels = _parse_labels_arg(args.get('labels'))
+        if lang is not None and labels is None:
+            raise ValueError(
+                f'lang={lang!r} on an inline spec requires a "labels" dict mapping source labels to translated strings'
+            )
+        include_images, image_themes, max_image_bytes = _parse_image_options(args, default_include=False)
+        use_daemon = _use_daemon_enabled(
+            args,
+            dry_run=dry_run,
+            has_unsupported=bool(args.get('steps')) or (labels is not None),
+        )
+    except ValueError as exc:
+        return {'ok': False, 'name': name, 'errors': [str(exc)], 'warnings': []}, True
 
     raw_animate = args.get('animate')
     if raw_animate is not None:
@@ -941,15 +1555,16 @@ def _tool_render_diagram(args: dict) -> tuple[dict, bool]:
             msg = str(exc)[2:] if str(exc).startswith('✗ ') else str(exc)
             return {'ok': False, 'name': name, 'errors': [msg], 'warnings': []}, True
 
+    style_arg = str(args['style']) if args.get('style') is not None else None
     cli_flags: dict = {}
-    if args.get('style') is not None:
-        cli_flags['--style'] = str(args['style'])
+    if style_arg is not None:
+        cli_flags['--style'] = style_arg
     cli_pal = None
     try:
         safe_pal = _validate_mcp_palette(args.get('palette'))
         if safe_pal is not None:
             cli_pal = VS.load_palette(safe_pal, _vc.chet)
-        scale_val = float(args.get('scale', 1.0))
+        scale_val = _parse_scale_arg(args.get('scale', 1.0))
         ctx = RenderContext.from_spec(
             spec_dict,
             cli_flags=cli_flags,
@@ -976,16 +1591,23 @@ def _tool_render_diagram(args: dict) -> tuple[dict, bool]:
 
     try:
         try:
-            rec = _vr.render_spec(
+            rec, render_backend = _render_with_backend(
                 spec_dict,
                 out_dir,
                 name=name,
                 ctx=ctx,
+                style=style_arg,
+                palette=safe_pal,
+                scale=scale_val,
+                svg_only=svg_only,
                 standalone=standalone,
                 dry_run=dry_run,
                 strict=strict,
-                quiet=True,
+                lang=lang,
+                labels=labels,
                 animate=raw_animate,
+                include_svg=include_svg,
+                use_daemon=use_daemon,
             )
         except Loi as exc:
             msg = str(exc)[2:] if str(exc).startswith('✗ ') else str(exc)
@@ -993,16 +1615,18 @@ def _tool_render_diagram(args: dict) -> tuple[dict, bool]:
         except (Exception, SystemExit) as exc:
             return {'ok': False, 'name': name, 'errors': [f'{type(exc).__name__}: {exc}'], 'warnings': []}, True
 
-        payload = {
+        rec_outputs = dict(rec.get('outputs') or {})
+        payload: dict = {
             'ok': bool(rec.get('ok')),
             'name': rec.get('name', name),
             'dryRun': bool(rec.get('dryRun', dry_run)),
+            'render_backend': render_backend,
             'elements': int(rec.get('elements', 0)),
             'style': rec.get('style', ctx.style),
             'palette': rec.get('palette', (ctx.palette or {}).get('name', 'default')),
-            'errors': list(rec.get('errors') or []),
+            'errors': _extract_render_errors(rec),
             'warnings': list(rec.get('warnings') or []),
-            'outputs': dict(rec.get('outputs') or {}) if args.get('out_dir') else {},
+            'outputs': rec_outputs if has_out_dir else {},
         }
         for k in ('width', 'height', 'scale', 'smallestText'):
             if k in rec:
@@ -1010,7 +1634,6 @@ def _tool_render_diagram(args: dict) -> tuple[dict, bool]:
         if include_svg and rec.get('svg') is not None:
             payload['svg'] = rec['svg']
         if do_audit_visual and not dry_run and not svg_only:
-            rec_outputs = rec.get('outputs') or {}
             lp = rec_outputs.get('lightPng')
             dp = rec_outputs.get('darkPng')
             if lp and dp and pathlib.Path(lp).is_file() and pathlib.Path(dp).is_file():
@@ -1023,7 +1646,13 @@ def _tool_render_diagram(args: dict) -> tuple[dict, bool]:
                             payload['errors'].append(f'visual QA: {iss}')
                 except (ValueError, OSError) as exc:
                     payload['warnings'].append(f'visual QA failed: {exc}')
-        return payload, False
+        if include_images and not dry_run and not svg_only:
+            img_blocks = _load_png_image_blocks(
+                rec_outputs, image_themes, max_image_bytes, payload['warnings'], out_dir=out_dir
+            )
+            if img_blocks:
+                payload['_mcp_images'] = img_blocks
+        return payload, bool(not payload['ok'] and rec.get('code') == 'INVALID_PARAMS')
     finally:
         if tmp_obj is not None:
             tmp_obj.cleanup()
@@ -1074,6 +1703,7 @@ def _tool_autofix_spec(args: dict) -> tuple[dict, bool]:
         return {'ok': False, 'errors': [msg]}, True
     except (Exception, SystemExit) as exc:
         return {'ok': False, 'errors': [f'{type(exc).__name__}: {exc}']}, True
+
 
     if res.compile_error:
         return {
@@ -1153,6 +1783,7 @@ def _tool_diff_diagrams(args: dict) -> tuple[dict, bool]:
     except (Exception, SystemExit) as exc:
         return {'ok': False, 'errors': [f'{type(exc).__name__}: {exc}']}, True
 
+
     return {
         'ok': True,
         'spec': diff_res.spec,
@@ -1195,6 +1826,7 @@ def _tool_scan_repository(args: dict) -> tuple[dict, bool]:
     except (Exception, SystemExit) as exc:
         return {'ok': False, 'errors': [f'{type(exc).__name__}: {exc}']}, True
 
+
     return {
         'ok': True,
         'inventory': res.inventory.to_dict(),
@@ -1228,6 +1860,723 @@ def _tool_audit_visual(args: dict) -> tuple[dict, bool]:
         return {'ok': False, 'errors': [str(exc)]}, True
     except (Exception, SystemExit) as exc:
         return {'ok': False, 'errors': [f'{type(exc).__name__}: {exc}']}, True
+
+
+# ───────────────────────── Templates, Polish-and-Render, Resources & Prompts ─────────────────────────
+def _derive_template_title(stem: str, data: dict) -> str:
+    raw_title = data.get('title')
+    if isinstance(raw_title, str) and raw_title.strip():
+        return raw_title.strip()
+    desc = data.get('_')
+    if isinstance(desc, str) and desc.strip():
+        head = desc.strip().split('\n', 1)[0]
+        if ':' in head:
+            prefix = head.split(':', 1)[0].strip()
+            if 2 <= len(prefix) <= 64:
+                return prefix
+    cleaned = re.sub(r'^\d+[a-z]?-', '', stem).replace('-', ' ').strip()
+    return cleaned.title() if cleaned else stem
+
+
+def _extract_template_layout(data: dict) -> str:
+    raw_layout = data.get('layout')
+    if isinstance(raw_layout, dict):
+        mode = raw_layout.get('mode')
+        if isinstance(mode, str) and mode.strip():
+            return mode.strip()
+    if isinstance(raw_layout, str) and raw_layout.strip():
+        return raw_layout.strip()
+    return 'manual'
+
+
+def _scan_example_templates() -> list[dict]:
+    """Dynamically scan `examples/*.json` with symlink confinement and return metadata entries."""
+    examples_dir = (pathlib.Path(_vc.ROOT) / 'examples').resolve()
+    if not examples_dir.is_dir():
+        return []
+    entries: list[dict] = []
+    for p in sorted(examples_dir.glob('*.json')):
+        try:
+            st = os.lstat(p)
+            if stat.S_ISLNK(st.st_mode) or not stat.S_ISREG(st.st_mode):
+                continue
+            rp = p.resolve()
+            if rp.parent != examples_dir:
+                continue
+            raw_bytes = FSG.open_readonly_nofollow(rp, max_bytes=2 * 1024 * 1024)
+            data = json.loads(raw_bytes.decode('utf-8'))
+        except (OSError, ValueError, json.JSONDecodeError):
+            continue
+        if not isinstance(data, dict):
+            continue
+        els = data.get('elements')
+        el_list = els if isinstance(els, list) else []
+        types = sorted({str(e.get('t')) for e in el_list if isinstance(e, dict) and isinstance(e.get('t'), str)})
+        presets = sorted({
+            str(e.get('preset')) for e in el_list
+            if isinstance(e, dict) and isinstance(e.get('preset'), str)
+        })
+        raw_desc = str(data.get('_') or '').strip()
+        desc = raw_desc if len(raw_desc) <= 180 else (raw_desc[:177].rstrip() + '...')
+        entries.append({
+            'stem': p.stem,
+            'filename': p.name,
+            'title': _derive_template_title(p.stem, data),
+            'strategy': str(data.get('strategy') or 'general'),
+            'layout': _extract_template_layout(data),
+            'element_count': len(el_list),
+            'types': types,
+            'description': desc,
+            '_presets': presets,
+            '_spec': data,
+        })
+    return entries
+
+
+def _public_template_meta(entry: dict) -> dict:
+    return {
+        'stem': entry['stem'],
+        'filename': entry['filename'],
+        'title': entry['title'],
+        'strategy': entry['strategy'],
+        'layout': entry['layout'],
+        'element_count': entry['element_count'],
+        'types': entry['types'],
+    }
+
+
+def _score_template_entry(query: str, entry: dict) -> int:
+    q = query.strip()
+    q_stem = q[:-5] if q.lower().endswith('.json') else q
+    q_low = q_stem.lower()
+    stem_low = entry['stem'].lower()
+    fname_low = entry['filename'].lower()
+    if stem_low == q_low or fname_low == q.lower():
+        return 1000
+    # Strip numeric prefix (e.g. "31-cloud-vpc-zones" -> "cloud-vpc-zones")
+    bare_stem = re.sub(r'^\d+[a-z]?-', '', stem_low)
+    if bare_stem == q_low:
+        return 950
+    if stem_low.startswith(f'{q_low}-'):
+        return 900
+    stem_tokens = [tok for tok in re.split(r'[-_\s]+', bare_stem) if tok]
+    if q_low in stem_tokens:
+        # Prefer shorter stems when an exact token matches (e.g. "sequence" -> "11-sequence")
+        return max(700, 860 - 10 * len(stem_tokens))
+
+    extras = [
+        bare_stem,
+        entry['title'],
+        entry['strategy'],
+        entry['layout'],
+        entry['description'],
+        *entry['types'],
+        *entry.get('_presets', ()),
+    ]
+    base_sc = _score_match(q_low, stem_low, extras)
+    if base_sc > 0:
+        return base_sc
+    # Also allow hyphen/underscore-delimited multi-token queries (e.g. "cloud-vpc" or "event_mesh")
+    q_toks = [t for t in re.split(r'[-_\s]+', q_low) if t]
+    if len(q_toks) > 1:
+        hay = ' '.join([stem_low] + [str(x).lower() for x in extras])
+        if all(t in hay for t in q_toks):
+            return 55
+    return 0
+
+
+def _tool_get_template(args: dict) -> tuple[dict, bool]:
+    raw_list_only = args.get('list_only', False)
+    if not isinstance(raw_list_only, bool):
+        return {'ok': False, 'errors': ['list_only must be a boolean']}, True
+
+    raw_name = args.get('name')
+    if raw_name is not None:
+        if not isinstance(raw_name, str):
+            return {'ok': False, 'errors': ['name must be a string']}, True
+        if (
+            '\x00' in raw_name
+            or '/' in raw_name
+            or '\\' in raw_name
+            or '..' in raw_name
+            or raw_name.strip().startswith('.')
+        ):
+            return {
+                'ok': False,
+                'errors': [f"invalid template name {raw_name!r}: path traversal or hidden path is not allowed"],
+            }, True
+        name = raw_name.strip()
+    else:
+        name = ''
+
+    entries = _scan_example_templates()
+    if raw_list_only or not name:
+        return {
+            'ok': True,
+            'count': len(entries),
+            'templates': [_public_template_meta(e) for e in entries],
+        }, False
+
+    scored = []
+    for entry in entries:
+        sc = _score_template_entry(name, entry)
+        if sc > 0:
+            scored.append((sc, entry['stem'], entry))
+    scored.sort(key=lambda it: (-it[0], it[1]))
+
+    if not scored:
+        all_stems = [e['stem'] for e in entries]
+        suggestions = difflib.get_close_matches(name.lower(), all_stems, n=5, cutoff=0.3)
+        if not suggestions:
+            suggestions = all_stems[:5]
+        return {
+            'ok': False,
+            'errors': [f"no template matching '{name}'"],
+            'suggestions': suggestions,
+        }, True
+
+    best = scored[0][2]
+    return {
+        'ok': True,
+        'stem': best['stem'],
+        'filename': best['filename'],
+        'title': best['title'],
+        'strategy': best['strategy'],
+        'layout': best['layout'],
+        'element_count': best['element_count'],
+        'types': best['types'],
+        'spec': best['_spec'],
+    }, False
+
+
+def _tool_polish_and_render(args: dict) -> tuple[dict, bool]:
+    has_spec = args.get('spec') is not None
+    has_path = args.get('spec_path') is not None
+    if has_spec == has_path:
+        return {
+            'ok': False,
+            'errors': ['provide exactly one of "spec" or "spec_path"'],
+        }, True
+
+    default_name = 'diagram'
+    resolved_spec_path: pathlib.Path | None = None
+    try:
+        if has_spec:
+            spec_dict = _parse_spec_arg(args['spec'])
+            _guard_mcp_in_memory_spec(spec_dict)
+        else:
+            spec_dict, resolved_spec_path = _load_confined_spec_json(args['spec_path'])
+            cand_stem = resolved_spec_path.stem
+            if _SAFE_NAME_RE.fullmatch(cand_stem):
+                default_name = cand_stem
+    except ValueError as exc:
+        return {'ok': False, 'errors': [str(exc)]}, True
+
+    try:
+        name = _parse_safe_name(args.get('name'), default=default_name)
+        lang = _parse_lang_arg(args.get('lang'))
+        labels = _parse_labels_arg(args.get('labels'))
+        if lang is not None and labels is None:
+            if resolved_spec_path is not None:
+                labels = _load_confined_sibling_labels(resolved_spec_path, lang)
+            else:
+                raise ValueError(
+                    f'lang={lang!r} on an inline spec requires a "labels" dict mapping source labels to translated strings'
+                )
+        scale_val = _parse_scale_arg(args.get('scale', 1.0))
+        include_images, image_themes, max_image_bytes = _parse_image_options(args, default_include=True)
+        use_daemon = _use_daemon_enabled(
+            args,
+            dry_run=False,
+            has_unsupported=bool(args.get('steps')) or (labels is not None),
+        )
+    except ValueError as exc:
+        return {'ok': False, 'errors': [str(exc)]}, True
+
+    raw_iters = args.get('max_iters', 3)
+    if isinstance(raw_iters, bool) or not isinstance(raw_iters, int):
+        return {'ok': False, 'errors': ['max_iters must be an integer (1..5)']}, True
+    max_iters = max(1, min(5, raw_iters))
+
+    aggressive = bool(args.get('aggressive', False))
+    audit_visual = bool(args.get('audit_visual', True))
+    include_svg = bool(args.get('include_svg', False))
+
+    raw_min_score = args.get('min_visual_score', 85)
+    if isinstance(raw_min_score, bool) or not isinstance(raw_min_score, int) or not (0 <= raw_min_score <= 100):
+        return {'ok': False, 'errors': ['min_visual_score must be an integer between 0 and 100']}, True
+    min_visual_score = raw_min_score
+
+    style_arg = str(args['style']) if args.get('style') is not None else None
+    cli_flags: dict = {}
+    if style_arg is not None:
+        cli_flags['--style'] = style_arg
+    cli_pal = None
+    try:
+        safe_pal = _validate_mcp_palette(args.get('palette'))
+        if safe_pal is not None:
+            cli_pal = VS.load_palette(safe_pal, _vc.chet)
+        ctx = RenderContext.from_spec(
+            spec_dict,
+            cli_flags=cli_flags,
+            cli_pal=cli_pal,
+            scale=scale_val,
+        )
+    except (Loi, ValueError, TypeError) as exc:
+        msg = str(exc)[2:] if str(exc).startswith('✗ ') else str(exc)
+        return {'ok': False, 'name': name, 'errors': [msg]}, True
+
+    # Step 1: Validate schema & run iterative autofix (zero Chromium)
+    schema_errs, schema_warns = VS.validate_spec(spec_dict, _vc, strict_keys=False)
+    if schema_errs:
+        return {
+            'ok': False,
+            'name': name,
+            'errors': schema_errs,
+            'warnings': schema_warns,
+            'spec': spec_dict,
+        }, True
+
+    try:
+        af_res = VAF.autofix_spec(
+            spec_dict,
+            max_rounds=max_iters,
+            aggressive=aggressive,
+            ctx=ctx,
+            base_dir=None,
+        )
+    except Loi as exc:
+        msg = str(exc)[2:] if str(exc).startswith('✗ ') else str(exc)
+        return {'ok': False, 'name': name, 'errors': [msg], 'spec': spec_dict}, True
+    except (Exception, SystemExit) as exc:
+        return {'ok': False, 'name': name, 'errors': [f'{type(exc).__name__}: {exc}'], 'spec': spec_dict}, True
+
+    autofix_summary = {
+        'changed': bool(af_res.changed),
+        'warnings_before': list(af_res.warnings_before),
+        'warnings_after': list(af_res.warnings_after),
+        'actions': [a.to_dict() for a in af_res.actions],
+        'iterations': int(af_res.rounds),
+    }
+
+    if af_res.compile_error:
+        return {
+            'ok': False,
+            'name': name,
+            'errors': [af_res.compile_error],
+            'autofix': autofix_summary,
+            'spec': af_res.spec,
+        }, True
+
+    polished_spec = af_res.spec
+
+    # Rebuild ctx cleanly from polished_spec so any layout/sizing edits take effect
+    try:
+        ctx_polished = RenderContext.from_spec(
+            polished_spec,
+            cli_flags=cli_flags,
+            cli_pal=cli_pal,
+            scale=scale_val,
+        )
+    except (Loi, ValueError, TypeError) as exc:
+        msg = str(exc)[2:] if str(exc).startswith('✗ ') else str(exc)
+        return {
+            'ok': False,
+            'name': name,
+            'errors': [msg],
+            'autofix': autofix_summary,
+            'spec': polished_spec,
+        }, True
+
+    tmp_obj = None
+    has_out_dir = 'out_dir' in args and args['out_dir'] is not None
+    if has_out_dir:
+        try:
+            out_dir = _validate_mcp_out_dir(args['out_dir'])
+        except ValueError as exc:
+            return {
+                'ok': False,
+                'name': name,
+                'errors': [str(exc)],
+                'autofix': autofix_summary,
+                'spec': polished_spec,
+            }, True
+    else:
+        tmp_obj = tempfile.TemporaryDirectory(prefix='ve-mcp-polish-')
+        out_dir = pathlib.Path(tmp_obj.name)
+
+    try:
+        # Step 2: Render polished spec (warm daemon with transparent direct fallback)
+        try:
+            rec, render_backend = _render_with_backend(
+                polished_spec,
+                out_dir,
+                name=name,
+                ctx=ctx_polished,
+                style=style_arg,
+                palette=safe_pal,
+                scale=scale_val,
+                svg_only=False,
+                standalone=False,
+                dry_run=False,
+                strict=False,
+                lang=lang,
+                labels=labels,
+                animate=None,
+                include_svg=include_svg,
+                use_daemon=use_daemon,
+            )
+        except Loi as exc:
+            msg = str(exc)[2:] if str(exc).startswith('✗ ') else str(exc)
+            return {
+                'ok': False,
+                'name': name,
+                'errors': [msg],
+                'autofix': autofix_summary,
+                'spec': polished_spec,
+            }, True
+        except (Exception, SystemExit) as exc:
+            return {
+                'ok': False,
+                'name': name,
+                'errors': [f'{type(exc).__name__}: {exc}'],
+                'autofix': autofix_summary,
+                'spec': polished_spec,
+            }, True
+
+        rec_outputs = dict(rec.get('outputs') or {})
+        extra_warnings: list[str] = []
+
+        # Step 3: Pixel-level Visual QA on Light/Dark PNG pair
+        visual_qa: dict | None = None
+        if audit_visual:
+            lp = rec_outputs.get('lightPng')
+            dp = rec_outputs.get('darkPng')
+            if lp and dp and pathlib.Path(lp).is_file() and pathlib.Path(dp).is_file():
+                try:
+                    raw_vqa = VVQA.audit_diagram_pair(lp, dp)
+                    score = int(raw_vqa.get('score', 0))
+                    light_score = int((raw_vqa.get('light') or {}).get('score', score))
+                    dark_score = int((raw_vqa.get('dark') or {}).get('score', score))
+                    vqa_issues = list(raw_vqa.get('issues') or [])
+                    vqa_ok = bool(raw_vqa.get('ok', False)) and score >= min_visual_score
+                    if score < min_visual_score:
+                        vqa_issues.append(
+                            f'visual QA score {score} is below min_visual_score ({min_visual_score})'
+                        )
+                    visual_qa = {
+                        'ok': vqa_ok,
+                        'score': score,
+                        'light_score': light_score,
+                        'dark_score': dark_score,
+                        'issues': vqa_issues,
+                        'warnings': list(raw_vqa.get('warnings') or []),
+                    }
+                except (ValueError, OSError) as exc:
+                    extra_warnings.append(f'visual QA failed: {exc}')
+
+        # Step 4: Attach Light/Dark PNG image blocks BEFORE temp dir cleanup
+        img_blocks: list[dict] = []
+        if include_images:
+            img_blocks = _load_png_image_blocks(
+                rec_outputs, image_themes, max_image_bytes, extra_warnings, out_dir=out_dir
+            )
+
+        render_ok = bool(rec.get('ok'))
+        overall_ok = render_ok and (visual_qa['ok'] if visual_qa is not None else True)
+        files_out = rec_outputs if has_out_dir else {}
+        payload: dict = {
+            'ok': overall_ok,
+            'name': rec.get('name', name),
+            'render_backend': render_backend,
+            'files': files_out,
+            'outputs': files_out,
+            'style': rec.get('style', ctx_polished.style),
+            'palette': rec.get('palette', (ctx_polished.palette or {}).get('name', 'default')),
+            'elements': int(rec.get('elements', 0)),
+            'autofix': autofix_summary,
+            'visual_qa': visual_qa,
+            'errors': _extract_render_errors(rec),
+            'warnings': list(rec.get('warnings') or []) + extra_warnings,
+            'spec': polished_spec,
+        }
+        for k in ('width', 'height', 'scale', 'smallestText'):
+            if k in rec:
+                payload[k] = rec[k]
+        if include_svg and rec.get('svg') is not None:
+            payload['svg'] = rec['svg']
+        if img_blocks:
+            payload['_mcp_images'] = img_blocks
+        return payload, (not render_ok)
+    finally:
+        if tmp_obj is not None:
+            tmp_obj.cleanup()
+
+
+_FALLBACK_STRATEGIES_MD = (
+    '# Visual Strategies (13 Strategies)\n\n'
+    '- `process-flow`: numbered steps, concrete state changes, failure detours.\n'
+    '- `interaction`: typed sequence actors, real endpoints, alt/opt/loop fragments, lost timeouts.\n'
+    '- `incident`: numbered regions ①②③, trigger vs root cause, verified numbers.\n'
+    '- `vulnerability`: mechanism and defence only (no runnable payloads).\n'
+    '- `architecture`: ≤7 clusters, semantic presets/logos, active path highlighted.\n'
+    '- `mechanism`: real values in cells/labels, before/after mutation.\n'
+    '- `data-model`: ER entities with PK/FK and crow-foot cardinality.\n'
+    '- `decision`: decision tree or 2x2 matrix with concrete leaves.\n'
+    '- `concept`: metaphor + concrete mechanism + glossed terms.\n'
+    '- `knowledge-summary`: ≤9 main shapes, every edge labelled.\n'
+    '- `note`: single accent on open question or decision.\n'
+    '- `life-problem`: causal loop, trade-off, or funnel with actionable lever.\n'
+    '- `idea`: isolate one claim (≤20 words) and draw the core tension as geometry.\n'
+)
+
+_FALLBACK_CHEATSHEET_MD = (
+    '# Drawing Excalidraw Figures — Quick Authoring Cheat Sheet\n\n'
+    '1. Pick strategy (`ve://strategies`) and template (`get_template`).\n'
+    '2. Use semantic presets (`search_presets`) instead of generic boxes.\n'
+    '3. Prefer `"layout": "dag-auto"` / `"dag-lr"` / `"dag-tb"` for graphs.\n'
+    '4. Use real values, ≤3 accent colors (`hot`, `l4`, `node`, `warn`, `err`).\n'
+    '5. Call `polish_and_render` to auto-fix lint warnings, render via warm daemon, '
+    'audit Light/Dark visual QA, and inspect the rendered PNG images.\n'
+)
+
+
+def _read_repo_text_confined(rel_candidates: tuple[tuple[str, str], ...]) -> str | None:
+    """Read the first existing repo file under `(subdir_rel, filename)` strictly confined via `ve_fs_guard`."""
+    repo_root = pathlib.Path(_vc.ROOT).resolve()
+    for subdir_rel, filename in rel_candidates:
+        base_dir = (repo_root / subdir_rel).resolve() if subdir_rel else repo_root
+        if not base_dir.is_dir():
+            continue
+        try:
+            resolved = FSG.resolve_confined_path(
+                filename, base_dir=base_dir, root_dir=base_dir, label='resource'
+            )
+            if not resolved.is_file():
+                continue
+            raw = FSG.open_readonly_nofollow(resolved, max_bytes=4 * 1024 * 1024)
+            return raw.decode('utf-8')
+        except (ValueError, OSError, UnicodeDecodeError):
+            continue
+    return None
+
+
+def _read_resource(uri: str) -> tuple[dict | None, tuple[int, str] | None]:
+    """Resolve an MCP `resources/read` URI into `(result_dict, error_tuple)`."""
+    if not isinstance(uri, str) or not uri.strip() or '\x00' in uri:
+        return None, (-32602, 'Invalid params: uri must be a non-empty string without NUL bytes')
+    u = uri.strip()
+
+    if u == 've://templates':
+        entries = _scan_example_templates()
+        body = {
+            'count': len(entries),
+            'templates': [_public_template_meta(e) for e in entries],
+        }
+        return {
+            'contents': [{
+                'uri': u,
+                'mimeType': 'application/json',
+                'text': json.dumps(body, ensure_ascii=False, indent=2),
+            }],
+        }, None
+
+    if u.startswith('ve://templates/'):
+        raw_stem = u[len('ve://templates/'):]
+        if (
+            not raw_stem
+            or '/' in raw_stem
+            or '\\' in raw_stem
+            or '..' in raw_stem
+            or raw_stem.startswith('.')
+            or not _TEMPLATE_STEM_RE.fullmatch(raw_stem)
+        ):
+            return None, (-32602, f'Invalid template URI stem: {u}')
+        clean_stem = raw_stem[:-5] if raw_stem.lower().endswith('.json') else raw_stem
+        if not clean_stem or clean_stem.startswith('.') or '..' in clean_stem:
+            return None, (-32602, f'Invalid template URI stem: {u}')
+        examples_dir = (pathlib.Path(_vc.ROOT) / 'examples').resolve()
+        if not examples_dir.is_dir():
+            return None, (-32002, f'Resource not found: {u}')
+        try:
+            resolved = FSG.resolve_confined_path(
+                f'{clean_stem}.json',
+                base_dir=examples_dir,
+                root_dir=examples_dir,
+                label='template resource',
+            )
+            if not resolved.is_file():
+                return None, (-32002, f'Resource not found: {u}')
+            raw_bytes = FSG.open_readonly_nofollow(resolved, max_bytes=2 * 1024 * 1024)
+            text = raw_bytes.decode('utf-8')
+        except ValueError as exc:
+            return None, (-32602, f'Invalid template resource URI ({u}): {exc}')
+        except (OSError, UnicodeDecodeError):
+            return None, (-32002, f'Resource not found: {u}')
+        return {
+            'contents': [{
+                'uri': u,
+                'mimeType': 'application/json',
+                'text': text,
+            }],
+        }, None
+
+    if u == 've://strategies':
+        text = _read_repo_text_confined((
+            ('references', 'visual-strategies.md'),
+            ('references', 'strategies.md'),
+        )) or _FALLBACK_STRATEGIES_MD
+        return {
+            'contents': [{
+                'uri': u,
+                'mimeType': 'text/markdown',
+                'text': text,
+            }],
+        }, None
+
+    if u == 've://schema':
+        text = _read_repo_text_confined((('assets', 'spec.schema.json'),))
+        if text is None:
+            return None, (-32002, f'Resource not found: {u}')
+        return {
+            'contents': [{
+                'uri': u,
+                'mimeType': 'application/schema+json',
+                'text': text,
+            }],
+        }, None
+
+    if u == 've://cheatsheet':
+        text = _read_repo_text_confined((('', 'SKILL.md'),)) or _FALLBACK_CHEATSHEET_MD
+        return {
+            'contents': [{
+                'uri': u,
+                'mimeType': 'text/markdown',
+                'text': text,
+            }],
+        }, None
+
+    return None, (-32002, f'Resource not found: {u}')
+
+
+def _get_prompt(name: str, arguments: dict) -> tuple[dict | None, tuple[int, str] | None]:
+    """Render one of the curated MCP prompts into `(result_dict, error_tuple)`."""
+    if not isinstance(name, str) or name not in _PROMPT_NAMES:
+        return None, (-32602, f'Unknown prompt: {name!r}')
+    if not isinstance(arguments, dict):
+        return None, (-32602, 'Prompt arguments must be a JSON object')
+
+    prompt_meta = next(p for p in PROMPTS if p['name'] == name)
+
+    if name == 'draw-figure':
+        topic = arguments.get('topic')
+        if not isinstance(topic, str) or not topic.strip():
+            return None, (-32602, 'Missing required prompt argument: topic')
+        topic_s = topic.strip()
+
+        style = arguments.get('style')
+        style_s = None
+        if style is not None:
+            if not isinstance(style, str) or style.strip() not in STYLES:
+                return None, (-32602, f"Invalid style {style!r}; expected one of: {', '.join(STYLES)}")
+            style_s = style.strip()
+
+        layout = arguments.get('layout')
+        layout_s = None
+        if layout is not None:
+            if not isinstance(layout, str) or not layout.strip():
+                return None, (-32602, 'layout must be a non-empty string')
+            layout_s = layout.strip()
+
+        lines = [
+            f'Draw a publication-grade Excalidraw figure explaining: {topic_s}',
+            '',
+            'Follow this closed-loop workflow using the drawing-excalidraw-figures MCP tools & resources:',
+            '1. Read `ve://strategies` and `ve://cheatsheet` if needed, then pick the matching visual strategy and reader level.',
+            '2. Call `get_template` (list or fuzzy search) to start from an idiomatic template rather than a blank spec.',
+            '3. Call `search_presets` to choose real semantic presets/logos/icons (never draw databases, queues, caches, or gateways as generic boxes).',
+            '4. Author a self-contained spec JSON with concrete real values, <=3 accent colors (`hot`, `l4`, `node`, `warn`, `err`), and crisp edge labels.',
+        ]
+        if layout_s:
+            lines.append(f'   - Use layout: `"{layout_s}"`.')
+        else:
+            lines.append('   - Prefer `"layout": "dag-auto"` (or `"dag-lr"` / `"dag-tb"`) for node-edge graphs.')
+        if style_s:
+            lines.append(f'   - Render with style: `"{style_s}"`.')
+        lines.extend([
+            '5. Call `polish_and_render` (with `audit_visual=true` and `include_images=true`) to auto-fix geometric warnings, render via the warm daemon, and inspect the attached Light & Dark PNGs.',
+            '6. If `visual_qa.ok` is false or anything looks cramped in the PNGs, refine the spec and call `polish_and_render` once more.',
+        ])
+        return {
+            'description': prompt_meta['description'],
+            'messages': [{
+                'role': 'user',
+                'content': {'type': 'text', 'text': '\n'.join(lines)},
+            }],
+        }, None
+
+    if name == 'fresh-eyes-review':
+        topic = arguments.get('topic')
+        spec_path = arguments.get('spec_path')
+        if topic is not None and not isinstance(topic, str):
+            return None, (-32602, 'topic must be a string')
+        if spec_path is not None and not isinstance(spec_path, str):
+            return None, (-32602, 'spec_path must be a string')
+
+        header = 'Conduct a rigorous fresh-eyes review of this Excalidraw diagram'
+        if isinstance(topic, str) and topic.strip():
+            header += f' about "{topic.strip()}"'
+        if isinstance(spec_path, str) and spec_path.strip():
+            header += f' (`{spec_path.strip()}`)'
+        header += '.'
+
+        text = '\n'.join([
+            header,
+            '',
+            'Checklist to evaluate:',
+            '1. **Static & Auto-Fix Check:** Run `validate_spec` (strict=true) and inspect any geometric lint warnings (tight boxes, overlaps, arrow crossings, label collisions).',
+            '2. **Visual QA & Light/Dark Inspection:** Run `polish_and_render` or `audit_visual` with `include_images=true` and visually inspect BOTH Light and Dark PNG renders for edge clipping, contrast, margin balance, and font legibility.',
+            '3. **Semantic Fidelity:** Confirm every database, cache, queue, gateway, and actor uses its semantic preset/shape family rather than generic rectangles.',
+            '4. **Clarity & Concrete Facts:** Verify every arrow carries a real payload/action/status, <=3 accents are used consistently, unfamiliar terms are glossed, and there are no placeholder labels.',
+            '5. **Actionable Diff:** Output a concise list of prioritized fixes and apply them directly if edits are requested.',
+        ])
+        return {
+            'description': prompt_meta['description'],
+            'messages': [{
+                'role': 'user',
+                'content': {'type': 'text', 'text': text},
+            }],
+        }, None
+
+    # name == 'architecture-diff'
+    base_ref = arguments.get('base_ref')
+    head_ref = arguments.get('head_ref')
+    source_path = arguments.get('source_path')
+    for k, v in (('base_ref', base_ref), ('head_ref', head_ref), ('source_path', source_path)):
+        if v is not None and not isinstance(v, str):
+            return None, (-32602, f'{k} must be a string')
+
+    base_s = base_ref.strip() if isinstance(base_ref, str) and base_ref.strip() else 'baseline'
+    head_s = head_ref.strip() if isinstance(head_ref, str) and head_ref.strip() else 'current'
+    src_s = source_path.strip() if isinstance(source_path, str) and source_path.strip() else None
+
+    lines = [
+        f'Generate a color-coded architecture diff comparing `{base_s}` -> `{head_s}`'
+        + (f' for `{src_s}`' if src_s else '') + '.',
+        '',
+        'Workflow:',
+        '1. Obtain the baseline and updated specs or architecture sources (spec JSON, Mermaid, Docker Compose, SQL, K8s, GitHub Actions, Prisma, OpenAPI, or Terraform).',
+        '2. Call `diff_diagrams` with `old_spec`/`old_source` and `new_spec`/`new_source` to produce the color-coded diff spec, structured summary, and Markdown change report.',
+        '3. Call `polish_and_render` on the resulting diff spec with `audit_visual=true` and `include_images=true` to produce clean Light & Dark visual previews.',
+        '4. Summarize added, removed, and modified components/connections alongside any architectural risks or breaking changes.',
+    ]
+    return {
+        'description': prompt_meta['description'],
+        'messages': [{
+            'role': 'user',
+            'content': {'type': 'text', 'text': '\n'.join(lines)},
+        }],
+    }, None
 
 
 # ───────────────────────── MCP JSON-RPC Server Core ─────────────────────────
@@ -1279,7 +2628,7 @@ class MCPServer:
                 return None
             return self._ok(req_id, {
                 'protocolVersion': str(proto),
-                'capabilities': {'tools': {}},
+                'capabilities': {'tools': {}, 'resources': {}, 'prompts': {}},
                 'serverInfo': {'name': self.name, 'version': self.version},
             })
 
@@ -1288,6 +2637,40 @@ class MCPServer:
 
         if method == 'ping':
             return None if is_notification else self._ok(req_id, {})
+
+        if method == 'resources/list':
+            if is_notification:
+                return None
+            return self._ok(req_id, {'resources': RESOURCES})
+
+        if method == 'resources/templates/list':
+            if is_notification:
+                return None
+            return self._ok(req_id, {'resourceTemplates': RESOURCE_TEMPLATES})
+
+        if method == 'resources/read':
+            if is_notification:
+                return None
+            res_body, err_info = _read_resource(params.get('uri'))
+            if err_info is not None:
+                return self._err(req_id, err_info[0], err_info[1])
+            return self._ok(req_id, res_body)
+
+        if method == 'prompts/list':
+            if is_notification:
+                return None
+            return self._ok(req_id, {'prompts': PROMPTS})
+
+        if method == 'prompts/get':
+            if is_notification:
+                return None
+            p_args = params.get('arguments')
+            if p_args is None:
+                p_args = {}
+            res_body, err_info = _get_prompt(params.get('name'), p_args)
+            if err_info is not None:
+                return self._err(req_id, err_info[0], err_info[1])
+            return self._ok(req_id, res_body)
 
         if method == 'tools/list':
             if is_notification:
@@ -1325,13 +2708,33 @@ class MCPServer:
                         payload, is_err = _tool_scan_repository(targs)
                     elif tname == 'audit_visual':
                         payload, is_err = _tool_audit_visual(targs)
+                    elif tname == 'get_template':
+                        payload, is_err = _tool_get_template(targs)
+                    elif tname == 'polish_and_render':
+                        payload, is_err = _tool_polish_and_render(targs)
                     else:  # pragma: no cover
                         return self._err(req_id, -32602, f'Unknown tool: {tname!r}')
                 except (Exception, SystemExit) as exc:
                     payload, is_err = {'ok': False, 'errors': [f'{type(exc).__name__}: {exc}']}, True
 
+            images: list[dict] = []
+            if isinstance(payload, dict) and '_mcp_images' in payload:
+                payload = dict(payload)
+                raw_imgs = payload.pop('_mcp_images')
+                if isinstance(raw_imgs, list):
+                    images = [
+                        img for img in raw_imgs
+                        if isinstance(img, dict)
+                        and img.get('type') == 'image'
+                        and isinstance(img.get('data'), str)
+                        and isinstance(img.get('mimeType'), str)
+                    ]
+
+            content: list[dict] = [{'type': 'text', 'text': json.dumps(payload, ensure_ascii=False, indent=2)}]
+            content.extend(images)
+
             return self._ok(req_id, {
-                'content': [{'type': 'text', 'text': json.dumps(payload, ensure_ascii=False, indent=2)}],
+                'content': content,
                 'structuredContent': payload,
                 'isError': bool(is_err),
             })

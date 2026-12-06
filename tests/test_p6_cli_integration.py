@@ -578,6 +578,7 @@ class TestMcpServerP6ToolsAndSecurity:
         assert names == [
             'validate_spec', 'search_presets', 'import_source', 'render_diagram',
             'autofix_spec', 'diff_diagrams', 'scan_repository', 'audit_visual',
+            'get_template', 'polish_and_render',
         ]
         by_name = {t['name']: t for t in resp['result']['tools']}
         assert 'audit_visual' in by_name['render_diagram']['inputSchema']['properties']
@@ -795,7 +796,7 @@ class TestMcpServerP6ToolsAndSecurity:
         assert len(lines) == 4
         resps = {json.loads(ln)['id']: json.loads(ln) for ln in lines}
 
-        assert len(resps[2]['result']['tools']) == 8
+        assert len(resps[2]['result']['tools']) == 10
         scan_out = json.loads(resps[3]['result']['content'][0]['text'])
         assert resps[3]['result']['isError'] is False and scan_out['ok'] is True
         vqa_out = json.loads(resps[4]['result']['content'][0]['text'])

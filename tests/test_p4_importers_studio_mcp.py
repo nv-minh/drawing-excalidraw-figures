@@ -555,7 +555,7 @@ class TestMcpServerInProcess:
             'jsonrpc': '2.0', 'id': 1, 'method': 'initialize',
             'params': {'protocolVersion': '2024-11-05', 'clientInfo': {'name': 'pytest', 'version': '1.0'}},
         })
-        assert r_init['result']['capabilities'] == {'tools': {}}
+        assert r_init['result']['capabilities'] == {'tools': {}, 'resources': {}, 'prompts': {}}
         assert r_init['result']['serverInfo']['name'] == 'drawing-excalidraw-figures'
         assert r_init['result']['serverInfo']['version'] == mcp_server.SERVER_VERSION
 
@@ -572,6 +572,7 @@ class TestMcpServerInProcess:
         assert tool_names == [
             'validate_spec', 'search_presets', 'import_source', 'render_diagram',
             'autofix_spec', 'diff_diagrams', 'scan_repository', 'audit_visual',
+            'get_template', 'polish_and_render',
         ]
         for t in tools:
             assert 'inputSchema' in t and t['inputSchema']['type'] == 'object'
@@ -679,7 +680,7 @@ class TestMcpServerSubprocessStdio:
         assert [r['id'] for r in resps] == [1, 2, 3, 4]
         assert resps[0]['result']['serverInfo']['name'] == 'drawing-excalidraw-figures'
         assert resps[1]['result'] == {}
-        assert len(resps[2]['result']['tools']) == 8
+        assert len(resps[2]['result']['tools']) == 10
         imp_payload = json.loads(resps[3]['result']['content'][0]['text'])
         assert imp_payload['ok'] is True and imp_payload['spec']['layout'] == 'dag-lr'
 
@@ -719,7 +720,7 @@ class TestMcpServerSubprocessStdio:
             pos = body_start + cl
 
         assert [r['id'] for r in resps] == [10, 11, 12]
-        assert resps[0]['result']['capabilities'] == {'tools': {}}
+        assert resps[0]['result']['capabilities'] == {'tools': {}, 'resources': {}, 'prompts': {}}
         assert resps[1]['result'] == {}
         search_res = json.loads(resps[2]['result']['content'][0]['text'])
         assert any(p['preset'] == 'kafka' for p in search_res['presets'])
