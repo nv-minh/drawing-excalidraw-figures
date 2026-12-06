@@ -19,7 +19,7 @@
     { "t": "node", "id": "vdb", "preset": "qdrant", "text": "Embed + Vector DB", "color": "l4" },
     { "t": "ai", "id": "agent", "kind": "agent", "text": "Rerank + LLM", "sub": "Top-5 + Tools", "color": "l4", "fill": "l4" },
     { "t": "service", "id": "tools", "kind": "tool", "text": "MCP Tool Server", "sub": "SQL / Search", "color": "node", "fill": "node" },
-    { "t": "ai", "id": "eval_out", "kind": "guardrail", "text": "Output Eval", "sub": "Grounding >= 0.9", "color": "node", "fill": "soft" },
+    { "t": "ai", "id": "eval_out", "kind": "guardrail", "text": "Output Eval", "sub": "Grounding >= 0.9", "w": 170, "color": "node", "fill": "soft" },
     { "t": "cloudzone", "id": "ai_vpc", "zone": "gcp-vpc", "title": "AI Inference VPC", "sub": "us-central1", "contains": ["guard_in", "vdb", "agent", "tools", "eval_out"], "padX": 26, "padTop": 52, "padBottom": 24 },
     { "t": "arrow", "from": "usr", "to": "guard_in", "text": "query", "color": "l4", "step": 1, "stepAt": 0.2 },
     { "t": "arrow", "from": "guard_in", "to": "vdb", "text": "ANN k=20", "color": "l4", "step": 2, "stepAt": 0.2 },
