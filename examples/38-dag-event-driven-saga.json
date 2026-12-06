@@ -1,0 +1,33 @@
+{
+  "$schema": "../assets/spec.schema.json",
+  "_": "P4/DAG template: Event-driven Transactional Outbox and compensating Saga pipeline using dag-lr layout, EIP router/filter, Kafka stream, consumers, and Dead Letter Queue.",
+  "title": "Outbox Pattern & Compensating Saga",
+  "caption": "Order Service commits domain rows and outbox events atomically; Debezium CDC streams into Kafka, where an EIP router dispatches to Payment and Shipping workers with a DLQ safety net.",
+  "strategy": "architecture",
+  "target": "wide",
+  "elbow": true,
+  "autoRoute": true,
+  "layout": {
+    "mode": "dag-lr",
+    "rankGap": 88,
+    "nodeGap": 48,
+    "labelAwareGap": true
+  },
+  "elements": [
+    { "t": "service", "id": "ord", "text": "Order API", "sub": "Begin TX", "color": "l4", "fill": "l4" },
+    { "t": "node", "id": "outbox", "preset": "postgres", "text": "Outbox DB", "color": "l4" },
+    { "t": "service", "id": "cdc", "kind": "cdc", "text": "CDC Relay", "sub": "WAL tail", "color": "l4", "fill": "soft" },
+    { "t": "node", "id": "bus", "preset": "kafka", "text": "saga.events", "color": "l4" },
+    { "t": "node", "id": "router", "preset": "eip-router", "text": "Router", "color": "l4" },
+    { "t": "service", "id": "pay", "text": "Payment Svc", "sub": "charge / refund", "color": "node", "fill": "node" },
+    { "t": "service", "id": "ship", "text": "Shipping Svc", "sub": "reserve parcel", "color": "node", "fill": "soft" },
+    { "t": "node", "id": "dlq", "preset": "dlq", "text": "Poison DLQ", "color": "err" },
+    { "t": "arrow", "from": "ord", "to": "outbox", "text": "TX", "color": "l4", "step": 1, "stepAt": 0.22 },
+    { "t": "arrow", "from": "outbox", "to": "cdc", "text": "WAL", "color": "l4", "step": 2, "stepAt": 0.22 },
+    { "t": "arrow", "from": "cdc", "to": "bus", "text": "pub", "color": "l4", "step": 3, "stepAt": 0.22 },
+    { "t": "arrow", "from": "bus", "to": "router", "text": "route", "color": "l4", "step": 4, "stepAt": 0.22 },
+    { "t": "arrow", "from": "router", "to": "pay", "text": "Created", "color": "node" },
+    { "t": "arrow", "from": "router", "to": "ship", "text": "Paid", "color": "node" },
+    { "t": "arrow", "from": "router", "to": "dlq", "text": "retry>5", "color": "err", "dashed": true }
+  ]
+}

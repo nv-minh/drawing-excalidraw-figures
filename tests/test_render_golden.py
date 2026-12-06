@@ -1,7 +1,7 @@
 """Golden render & Chromium E2E suite (`pytest.mark.slow`).
 
 Runs the real `scripts/ve.py` (real Playwright Chromium + Excalidraw bundle) across:
-  1. All 35 `examples/*.json` in a single warm dual-page batch — verifying exit 0,
+  1. All 45 `examples/*.json` in a single warm dual-page batch — verifying exit 0,
      `✓ <stem>:` lines, `T.audit(svg) == []`, no raw lit hexes, `.excalidraw` v2
      schema + reciprocal `groupIds`/`boundElements`/`containerId`/`startBinding`/`endBinding`
      integrity, deterministic seeds across repeated builds, and valid light/dark PNGs.
@@ -149,9 +149,9 @@ def _strip_svg_style(svg: str) -> str:
     return re.sub(r'<style\b[^>]*>.*?</style>', '', svg, flags=re.S)
 
 
-# ═══════════════════════ 1. All 35 Golden Examples Batch ═══════════════════════
+# ═══════════════════════ 1. All 45 Golden Examples Batch ═══════════════════════
 def test_examples_render_clean(tmp_path):
-    assert len(EXAMPLES) == 35, f'Expected 35 example templates, found {len(EXAMPLES)}'
+    assert len(EXAMPLES) == 45, f'Expected 45 example templates, found {len(EXAMPLES)}'
     out_dir = tmp_path / 'batch'
     r = _run_ve([*[str(f) for f in EXAMPLES], '--out', str(out_dir)], timeout=900)
     assert r.returncode == 0, f've.py exited {r.returncode}:\n{r.stdout}\n{r.stderr}'

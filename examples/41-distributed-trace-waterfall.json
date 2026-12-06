@@ -1,0 +1,41 @@
+{
+  "$schema": "../assets/spec.schema.json",
+  "_": "Next-gen trace primitive template: OpenTelemetry distributed request waterfall with nested service spans, Redis cache miss, Postgres query, failed payment call, retry, and annotated callout.",
+  "title": "Distributed Trace Waterfall: POST /checkout",
+  "caption": "End-to-end 240ms checkout request waterfall showing an initial cache miss, inventory lock query, a 68ms payment gateway timeout error, and a clean retry succeeding in 42ms.",
+  "strategy": "mechanism",
+  "target": "docs",
+  "elements": [
+    {
+      "t": "trace",
+      "id": "tr",
+      "x": 20,
+      "y": 20,
+      "w": 780,
+      "title": "Trace #9f4c2a - POST /api/v1/checkout (240ms)",
+      "unit": "ms",
+      "totalMs": 240,
+      "spans": [
+        { "id": "root", "service": "api-gw", "op": "POST /checkout", "start": 0, "duration": 240, "depth": 0 },
+        { "id": "auth", "service": "auth-svc", "op": "verify_jwt", "start": 6, "duration": 18, "depth": 1 },
+        { "id": "cache", "service": "redis", "op": "GET cart:8812", "start": 28, "duration": 12, "depth": 1, "note": "miss" },
+        { "id": "db", "service": "postgres", "op": "SELECT FOR UPDATE", "start": 44, "duration": 46, "depth": 2 },
+        { "id": "pay_err", "service": "stripe-gw", "op": "POST /charges", "start": 96, "duration": 68, "depth": 1, "status": "error" },
+        { "id": "pay_ok", "service": "stripe-gw", "op": "retry #1 /charges", "start": 172, "duration": 42, "depth": 1, "color": "node", "note": "200 OK" },
+        { "id": "emit", "service": "kafka", "op": "produce order.paid", "start": 218, "duration": 18, "depth": 1 }
+      ]
+    },
+    {
+      "t": "note",
+      "id": "err_note",
+      "below": "tr",
+      "alignLeft": "tr",
+      "gapY": 32,
+      "dx": 220,
+      "text": "Upstream TLS handshake stall triggered 68ms timeout;\nidempotent retry recovered within p99 SLO budget.",
+      "to": "tr.pay_err",
+      "toSide": "bottom",
+      "color": "err"
+    }
+  ]
+}

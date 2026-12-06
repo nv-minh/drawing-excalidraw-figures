@@ -23,7 +23,8 @@ _MACRO_GAP_TYPES = ('row', 'col', 'flow', 'grid', 'legend', 'steps', 'sequence',
 # Multi-element composite macros whose natural body is their full bounding box (not child 0)
 _COMPOSITE_MACRO_TYPES = ('plot', 'sequence', 'swimlane', 'tree', 'flow', 'lanes', 'legend',
                           'grid', 'table', 'cells', 'steps', 'row', 'col', 'group',
-                          'gantt', 'mindmap', 'bar', 'donut')
+                          'gantt', 'mindmap', 'bar', 'donut',
+                          'matrix', 'funnel', 'trace', 'sankey', 'wireframe')
 # Container macros that support auto-fit `contains: [...]`
 _CONTAINS_MACRO_TYPES = ('frame', 'cloudzone', 'k8s', 'state', 'c4')
 

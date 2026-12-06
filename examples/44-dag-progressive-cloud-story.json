@@ -1,0 +1,59 @@
+{
+  "$schema": "../assets/spec.schema.json",
+  "_": "P4/DAG + Progressive Storytelling template: dag-auto layout with 4 explicit steps and presenter notes illustrating cloud evolution across cloudzone, k8s, db, and queue.",
+  "title": "Cloud Architecture Evolution (4-Step Story)",
+  "caption": "Four progressive steps evolve a baseline web API into a resilient cloud architecture with Kubernetes autoscaling, read-replica scaling, and asynchronous queue-backed workers.",
+  "strategy": "architecture",
+  "target": "wide",
+  "elbow": true,
+  "autoRoute": true,
+  "layout": {
+    "mode": "dag-auto",
+    "rankGap": 86,
+    "nodeGap": 48,
+    "labelAwareGap": true
+  },
+  "steps": [
+    {
+      "title": "Step 1: Edge Ingress & Core API",
+      "notes": "Start with HTTPS traffic entering AWS through the load balancer into the core API deployment.",
+      "show": ["user", "alb", "api", "vpc", "e1", "e2"],
+      "highlight": ["alb", "api"]
+    },
+    {
+      "title": "Step 2: Primary PostgreSQL Persistence",
+      "notes": "Add a primary PostgreSQL database for durable transactional writes.",
+      "show": ["db_primary", "e3"],
+      "highlight": ["db_primary", "e3"]
+    },
+    {
+      "title": "Step 3: Read Replica Offload",
+      "notes": "Attach a streaming read replica to absorb reporting and catalog queries without starving writes.",
+      "show": ["db_replica", "e4", "e5"],
+      "highlight": ["db_replica", "e4", "e5"]
+    },
+    {
+      "title": "Step 4: Async Queue & Background Workers",
+      "notes": "Decouple email, webhooks, and billing via an SQS queue feeding autoscaled Kubernetes workers.",
+      "show": ["q_jobs", "worker", "e6", "e7"],
+      "highlight": ["q_jobs", "worker", "e6", "e7"]
+    }
+  ],
+  "elements": [
+    { "t": "node", "id": "user", "preset": "browser", "text": "Web App" },
+    { "t": "node", "id": "alb", "preset": "alb", "text": "AWS ALB", "color": "l4" },
+    { "t": "k8s", "id": "api", "kind": "deployment", "title": "Core API", "sub": "HPA 2-12 pods", "replicas": 3, "color": "l4", "fill": "l4" },
+    { "t": "db", "id": "db_primary", "kind": "sql", "text": "Primary DB", "color": "l4", "fill": "soft" },
+    { "t": "db", "id": "db_replica", "kind": "sql", "text": "Read Replica", "color": "l3", "fill": "soft" },
+    { "t": "queue", "id": "q_jobs", "text": "Jobs Queue", "color": "node", "fill": "soft" },
+    { "t": "k8s", "id": "worker", "kind": "deployment", "title": "Async Worker", "sub": "Emails / Webhooks", "replicas": 2, "color": "node", "fill": "node" },
+    { "t": "cloudzone", "id": "vpc", "zone": "aws-vpc", "title": "Production AWS VPC", "sub": "Multi-AZ", "contains": ["alb", "api", "db_primary", "db_replica", "q_jobs", "worker"], "padX": 28, "padTop": 54, "padBottom": 24 },
+    { "t": "arrow", "id": "e1", "from": "user", "to": "alb", "text": "HTTPS", "color": "l4" },
+    { "t": "arrow", "id": "e2", "from": "alb", "to": "api", "text": "route", "color": "l4" },
+    { "t": "arrow", "id": "e3", "from": "api", "to": "db_primary", "text": "writes", "color": "l4" },
+    { "t": "arrow", "id": "e4", "from": "db_primary", "to": "db_replica", "text": "WAL sync", "color": "l3", "dashed": true },
+    { "t": "arrow", "id": "e5", "from": "api", "to": "db_replica", "text": "reads", "color": "l3" },
+    { "t": "arrow", "id": "e6", "from": "api", "to": "q_jobs", "text": "enqueue", "color": "node", "dashed": true },
+    { "t": "arrow", "id": "e7", "from": "q_jobs", "to": "worker", "text": "consume", "color": "node" }
+  ]
+}

@@ -1,0 +1,30 @@
+{
+  "$schema": "../assets/spec.schema.json",
+  "_": "P4/DAG template: C4 Container diagram inside AWS cloudzone VPC with dag-tb vertical layout, person actor, C4 containers, Postgres, S3, and SQS.",
+  "title": "C4 Container Architecture on AWS",
+  "caption": "Customers use the Next.js storefront to hit the Checkout API container, which writes orders to RDS PostgreSQL, archives invoices in S3, and queues fulfillment in SQS.",
+  "strategy": "architecture",
+  "target": "docs",
+  "elbow": true,
+  "autoRoute": true,
+  "layout": {
+    "mode": "dag-tb",
+    "rankGap": 106,
+    "nodeGap": 68,
+    "labelAwareGap": true
+  },
+  "elements": [
+    { "t": "c4", "id": "cust", "kind": "person", "title": "Customer", "desc": "Places orders via web browser", "color": "l4", "fill": "l4" },
+    { "t": "c4", "id": "web", "kind": "container", "title": "Storefront UI", "tech": "Next.js / React", "desc": "Serves SSR catalog and checkout", "color": "l3", "fill": "l3" },
+    { "t": "c4", "id": "api", "kind": "container", "title": "Checkout API", "tech": "Go / gRPC", "desc": "Validates cart, payments, and state", "color": "l4", "fill": "l4" },
+    { "t": "node", "id": "pg", "preset": "postgres", "text": "Orders RDS", "color": "l4" },
+    { "t": "node", "id": "s3", "preset": "s3", "text": "Invoices S3", "color": "node" },
+    { "t": "node", "id": "sqs", "preset": "sqs", "text": "Order Queue", "color": "l3" },
+    { "t": "cloudzone", "id": "vpc", "zone": "aws-vpc", "title": "Prod VPC", "sub": "us-east-1", "contains": ["web", "api", "pg", "s3", "sqs"], "padX": 32, "padTop": 56, "padBottom": 26 },
+    { "t": "arrow", "from": "cust", "to": "web", "text": "HTTPS", "color": "l4" },
+    { "t": "arrow", "from": "web", "to": "api", "text": "REST", "color": "l4" },
+    { "t": "arrow", "from": "api", "to": "pg", "text": "SQL", "color": "l4" },
+    { "t": "arrow", "from": "api", "to": "s3", "text": "PDF", "color": "node" },
+    { "t": "arrow", "from": "api", "to": "sqs", "fromSide": "right", "toSide": "right", "route": "u-right", "text": "jobs", "color": "l3", "dashed": true }
+  ]
+}

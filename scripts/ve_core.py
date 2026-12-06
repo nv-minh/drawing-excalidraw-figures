@@ -879,23 +879,113 @@ def m_entity(e):
 
 def m_code(e):
     fs = e.get('size', 15)
-    lines = e['text'].split('\n')
+    raw_val = e.get('text')
+    raw_text = '' if raw_val is None else str(raw_val)
+    lines = raw_text.split('\n')
     ts = min(15, fs)
-    can_min = max([rong_chu(l, fs) * 1.17 for l in lines] + [rong_chu(e.get('title', ''), ts) * 1.17]) + 32
-    can_auto = max([rong_chu(l, fs) * 1.24 for l in lines] + [rong_chu(e.get('title', ''), ts) * 1.24]) + 36
+    raw_id = e.get('id')
+    cid = raw_id or f"code@{e['x']},{e['y']}"
+
+    show_ln = bool(e.get('lineNumbers'))
+    raw_sl = e.get('startLine', 1)
+    start_line = int(raw_sl) if isinstance(raw_sl, int) and not isinstance(raw_sl, bool) and raw_sl >= 1 else 1
+    is_diff = bool(e.get('diff'))
+    raw_hl = e.get('highlight') or []
+    hl_set = {int(n) for n in raw_hl if isinstance(n, (int, float)) and not isinstance(n, bool)}
+
+    if show_ln:
+        max_ln = start_line + max(len(lines) - 1, 0)
+        ln_digits = max(2, len(str(max_ln)))
+        gutter_w = round(ln_digits * fs * 0.64 + 18)
+        code_x = e['x'] + gutter_w + 18
+        extra_x = code_x - (e['x'] + 16)
+    else:
+        gutter_w = 0
+        code_x = e['x'] + 16
+        extra_x = 0
+
+    can_min = max([rong_chu(l, fs) * 1.17 + extra_x for l in lines] + [rong_chu(e.get('title', ''), ts) * 1.17]) + 32
+    can_auto = max([rong_chu(l, fs) * 1.24 + extra_x for l in lines] + [rong_chu(e.get('title', ''), ts) * 1.24]) + 36
     if e.get('w') and e['w'] < can_min - 8:
-        chet(f"code '{e['id']}': w {e['w']} is narrower than its longest line or title needs (about {can_min:.0f}): "
+        chet(f"code '{cid}': w {e['w']} is narrower than its longest line or title needs (about {can_min:.0f}): "
              f"raise w or shorten that line")
     w = e.get('w') or can_auto
     th = 26 if e.get('title') else 0
-    h = len(lines) * fs * 1.3 + 24 + th
-    out = [{'t': 'box', 'id': e['id'], 'x': e['x'], 'y': e['y'], 'w': w, 'h': h, 'panel': e.get('title') or e['id'],
-            'color': e.get('color', 'line'), 'fill': 'code', 'weight': 2 if e.get('color') else 1},
-           {'t': 'text', 'x': e['x'] + 16, 'y': e['y'] + 12 + th, 'text': e['text'], 'size': fs,
-            'color': 'code-fg', 'mono': True}]
+    min_h = len(lines) * fs * 1.3 + 24 + th
+    h = max(float(e['h']), min_h) if e.get('h') else min_h
+    base_y = e['y'] + 12 + th
+    row_h = fs * 1.25
+
+    out = [{'t': 'box', 'id': raw_id or cid, 'x': e['x'], 'y': e['y'], 'w': w, 'h': h,
+            'panel': e.get('title') or raw_id or cid,
+            'color': e.get('color', 'line'), 'fill': 'code', 'weight': 2 if e.get('color') else 1}]
+
+    # Determine semantic highlight / diff row strips (drawn over dark --pre-bg, under code text)
+    hl_base = e.get('color') if e.get('color') in VEXT._FILLABLE else 'l4'
+    for idx, line_txt in enumerate(lines):
+        line_no = start_line + idx
+        row_y = round(base_y + idx * row_h, 2)
+        strip_fill = None
+        bar_col = None
+        strip_op = 24
+        if is_diff:
+            if line_txt.startswith('@@'):
+                strip_fill, bar_col, strip_op = 'l2', 'l4', 20
+            elif line_txt.startswith('+') and not line_txt.startswith('+++'):
+                strip_fill, bar_col, strip_op = 'node', 'node', 24
+            elif line_txt.startswith('-') and not line_txt.startswith('---'):
+                strip_fill, bar_col, strip_op = 'err', 'err', 24
+            elif line_txt.startswith(('+++', '---')):
+                strip_fill, bar_col, strip_op = 'l2', None, 16
+        if strip_fill is None and line_no in hl_set:
+            strip_fill, bar_col, strip_op = hl_base, hl_base, 24
+        if strip_fill is not None:
+            out.append({
+                't': 'box', 'id': f'{cid}~gly~hl{idx}',
+                'x': round(e['x'] + 4, 2), 'y': round(row_y - 1.0, 2),
+                'w': round(max(8.0, w - 8.0), 2), 'h': round(row_h, 2),
+                'sharp': True, 'rough': 0, 'ghost': True,
+                'fill': strip_fill, 'opacity': strip_op, '_no_accent': True,
+            })
+            if bar_col is not None:
+                out.append({
+                    't': 'box', 'id': f'{cid}~gly~hlb{idx}',
+                    'x': round(e['x'] + 3, 2), 'y': round(row_y - 1.0, 2),
+                    'w': 4, 'h': round(row_h, 2),
+                    'sharp': True, 'rough': 0,
+                    'color': bar_col, 'fill': bar_col, 'weight': 1, '_no_accent': True,
+                })
+
+    if show_ln:
+        ln_text = '\n'.join(str(start_line + idx) for idx in range(len(lines)))
+        sep_x = round(e['x'] + gutter_w + 8, 2)
+        out.append({
+            't': 'line', 'id': f'{cid}~gly~gsep',
+            'points': [[sep_x, round(base_y - 2, 2)], [sep_x, round(e['y'] + h - 10, 2)]],
+            'color': 'line', 'weight': 1, 'opacity': 35,
+        })
+        out.append({
+            't': 'text', 'id': f'{cid}~idx~ln',
+            'x': round(e['x'] + gutter_w, 2), 'y': round(base_y, 2),
+            'text': ln_text, 'size': fs, 'color': 'code-fg', 'mono': True,
+            'align': 'right', 'opacity': 60,
+        })
+
+    out.append({'t': 'text', 'x': code_x, 'y': base_y, 'text': raw_text, 'size': fs,
+                'color': 'code-fg', 'mono': True})
     if e.get('title'):
         out.append({'t': 'text', 'x': e['x'] + 16, 'y': e['y'] + 8, 'text': e['title'], 'size': ts,
                     'color': 'code-fg', 'mono': True, 'opacity': 80})
+
+    # Per-line named anchors (<id>.line.<N>) for arrow / callout / note attachment
+    if raw_id and raw_text:
+        for idx in range(len(lines)):
+            line_no = start_line + idx
+            row_y = round(base_y + idx * row_h, 2)
+            out.append({
+                't': 'anchor', 'id': f'{raw_id}.line.{line_no}',
+                'x': e['x'], 'y': row_y, 'w': w, 'h': round(row_h, 2), 'under': True,
+            })
     return out
 
 
@@ -2239,7 +2329,8 @@ def _co_phan_tu(k, *, with_overhang=False):
                         'cache', 'bucket', 'gateway', 'lb', 'service', 'monitor', 'ai', 'node',
                         'rack', 'net', 'eip', 'repo', 'lake', 'ledger', 'cluster', 'bus',
                         'cells', 'grid', 'table', 'entity', 'code',
-                        'c4', 'k8s', 'uml', 'state', 'sticky', 'bubble', 'gantt', 'mindmap', 'bar', 'donut'):
+                        'c4', 'k8s', 'uml', 'state', 'sticky', 'bubble', 'gantt', 'mindmap', 'bar', 'donut',
+                        'matrix', 'funnel', 'trace', 'sankey', 'wireframe'):
         tmp.setdefault('id', '_m')
     els = bung([tmp])
     xs, ys = [], []
@@ -2378,6 +2469,26 @@ def m_donut(e):
     return VEXT.m_donut(e, _vc_ctx())
 
 
+def m_matrix(e):
+    return VEXT.m_matrix(e, _vc_ctx())
+
+
+def m_funnel(e):
+    return VEXT.m_funnel(e, _vc_ctx())
+
+
+def m_trace(e):
+    return VEXT.m_trace(e, _vc_ctx())
+
+
+def m_sankey(e):
+    return VEXT.m_sankey(e, _vc_ctx())
+
+
+def m_wireframe(e):
+    return VEXT.m_wireframe(e, _vc_ctx())
+
+
 MACRO = {'frame': m_frame, 'cells': m_cells, 'grid': m_grid, 'table': m_table, 'entity': m_entity,
          'code': m_code, 'axis': m_axis, 'span': m_span, 'plot': m_plot, 'sequence': m_sequence,
          'tree': m_tree, 'ring': m_ring, 'lanes': m_lanes, 'swimlane': m_swimlane, 'start': m_start, 'end': m_end,
@@ -2391,7 +2502,9 @@ MACRO = {'frame': m_frame, 'cells': m_cells, 'grid': m_grid, 'table': m_table, '
          # Phase P4 extended primitives
          'c4': m_c4, 'k8s': m_k8s, 'cloudzone': m_cloudzone, 'uml': m_uml, 'state': m_state,
          'brace': m_brace, 'sticky': m_sticky, 'bubble': m_bubble, 'gantt': m_gantt,
-         'mindmap': m_mindmap, 'bar': m_bar, 'donut': m_donut}
+         'mindmap': m_mindmap, 'bar': m_bar, 'donut': m_donut,
+         # Phase P7 next-gen primitives
+         'matrix': m_matrix, 'funnel': m_funnel, 'trace': m_trace, 'sankey': m_sankey, 'wireframe': m_wireframe}
 MACROS = MACRO
 GOC = SHAPES + ('arrow', 'line', 'text', 'anchor', 'raw', 'image', 'fanout', 'fanin', 'pair', 'callout')
 GROUPED_MACROS = frozenset({
@@ -2400,6 +2513,7 @@ GROUPED_MACROS = frozenset({
     'node', 'doc', 'person', 'entity', 'code', 'card', 'badge', 'start', 'end', 'icon',
     'frame', 'boundary', 'note',
     'c4', 'k8s', 'cloudzone', 'uml', 'state', 'brace', 'sticky', 'bubble', 'bar', 'donut',
+    'matrix', 'funnel', 'trace', 'sankey', 'wireframe',
 })
 
 
@@ -2527,7 +2641,10 @@ def _body_box_of(kids, fallback_e):
     return (fallback_e.get('x', 0), fallback_e.get('y', 0), fallback_e.get('w', 100), fallback_e.get('h', 56))
 
 
-MULTI_ID_MACROS = frozenset({'sequence', 'swimlane', 'lanes', 'ring', 'tree', 'mindmap', 'gantt'})
+MULTI_ID_MACROS = frozenset({
+    'sequence', 'swimlane', 'lanes', 'ring', 'tree', 'mindmap', 'gantt',
+    'matrix', 'funnel', 'trace', 'sankey', 'wireframe',
+})
 
 
 def _tag_ve_id(items, full_id, *, preserve_distinct_ids=False):
@@ -2606,9 +2723,10 @@ def _assign_primary_roles(out, raw):
 
 
 _AUTO_ID_PREFIXES = (
-    'note@', 'badge@', 'icon@', 'frame@', 'bnd@',
+    'note@', 'badge@', 'icon@', 'frame@', 'bnd@', 'code@',
     'c4@', 'k8s@', 'uml@', 'state@', 'sticky@', 'bubble@', 'brace@',
     'gantt@', 'mindmap@', 'bar@', 'donut@', 'cloudzone@',
+    'matrix@', 'funnel@', 'trace@', 'sankey@', 'wireframe@',
 )
 
 _COMPOSITE_OUTER_ANCHOR_MACROS = frozenset({
@@ -3261,7 +3379,9 @@ CAU_TRUC = {'t', 'id', 'from', 'to', 'color', 'fill', 'fillStyle', 'titleColor',
             'dependsOn', 'rowH', 'labelW', 'headW', 'colW', 'laneH', 'today', 'depth', 'fold', 'tailSide',
             'history', 'initial', 'final', 'box', 'frame', 'targets', 'target', 'for', 'rankGap', 'nodeGap',
             'pad', 'mode', 'col', 'legend', 'labelAwareGap',
-            'animate', 'show', 'highlight', 'dim', 'hide', 'cumulative', 'replace'}
+            'animate', 'show', 'highlight', 'dim', 'hide', 'cumulative', 'replace',
+            'lineNumbers', 'startLine', 'diff', 'quadrant', 'showRates', 'totalMs',
+            'start', 'duration', 'status', 'nodeW', 'device', 'cols', 'url'}
 
 
 def _chu(v, f, key=None, owner=None):

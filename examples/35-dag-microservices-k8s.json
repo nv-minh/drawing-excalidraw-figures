@@ -1,0 +1,34 @@
+{
+  "$schema": "../assets/spec.schema.json",
+  "_": "P4/DAG template: Kubernetes microservices platform with dag-auto layout, k8s primitives, Postgres/Redis/Kafka data tier, cloudzone cluster wrapper, and step badges.",
+  "title": "Kubernetes Microservices Platform",
+  "caption": "Traffic enters through the Ingress Controller and API Gateway, fans out to Order and Inventory Deployments, and persists state across PostgreSQL, Redis, and Kafka.",
+  "strategy": "architecture",
+  "target": "wide",
+  "elbow": true,
+  "autoRoute": true,
+  "layout": {
+    "mode": "dag-auto",
+    "rankGap": 96,
+    "nodeGap": 50,
+    "labelAwareGap": true
+  },
+  "elements": [
+    { "t": "node", "id": "client", "preset": "browser", "text": "Web / Mobile", "color": "ink" },
+    { "t": "k8s", "id": "ing", "kind": "ingress", "title": "Ingress NGINX", "sub": "TLS 1.3", "color": "l4", "fill": "soft" },
+    { "t": "k8s", "id": "gw", "kind": "svc", "title": "API Gateway", "sub": "JWT / Rate Limit", "color": "l4", "fill": "soft" },
+    { "t": "k8s", "id": "ord", "kind": "deployment", "title": "Order Service", "sub": "gRPC :8080", "replicas": 3, "color": "l4", "fill": "l4" },
+    { "t": "k8s", "id": "inv", "kind": "deployment", "title": "Inventory Svc", "sub": "gRPC :8081", "replicas": 2, "color": "node", "fill": "node" },
+    { "t": "node", "id": "pg", "preset": "postgres", "text": "Orders DB", "color": "l4" },
+    { "t": "node", "id": "redis", "preset": "redis", "text": "Stock Cache", "color": "node" },
+    { "t": "node", "id": "kafka", "preset": "kafka", "text": "Order Stream", "color": "node" },
+    { "t": "cloudzone", "id": "ns", "zone": "k8s-namespace", "title": "prod-checkout", "sub": "EKS", "color": "l4", "contains": ["ing", "gw", "ord", "inv"], "padX": 28, "padTop": 52, "padBottom": 26 },
+    { "t": "arrow", "from": "client", "to": "ing", "text": "HTTPS", "color": "l4", "step": 1, "stepAt": 0.22 },
+    { "t": "arrow", "from": "ing", "to": "gw", "text": "route", "color": "l4", "step": 2, "stepAt": 0.22 },
+    { "t": "arrow", "from": "gw", "to": "ord", "text": "orders", "color": "l4", "step": 3, "stepAt": 0.22 },
+    { "t": "arrow", "from": "gw", "to": "inv", "text": "stock", "color": "node" },
+    { "t": "arrow", "from": "ord", "to": "pg", "text": "SQL", "color": "l4", "step": 4, "stepAt": 0.22 },
+    { "t": "arrow", "from": "ord", "to": "kafka", "text": "events", "color": "node", "dashed": true },
+    { "t": "arrow", "from": "inv", "to": "redis", "text": "cache", "color": "node" }
+  ]
+}

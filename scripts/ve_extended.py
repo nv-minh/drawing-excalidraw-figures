@@ -14,6 +14,11 @@ so `T.audit(svg)` always returns `[]` in both light and dark modes:
   - `mindmap`   — Branching radial / left / right mindmap with organic curved branches & zero collisions
   - `bar`       — Horizontal / vertical / stacked multi-series bar chart with value labels & legend
   - `donut`     — Donut / pie chart rendered as smooth closed polygon arcs with center readout & legend
+  - `matrix`    — 2x2 quadrant / priority matrix with axes, subtle panes, and positioned item pills
+  - `funnel`    — Multi-stage conversion / pipeline funnel with tapered stages and auto-computed rates
+  - `trace`     — Distributed tracing / OpenTelemetry span waterfall with time axis and nested hierarchy
+  - `sankey`    — Multi-column weighted flow diagram with proportional smooth Bezier ribbons
+  - `wireframe` — Low-fidelity UI / product wireframe mockup (browser, mobile, tablet, modal chrome)
 """
 from __future__ import annotations
 
@@ -84,6 +89,10 @@ def _secondary_on_fill(fill_tok: str | None) -> tuple[str, int]:
 
 
 def _fmt_num(val) -> str:
+    if isinstance(val, bool) or val is None:
+        return '0'
+    if isinstance(val, float) and not math.isfinite(val):
+        return '0'
     if isinstance(val, int) or (isinstance(val, float) and val.is_integer()):
         return str(int(val))
     return f'{val:.1f}'
@@ -1676,4 +1685,1491 @@ def m_donut(e, ctx):
             tot_h = (lg_y + 24.0) - y0
 
     out.append({'t': 'anchor', 'id': pid, 'x': x0, 'y': y0, 'w': round(tot_w, 2), 'h': round(tot_h, 2)})
+    return out
+
+
+# ───────────────────────── shared P7 helpers ─────────────────────────
+def _trunc_text(txt: str, max_w: float, sz: float) -> str:
+    """Truncate single-line text with '...' so it never overflows `max_w`."""
+    s = str(txt or '').replace('\n', ' ').strip()
+    if not s or max_w <= 0:
+        return ''
+    if _est_w(s, sz) <= max_w:
+        return s
+    ell_w = _est_w('...', sz)
+    budget = max(0.0, max_w - ell_w)
+    acc = 0.0
+    out_chars = []
+    for ch in s:
+        cw = (0.66 if ch.isupper() else 0.54) * sz
+        if acc + cw > budget:
+            break
+        out_chars.append(ch)
+        acc += cw
+    res = ''.join(out_chars).rstrip()
+    return (res + '...') if res else '...'
+
+
+def _fmt_metric_val(val) -> str:
+    """Format numeric funnel/sankey values cleanly with thousands separators while preserving strings."""
+    if isinstance(val, bool) or val is None:
+        return ''
+    if isinstance(val, int):
+        return f'{val:,}'
+    if isinstance(val, float):
+        if not math.isfinite(val):
+            return ''
+        if val.is_integer():
+            return f'{int(val):,}'
+        return f'{val:,.1f}'
+    return str(val)
+
+
+def _is_finite_real(val) -> bool:
+    return isinstance(val, (int, float)) and not isinstance(val, bool) and math.isfinite(val)
+
+
+def _safe_nonneg_float(val, default: float = 0.0) -> float:
+    return max(0.0, float(val)) if _is_finite_real(val) else default
+
+
+def _safe_pos_float(val) -> float | None:
+    if _is_finite_real(val) and float(val) > 0.0:
+        return float(val)
+    return None
+
+
+def _safe_nonneg_int(val, default: int = 0) -> int:
+    if isinstance(val, int) and not isinstance(val, bool):
+        return max(0, val)
+    if isinstance(val, float) and math.isfinite(val):
+        return max(0, int(val))
+    return default
+
+
+def _emit_sub_anchor(out: list, emitted: set[str], aid: str, x: float, y: float, w: float, h: float):
+    """Emit a deduplicated `under: True` sub-anchor into `out`."""
+    if not aid or aid in emitted:
+        return
+    emitted.add(aid)
+    out.append({
+        't': 'anchor', 'id': aid,
+        'x': round(x, 2), 'y': round(y, 2), 'w': round(max(4.0, w), 2), 'h': round(max(4.0, h), 2),
+        'under': True,
+    })
+
+
+# ───────────────────────── 13. 2x2 Quadrant Matrix (`matrix`) ─────────────────────────
+_QUAD_KEYS = ('tl', 'tr', 'bl', 'br')
+_QUAD_DEFAULT_COLORS = ('l4', 'node', 'l2', 'muted')
+
+
+def m_matrix(e, ctx):
+    """2x2 quadrant / priority matrix with axes, tinted panes, corner headings, and positioned item pills."""
+    x, y = float(e['x']), float(e['y'])
+    raw_id = e.get('id')
+    pid = raw_id or f'matrix@{x:.0f},{y:.0f}'
+    fs = int(e.get('size', 15))
+    title = e.get('title')
+    title_h = 34.0 if title else 0.0
+
+    # Parse xAxis / yAxis (str or dict with label/low/high)
+    def _parse_axis(raw_ax):
+        if not raw_ax:
+            return None
+        if isinstance(raw_ax, str):
+            return {'label': raw_ax, 'low': '', 'high': ''}
+        if isinstance(raw_ax, dict):
+            return {
+                'label': str(raw_ax.get('label') or ''),
+                'low': str(raw_ax.get('low') or ''),
+                'high': str(raw_ax.get('high') or ''),
+            }
+        return None
+
+    x_ax = _parse_axis(e.get('xAxis'))
+    y_ax = _parse_axis(e.get('yAxis'))
+
+    y_lab_max = 0.0
+    if y_ax:
+        y_lab_max = max(
+            _est_w(y_ax['label'], 14),
+            _est_w(y_ax['low'], 13),
+            _est_w(y_ax['high'], 13),
+        )
+    left_pad = round(max(78.0, min(132.0, y_lab_max + 30.0))) if y_ax else 0.0
+    bot_pad = 48.0 if x_ax else 0.0
+
+    req_w = float(e.get('w', 520.0))
+    req_h = float(e.get('h', 380.0))
+    grid_w = max(320.0, req_w - left_pad)
+    grid_h = max(240.0, req_h - title_h - bot_pad)
+    tot_w = left_pad + grid_w
+    tot_h = title_h + grid_h + bot_pad
+
+    gx = x + left_pad
+    gy = y + title_h
+    qw = grid_w / 2.0
+    qh = grid_h / 2.0
+
+    # Parse 4 quadrants in [tl, tr, bl, br] order
+    raw_quads = e.get('quadrants')
+    quad_list: list[dict] = [{}, {}, {}, {}]
+    if isinstance(raw_quads, list):
+        for qi in range(min(4, len(raw_quads))):
+            if isinstance(raw_quads[qi], dict):
+                quad_list[qi] = dict(raw_quads[qi])
+    elif isinstance(raw_quads, dict):
+        lower_q = {str(k).strip().lower(): v for k, v in raw_quads.items() if isinstance(v, dict)}
+        for qi, qk in enumerate(_QUAD_KEYS):
+            if qk in lower_q:
+                quad_list[qi] = dict(lower_q[qk])
+
+    out = []
+    if title:
+        out.append({'t': 'text', 'x': gx, 'y': y, 'text': str(title), 'size': fs + 2,
+                    'color': e.get('titleColor', 'ink')})
+
+    # Render 4 quadrant background panes + corner headings
+    quad_rects = [
+        (gx, gy, qw, qh),              # 0: tl
+        (gx + qw, gy, qw, qh),         # 1: tr
+        (gx, gy + qh, qw, qh),         # 2: bl
+        (gx + qw, gy + qh, qw, qh),    # 3: br
+    ]
+    quad_hdr_h = [30.0, 30.0, 30.0, 30.0]
+
+    for qi, (qx, qy, q_w, q_h) in enumerate(quad_rects):
+        qd = quad_list[qi]
+        exp_col = 'color' in qd or 'fill' in qd
+        qcol = qd.get('color') or _QUAD_DEFAULT_COLORS[qi]
+        qfill = qd.get('fill') if 'fill' in qd else ('soft' if qi in (0, 3) else None)
+        out.append({
+            't': 'box', 'id': f'{pid}~gly~q{qi}',
+            'x': round(qx, 2), 'y': round(qy, 2), 'w': round(q_w, 2), 'h': round(q_h, 2),
+            'sharp': True, 'ghost': True, 'fill': qfill,
+            'under': True, '_no_accent': not exp_col,
+        })
+        q_title = str(qd.get('title') or '')
+        q_sub = str(qd.get('sub') or '')
+        hdr_used = 12.0
+        if q_title:
+            qt_col = _text_on_fill(qfill, default=('ink' if qcol == 'warn' else qcol))
+            out.append({
+                't': 'text', 'id': f'{pid}~gly~qt{qi}',
+                'x': round(qx + 12.0, 2), 'y': round(qy + 9.0, 2),
+                'text': _trunc_text(q_title, q_w - 24.0, 14),
+                'size': 14, 'color': qt_col,
+            })
+            hdr_used = 32.0
+        if q_sub:
+            sc_c, sc_op = _secondary_on_fill(qfill)
+            out.append({
+                't': 'text', 'id': f'{pid}~gly~qs{qi}',
+                'x': round(qx + 12.0, 2), 'y': round(qy + (28.0 if q_title else 10.0), 2),
+                'text': _trunc_text(q_sub, q_w - 24.0, 12),
+                'size': 12, 'color': sc_c, 'opacity': sc_op,
+            })
+            hdr_used = 48.0 if q_title else 30.0
+        quad_hdr_h[qi] = hdr_used
+
+    # Outer frame & center dashed crosshair axes
+    frame_col = e.get('color', 'ink')
+    out.append({
+        't': 'box', 'id': f'{pid}~gly~frame',
+        'x': round(gx, 2), 'y': round(gy, 2), 'w': round(grid_w, 2), 'h': round(grid_h, 2),
+        'sharp': True, 'color': frame_col, 'weight': 1.8, 'under': True,
+    })
+    out.append({
+        't': 'line', 'id': f'{pid}~gly~cx',
+        'points': [[round(gx, 2), round(gy + qh, 2)], [round(gx + grid_w, 2), round(gy + qh, 2)]],
+        'color': 'muted', 'dashed': True, 'weight': 1.4, 'under': True,
+    })
+    out.append({
+        't': 'line', 'id': f'{pid}~gly~cy',
+        'points': [[round(gx + qw, 2), round(gy, 2)], [round(gx + qw, 2), round(gy + grid_h, 2)]],
+        'color': 'muted', 'dashed': True, 'weight': 1.4, 'under': True,
+    })
+
+    # Y-axis arrow & labels
+    if y_ax:
+        ax_x = round(gx - 14.0, 2)
+        out.append({
+            't': 'arrow', 'id': f'{pid}~gly~axy',
+            'points': [[ax_x, round(gy + grid_h - 2.0, 2)], [ax_x, round(gy + 4.0, 2)]],
+            'color': 'muted', 'weight': 1.5, 'axis': True,
+        })
+        if y_ax['high']:
+            out.append({'t': 'text', 'x': round(ax_x - 8.0, 2), 'y': round(gy + 2.0, 2),
+                        'text': y_ax['high'], 'size': 13, 'color': 'muted', 'align': 'right'})
+        if y_ax['low']:
+            out.append({'t': 'text', 'x': round(ax_x - 8.0, 2), 'y': round(gy + grid_h - 18.0, 2),
+                        'text': y_ax['low'], 'size': 13, 'color': 'muted', 'align': 'right'})
+        if y_ax['label']:
+            yl = _wrap_text(y_ax['label'], max(54.0, left_pad - 24.0), 14)
+            yl_h = _est_h(yl, 14, 1.3)
+            out.append({'t': 'text', 'x': round(ax_x - 8.0, 2), 'y': round(gy + (grid_h - yl_h) / 2.0, 2),
+                        'text': yl, 'size': 14, 'color': 'ink', 'align': 'right'})
+
+    # X-axis arrow & labels
+    if x_ax:
+        ax_y = round(gy + grid_h + 14.0, 2)
+        out.append({
+            't': 'arrow', 'id': f'{pid}~gly~axx',
+            'points': [[round(gx + 2.0, 2), ax_y], [round(gx + grid_w - 4.0, 2), ax_y]],
+            'color': 'muted', 'weight': 1.5, 'axis': True,
+        })
+        lab_y = round(ax_y + 10.0, 2)
+        if x_ax['low']:
+            out.append({'t': 'text', 'x': round(gx + 4.0, 2), 'y': lab_y,
+                        'text': x_ax['low'], 'size': 13, 'color': 'muted', 'align': 'left'})
+        if x_ax['high']:
+            out.append({'t': 'text', 'x': round(gx + grid_w - 4.0, 2), 'y': lab_y,
+                        'text': x_ax['high'], 'size': 13, 'color': 'muted', 'align': 'right'})
+        if x_ax['label']:
+            out.append({'t': 'text', 'x': round(gx + grid_w / 2.0, 2), 'y': lab_y,
+                        'text': x_ax['label'], 'size': 14, 'color': 'ink', 'align': 'center'})
+
+    # Position and render item pills (x: 0..1 left-to-right, y: 0..1 bottom-to-top)
+    items = [it for it in (e.get('items') or []) if isinstance(it, dict)]
+    quad_auto_buckets: dict[int, list[int]] = {0: [], 1: [], 2: [], 3: []}
+    q_name_to_idx = {'tl': 0, 'tr': 1, 'bl': 2, 'br': 3}
+    for idx, it in enumerate(items):
+        if not (_is_finite_real(it.get('x')) and _is_finite_real(it.get('y'))):
+            raw_q = it.get('quadrant', 'tl')
+            if isinstance(raw_q, int) and not isinstance(raw_q, bool) and 0 <= raw_q <= 3:
+                qi = raw_q
+            else:
+                qi = q_name_to_idx.get(str(raw_q).strip().lower(), 0)
+            quad_auto_buckets[qi].append(idx)
+
+    placed_pills: list[tuple[float, float, float, float]] = []  # (px0, py0, px1, py1)
+    emitted_anchors: set[str] = {pid}
+
+    for idx, it in enumerate(items):
+        label = str(it.get('label') or it.get('text') or f'Item {idx + 1}')
+        it_sz = int(it.get('size', max(13, fs - 1)))
+        max_pill_w = max(84.0, qw - 24.0)
+        disp_lab = _trunc_text(label, max_pill_w - 20.0, it_sz)
+        pw = max(56.0, min(max_pill_w, round(_est_w(disp_lab, it_sz) + 22.0, 1)))
+        ph = max(26.0, round(it_sz * 1.35 + 10.0, 1))
+
+        if _is_finite_real(it.get('x')) and _is_finite_real(it.get('y')):
+            nx = max(0.0, min(1.0, float(it['x'])))
+            ny = max(0.0, min(1.0, float(it['y'])))
+            qi = (0 if nx < 0.5 else 1) + (0 if ny >= 0.5 else 2)
+            cx_it = gx + nx * grid_w
+            cy_it = gy + (1.0 - ny) * grid_h
+        else:
+            raw_q = it.get('quadrant', 'tl')
+            qi = (
+                raw_q
+                if (isinstance(raw_q, int) and not isinstance(raw_q, bool) and 0 <= raw_q <= 3)
+                else q_name_to_idx.get(str(raw_q).strip().lower(), 0)
+            )
+            bucket = quad_auto_buckets[qi]
+            pos_in_q = bucket.index(idx)
+            qx, qy, q_w, q_h = quad_rects[qi]
+            top_lim = qy + quad_hdr_h[qi] + 6.0
+            avail_h = max(ph, q_h - quad_hdr_h[qi] - 14.0)
+            step_y = min(ph + 10.0, avail_h / max(len(bucket), 1))
+            cx_it = qx + q_w / 2.0
+            cy_it = top_lim + ph / 2.0 + pos_in_q * step_y
+
+        # Clamp inside the item's quadrant safe content region so pills never overlap headings or outer frame
+        qx, qy, q_w, q_h = quad_rects[qi]
+        min_px = qx + 8.0
+        max_px = max(min_px, qx + q_w - pw - 8.0)
+        min_py = qy + quad_hdr_h[qi] + 4.0
+        max_py = max(min_py, qy + q_h - ph - 8.0)
+        px = max(min_px, min(max_px, cx_it - pw / 2.0))
+        py = max(min_py, min(max_py, cy_it - ph / 2.0))
+
+        # Gentle vertical de-collision against previously placed pills
+        for _attempt in range(8):
+            hit = False
+            for ox0, oy0, ox1, oy1 in placed_pills:
+                if px < ox1 + 5.0 and px + pw + 5.0 > ox0 and py < oy1 + 5.0 and py + ph + 5.0 > oy0:
+                    hit = True
+                    cand_down = oy1 + 6.0
+                    cand_up = oy0 - ph - 6.0
+                    if cand_down <= max_py:
+                        py = cand_down
+                    elif cand_up >= min_py:
+                        py = cand_up
+                    else:
+                        # Shift horizontally if vertically tight
+                        cand_r = ox1 + 6.0
+                        cand_l = ox0 - pw - 6.0
+                        if cand_r <= max_px:
+                            px = cand_r
+                        elif cand_l >= min_px:
+                            px = cand_l
+                    break
+            if not hit:
+                break
+
+        placed_pills.append((px, py, px + pw, py + ph))
+        exp_it = 'color' in it or 'fill' in it
+        it_col = it.get('color') or quad_list[qi].get('color') or _QUAD_DEFAULT_COLORS[qi]
+        it_fill = it.get('fill') or _safe_fill_tok(it_col, 'soft')
+        out.extend(_pill_pair(
+            ctx, f'{pid}~gly~it{idx}', round(px, 2), round(py, 2), pw, ph,
+            disp_lab, it_sz, it_col, it_fill,
+            text_color=_text_on_fill(it_fill), weight=1.6, no_accent=not exp_it, chart=True,
+        ))
+
+        it_id = it.get('id')
+        if isinstance(it_id, str) and it_id:
+            if raw_id and not it_id.startswith(f'{raw_id}.'):
+                _emit_sub_anchor(out, emitted_anchors, f'{raw_id}.{it_id}', px, py, pw, ph)
+            _emit_sub_anchor(out, emitted_anchors, it_id, px, py, pw, ph)
+        elif raw_id:
+            _emit_sub_anchor(out, emitted_anchors, f'{raw_id}.{idx}', px, py, pw, ph)
+
+    out.append({'t': 'anchor', 'id': pid, 'x': x, 'y': y, 'w': round(tot_w, 2), 'h': round(tot_h, 2)})
+    return out
+
+
+# ───────────────────────── 14. Conversion / Pipeline Funnel (`funnel`) ─────────────────────────
+_FUNNEL_COLORS = ('l4', 'l3', 'l6', 'node', 'heap', 'l7')
+
+
+def m_funnel(e, ctx):
+    """Multi-stage conversion / pipeline funnel with tapered trapezoids and auto-computed conversion rates."""
+    x, y = float(e['x']), float(e['y'])
+    raw_id = e.get('id')
+    pid = raw_id or f'funnel@{x:.0f},{y:.0f}'
+    stages = [st for st in (e.get('stages') or []) if isinstance(st, dict)]
+    if not stages:
+        return [{'t': 'anchor', 'id': pid, 'x': x, 'y': y, 'w': 320, 'h': 120}]
+
+    fs = int(e.get('size', 15))
+    title = e.get('title')
+    title_h = 34.0 if title else 0.0
+    show_rates = bool(e.get('showRates', True))
+    unit = str(e.get('unit') or '')
+
+    # Parse numeric values for proportional width & conversion rate computation
+    num_vals: list[float | None] = []
+    for st in stages:
+        v = st.get('value')
+        if isinstance(v, (int, float)) and not isinstance(v, bool) and math.isfinite(v) and v >= 0:
+            num_vals.append(float(v))
+        else:
+            num_vals.append(None)
+
+    rates: list[float | None] = []
+    for i in range(len(stages) - 1):
+        va, vb = num_vals[i], num_vals[i + 1]
+        if show_rates and va is not None and vb is not None and va > 0:
+            rates.append(100.0 * vb / va)
+        else:
+            rates.append(None)
+    has_any_rate = any(r is not None for r in rates)
+    has_any_note = any(bool(st.get('note')) for st in stages)
+
+    max_note_w = max((_est_w(str(st.get('note') or ''), 13) for st in stages), default=0.0)
+    rate_col_w = round(max(118.0, min(176.0, max_note_w + 26.0))) if (has_any_rate or has_any_note) else 0.0
+
+    # Ensure funnel top width fits widest label + value even at narrowest stage
+    max_stage_txt_w = 0.0
+    for st in stages:
+        lab = str(st.get('label') or st.get('text') or '')
+        val_s = (_fmt_metric_val(st.get('value')) + unit) if st.get('value') is not None else ''
+        max_stage_txt_w = max(max_stage_txt_w, _est_w(lab, max(13, fs - 1)), _est_w(val_s, fs + 2))
+
+    req_w = float(e.get('w', 460.0))
+    funnel_w = max(260.0, req_w - rate_col_w, round(max_stage_txt_w + 56.0))
+    tot_w = funnel_w + rate_col_w
+    cx = x + funnel_w / 2.0
+
+    n = len(stages)
+    has_val_and_lab = any(st.get('value') is not None and (st.get('label') or st.get('text')) for st in stages)
+    default_sh = 56.0 if has_val_and_lab else 44.0
+    sgap = 12.0 if has_any_rate else 8.0
+    if e.get('h') is not None:
+        avail_h = max(default_sh * n, float(e['h']) - title_h - sgap * max(n - 1, 0))
+        stage_h = max(44.0, avail_h / n)
+    else:
+        stage_h = default_sh
+
+    # Tapered widths (clamped to min width so labels never overflow)
+    min_top_w = min(funnel_w * 0.84, max(140.0, round(max_stage_txt_w + 36.0)))
+    v0 = num_vals[0] if (num_vals and num_vals[0] and num_vals[0] > 0) else None
+    all_pos_nums = v0 is not None and all(v is not None and v >= 0 for v in num_vals)
+
+    w_tops: list[float] = []
+    for i in range(n):
+        lin = 1.0 - (i / max(n - 1, 1)) if n > 1 else 1.0
+        if all_pos_nums:
+            ratio_v = max(0.0, min(1.0, (num_vals[i] / v0) ** 0.45))
+            r_eff = 0.55 * ratio_v + 0.45 * lin
+        else:
+            r_eff = 0.48 + 0.52 * lin
+        w_tops.append(round(min_top_w + (funnel_w - min_top_w) * r_eff, 2))
+    # Enforce monotonically non-increasing top widths for a clean funnel silhouette
+    for i in range(1, n):
+        if w_tops[i] > w_tops[i - 1]:
+            w_tops[i] = w_tops[i - 1]
+    w_bots = [w_tops[i + 1] for i in range(n - 1)] + [round(max(min_top_w * 0.84, w_tops[-1] * 0.84), 2)]
+
+    # Identify steepest drop-off rate to accent in `err`
+    valid_rates = [(i, r) for i, r in enumerate(rates) if r is not None]
+    min_rate_idx = min(valid_rates, key=lambda pair: pair[1])[0] if len(valid_rates) >= 2 else -1
+
+    out = []
+    cur_y = y
+    if title:
+        out.append({'t': 'text', 'x': x, 'y': cur_y, 'text': str(title), 'size': fs + 2,
+                    'color': e.get('titleColor', 'ink')})
+        cur_y += title_h
+
+    rate_x = round(x + funnel_w + 18.0, 2)
+    emitted_anchors: set[str] = {pid}
+
+    for i, st in enumerate(stages):
+        wt = w_tops[i]
+        wb = w_bots[i]
+        sy = round(cur_y + i * (stage_h + sgap), 2)
+        exp_col = 'color' in st or 'fill' in st
+        sc = st.get('color') or _FUNNEL_COLORS[i % len(_FUNNEL_COLORS)]
+        sf = st.get('fill') or _safe_fill_tok(sc, 'soft')
+
+        pts = [
+            [round(cx - wt / 2.0, 2), sy],
+            [round(cx + wt / 2.0, 2), sy],
+            [round(cx + wb / 2.0, 2), round(sy + stage_h, 2)],
+            [round(cx - wb / 2.0, 2), round(sy + stage_h, 2)],
+        ]
+        out.append({
+            't': 'line', 'id': f'{pid}~gly~st{i}', 'points': pts,
+            'closed': True, 'smooth': False, 'color': sc, 'fill': sf,
+            'fillStyle': e.get('fillStyle', 'solid'), 'weight': 1.8, '_no_accent': not exp_col,
+        })
+
+        lab = str(st.get('label') or st.get('text') or '')
+        raw_val_s = _fmt_metric_val(st.get('value'))
+        has_val = bool(raw_val_s)
+        val_s = (raw_val_s + unit) if has_val else ''
+        tc = _text_on_fill(sf, st.get('textColor'))
+        inner_w = max(80.0, wb - 14.0)
+
+        if has_val and lab:
+            val_sz = fs + 2
+            lab_sz = max(13, fs - 1)
+            out.append(ctx['khung']({
+                'x': round(cx - inner_w / 2.0, 2), 'y': round(sy + 5.0, 2),
+                'w': round(inner_w, 2), 'h': round(stage_h * 0.46, 2),
+                'text': _trunc_text(val_s, inner_w, val_sz), 'size': val_sz, 'color': tc,
+            }))
+            out.append(ctx['khung']({
+                'x': round(cx - inner_w / 2.0, 2), 'y': round(sy + stage_h * 0.50, 2),
+                'w': round(inner_w, 2), 'h': round(stage_h * 0.44, 2),
+                'text': _trunc_text(lab, inner_w, lab_sz), 'size': lab_sz, 'color': tc, 'opacity': 85,
+            }))
+        elif has_val or lab:
+            disp = val_s if has_val else lab
+            out.append(ctx['khung']({
+                'x': round(cx - inner_w / 2.0, 2), 'y': round(sy + 4.0, 2),
+                'w': round(inner_w, 2), 'h': round(stage_h - 8.0, 2),
+                'text': _trunc_text(disp, inner_w, fs), 'size': fs, 'color': tc,
+            }))
+
+        # Optional right-side note for this stage (aligned cleanly with stage center)
+        note = str(st.get('note') or '').strip()
+        if note:
+            mid_edge_x = cx + (wt + wb) / 4.0
+            note_y = round(sy + stage_h / 2.0 - 9.0, 2)
+            out.append({
+                't': 'line', 'id': f'{pid}~gly~nl{i}',
+                'points': [[round(mid_edge_x + 6.0, 2), round(sy + stage_h / 2.0, 2)],
+                           [round(rate_x - 6.0, 2), round(sy + stage_h / 2.0, 2)]],
+                'color': 'line', 'dotted': True, 'weight': 1, 'under': True,
+            })
+            out.append({
+                't': 'text', 'id': f'{pid}~gly~nt{i}',
+                'x': rate_x, 'y': note_y,
+                'text': _trunc_text(note, max(60.0, rate_col_w - 22.0), 13),
+                'size': 13, 'color': 'muted',
+            })
+
+        # Conversion rate pill between stage i and stage i+1
+        if i < n - 1 and rates[i] is not None:
+            pct = rates[i]
+            pct_str = f'{pct:.1f}%' if (pct < 10.0 and abs(pct - round(pct)) >= 0.05) else f'{pct:.0f}%'
+            is_drop = (i == min_rate_idx)
+            r_col = 'err' if is_drop else 'muted'
+            r_fill = 'err' if is_drop else 'soft'
+            mid_y = round(sy + stage_h + sgap / 2.0, 2)
+            edge_x = round(cx + wb / 2.0 + 6.0, 2)
+            pill_w = max(54.0, round(_est_w(pct_str, 13) + 18.0, 1))
+            pill_h = 22.0
+            out.append({
+                't': 'line', 'id': f'{pid}~gly~rl{i}',
+                'points': [[edge_x, mid_y], [round(rate_x - 4.0, 2), mid_y]],
+                'color': r_col, 'dotted': True, 'weight': 1.2, 'under': True, '_no_accent': True,
+            })
+            out.extend(_pill_pair(
+                ctx, f'{pid}~gly~rp{i}', rate_x, round(mid_y - pill_h / 2.0, 2), pill_w, pill_h,
+                pct_str, 13, r_col, r_fill, text_color='ink', weight=1.3, no_accent=True, chart=True,
+            ))
+
+        # Per-stage anchors
+        anc_x = cx - wt / 2.0
+        if raw_id:
+            _emit_sub_anchor(out, emitted_anchors, f'{raw_id}.{i}', anc_x, sy, wt, stage_h)
+        st_id = st.get('id')
+        if isinstance(st_id, str) and st_id:
+            _emit_sub_anchor(out, emitted_anchors, st_id, anc_x, sy, wt, stage_h)
+            if raw_id and not st_id.startswith(f'{raw_id}.'):
+                _emit_sub_anchor(out, emitted_anchors, f'{raw_id}.{st_id}', anc_x, sy, wt, stage_h)
+
+    tot_h = title_h + n * stage_h + max(n - 1, 0) * sgap
+    out.append({'t': 'anchor', 'id': pid, 'x': x, 'y': y, 'w': round(tot_w, 2), 'h': round(tot_h, 2)})
+    return out
+
+
+# ───────────────────────── 15. Distributed Trace Waterfall (`trace`) ─────────────────────────
+_TRACE_SVC_COLORS = ('l4', 'l3', 'l6', 'node', 'heap', 'l7')
+
+
+def m_trace(e, ctx):
+    """Distributed tracing / OpenTelemetry span waterfall with time ticks, nested tree, and error highlights."""
+    x, y = float(e['x']), float(e['y'])
+    raw_id = e.get('id')
+    pid = raw_id or f'trace@{x:.0f},{y:.0f}'
+    spans = [sp for sp in (e.get('spans') or []) if isinstance(sp, dict)]
+    if not spans:
+        return [{'t': 'anchor', 'id': pid, 'x': x, 'y': y, 'w': 400, 'h': 100}]
+
+    fs = int(e.get('size', 14))
+    title = e.get('title')
+    unit = str(e.get('unit') or 'ms')
+    raw_row_h = e.get('rowH', 34.0)
+    row_h = max(18.0, float(raw_row_h)) if _is_finite_real(raw_row_h) else 34.0
+    hdr_h = 28.0
+    indent_px = 14.0
+
+    # Derive total duration (guard finite non-negative start & duration for direct Python callers)
+    max_end = max(
+        (_safe_nonneg_float(sp.get('start', 0.0)) + _safe_nonneg_float(sp.get('duration', 0.0)) for sp in spans),
+        default=1.0,
+    )
+    raw_tot = _safe_pos_float(e.get('totalMs'))
+    total_ms = raw_tot if raw_tot is not None else max(max_end, 1.0)
+    if not math.isfinite(total_ms) or total_ms <= 0:
+        total_ms = 1.0
+
+    # Build display labels using `service: op` (NEVER middle dot character)
+    disp_labels: list[str] = []
+    max_lab_need = 140.0
+    for sp in spans:
+        svc = str(sp.get('service') or '').strip()
+        op = str(sp.get('op') or sp.get('label') or '').strip()
+        lab = f'{svc}: {op}' if (svc and op) else (svc or op or 'span')
+        disp_labels.append(lab)
+        depth = _safe_nonneg_int(sp.get('depth', 0))
+        max_lab_need = max(max_lab_need, depth * indent_px + _est_w(lab, fs) + 34.0)
+
+    raw_w = e.get('w', 680.0)
+    req_w = max(240.0, float(raw_w)) if _is_finite_real(raw_w) else 680.0
+    max_lw = max(80.0, req_w - 120.0)
+    if e.get('labelW') is not None and _is_finite_real(e['labelW']):
+        label_w = max(80.0, min(float(e['labelW']), max_lw))
+    else:
+        auto_lw = round(max(168.0, min(max_lab_need, max(220.0, req_w * 0.44))))
+        label_w = max(80.0, min(auto_lw, max_lw))
+    tot_w = max(req_w, label_w + 120.0)
+    chart_x = x + label_w
+    chart_w = max(120.0, tot_w - label_w)
+
+    out = []
+    cur_y = y
+    if title:
+        out.append({'t': 'text', 'x': x, 'y': cur_y, 'text': str(title), 'size': fs + 3,
+                    'color': e.get('titleColor', 'ink')})
+        cur_y += 32.0
+
+    hdr_y = cur_y
+    body_y = hdr_y + hdr_h
+    body_h = len(spans) * row_h
+    bot_y = body_y + body_h
+
+    # Frame, header band, vertical separator (use `muted` for crisp >=4.5:1 WCAG AA in Light & Dark)
+    out.append({'t': 'box', 'id': f'{pid}~gly~frame', 'x': x, 'y': hdr_y, 'w': tot_w, 'h': bot_y - hdr_y,
+                'sharp': True, 'color': 'muted', 'weight': 1.5, 'under': True})
+    out.append({'t': 'box', 'id': f'{pid}~gly~hdrbg', 'x': x, 'y': hdr_y, 'w': tot_w, 'h': hdr_h,
+                'sharp': True, 'color': 'muted', 'fill': 'soft', 'weight': 1.2, 'under': True})
+    out.append({'t': 'line', 'id': f'{pid}~gly~csep', 'points': [[chart_x, hdr_y], [chart_x, bot_y]],
+                'color': 'muted', 'weight': 1.2, 'under': True})
+    out.append({'t': 'text', 'x': x + 10.0, 'y': hdr_y + 6.0, 'text': 'Service / Operation',
+                'size': 13, 'color': 'muted'})
+
+    # Time axis ticks (0%, 25%, 50%, 75%, 100%) + crisp dashed vertical gridlines
+    for ti in range(5):
+        frac = ti / 4.0
+        gx = round(chart_x + chart_w * frac, 2)
+        if 0 < ti < 4:
+            out.append({'t': 'line', 'id': f'{pid}~gly~gv{ti}',
+                        'points': [[gx, body_y], [gx, bot_y]],
+                        'color': 'muted', 'dashed': True, 'weight': 1, 'opacity': 75, 'under': True})
+        tk_txt = f'{_fmt_num(total_ms * frac)}{unit}'
+        al = 'left' if ti == 0 else ('right' if ti == 4 else 'center')
+        ox = gx + 4.0 if ti == 0 else (gx - 4.0 if ti == 4 else gx)
+        out.append({'t': 'text', 'id': f'{pid}~tick~{ti}', 'x': ox, 'y': hdr_y + 6.0,
+                    'text': tk_txt, 'size': 12, 'color': 'muted', 'align': al})
+
+    # Assign stable per-service palette colors
+    svc_color_map: dict[str, str] = {}
+    emitted_anchors: set[str] = {pid}
+
+    for i, sp in enumerate(spans):
+        ry = round(body_y + i * row_h, 2)
+        if i % 2 == 1:
+            out.append({'t': 'box', 'id': f'{pid}~gly~zb{i}',
+                        'x': round(x + 1.0, 2), 'y': ry, 'w': round(tot_w - 2.0, 2), 'h': row_h,
+                        'sharp': True, 'ghost': True, 'fill': 'soft', 'under': True})
+
+        svc = str(sp.get('service') or f'svc{i}')
+        if svc not in svc_color_map:
+            svc_color_map[svc] = _TRACE_SVC_COLORS[len(svc_color_map) % len(_TRACE_SVC_COLORS)]
+
+        status = str(sp.get('status') or 'ok').strip().lower()
+        exp_col = 'color' in sp or 'fill' in sp or status in ('error', 'warn')
+        if status == 'error':
+            sc = sp.get('color', 'err')
+            sf = sp.get('fill', 'err')
+        elif status == 'warn':
+            sc = sp.get('color', 'warn')
+            sf = sp.get('fill', 'warn')
+        else:
+            sc = sp.get('color') or svc_color_map[svc]
+            sf = sp.get('fill') or _safe_fill_tok(sc, 'l4')
+
+        # Left column: depth tree tick + colored dot + flush-left truncated service/op label
+        depth = _safe_nonneg_int(sp.get('depth', 0))
+        ind_x = x + 10.0 + min(depth * indent_px, max(0.0, label_w - 90.0))
+        if depth > 0:
+            tick_x = ind_x - 8.0
+            mid_ry = round(ry + row_h / 2.0, 2)
+            out.append({'t': 'line', 'id': f'{pid}~gly~tr{i}',
+                        'points': [[tick_x, round(ry + 2.0, 2)], [tick_x, mid_ry], [ind_x - 2.0, mid_ry]],
+                        'color': 'muted', 'weight': 1.2, 'under': True})
+
+        dot_y = round(ry + (row_h - 8.0) / 2.0, 2)
+        out.append({'t': 'box', 'id': f'{pid}~gly~dt{i}', 'x': round(ind_x, 2), 'y': dot_y,
+                    'w': 8, 'h': 8, 'sharp': True, 'rough': 0, 'color': sc, 'fill': sf,
+                    'weight': 1.3, 'chart': True, '_no_accent': not exp_col})
+
+        lab_x = round(ind_x + 13.0, 2)
+        lab_budget = max(40.0, (chart_x - 10.0) - lab_x)
+        lab_txt = _trunc_text(disp_labels[i], lab_budget, fs)
+        lab_col = 'err' if status == 'error' else 'ink'
+        out.append({
+            't': 'text', 'id': f'{pid}~gly~lb{i}',
+            'x': lab_x, 'y': round(ry + (row_h - fs * 1.32) / 2.0, 2),
+            'text': lab_txt, 'size': fs, 'color': lab_col, 'align': 'left',
+        })
+
+        # Right timeline column: scaled horizontal span bar
+        st_ms = _safe_nonneg_float(sp.get('start', 0.0))
+        dur_ms = _safe_nonneg_float(sp.get('duration', 0.0))
+        pad_l = 4.0
+        usable_w = max(40.0, chart_w - 8.0)
+        bx = chart_x + pad_l + min(1.0, st_ms / total_ms) * usable_w
+        raw_bw = (dur_ms / total_ms) * usable_w
+        bw = max(8.0, min(raw_bw, (chart_x + chart_w - 4.0) - bx))
+        if bx + bw > chart_x + chart_w - 4.0:
+            bx = max(chart_x + pad_l, chart_x + chart_w - 4.0 - bw)
+        bh = min(20.0, max(14.0, row_h - 12.0))
+        by = round(ry + (row_h - bh) / 2.0, 2)
+
+        out.append({
+            't': 'box', 'id': f'{pid}~gly~sp{i}',
+            'x': round(bx, 2), 'y': by, 'w': round(bw, 2), 'h': round(bh, 2),
+            'color': sc, 'fill': sf, 'weight': 1.5, 'chart': True, '_no_accent': not exp_col,
+        })
+
+        # Duration (+ optional status/note) label positioned inside, right, or left of bar without clipping
+        dur_str = f'{_fmt_num(dur_ms)}{unit}'
+        if status == 'error':
+            dur_str = f'{dur_str} [ERR]'
+        elif sp.get('note'):
+            dur_str = f"{dur_str} ({str(sp['note']).strip()})"
+
+        dur_sz = 12
+        dur_w = _est_w(dur_str, dur_sz)
+        right_room = (chart_x + chart_w - 6.0) - (bx + bw + 6.0)
+        left_room = (bx - 6.0) - (chart_x + 6.0)
+        if bw >= dur_w + 14.0:
+            out.append(ctx['khung']({
+                'x': round(bx, 2), 'y': round(by - 3.0, 2), 'w': round(bw, 2), 'h': round(bh + 6.0, 2),
+                'text': dur_str, 'size': dur_sz, 'color': _text_on_fill(sf),
+            }))
+        elif right_room >= dur_w + 2.0:
+            out.append({
+                't': 'text', 'id': f'{pid}~gly~du{i}',
+                'x': round(bx + bw + 6.0, 2), 'y': round(by + (bh - 15.0) / 2.0, 2),
+                'text': dur_str, 'size': dur_sz,
+                'color': 'err' if status == 'error' else 'muted', 'align': 'left',
+            })
+        elif left_room >= dur_w + 2.0:
+            out.append({
+                't': 'text', 'id': f'{pid}~gly~du{i}',
+                'x': round(bx - 6.0, 2), 'y': round(by + (bh - 15.0) / 2.0, 2),
+                'text': dur_str, 'size': dur_sz,
+                'color': 'err' if status == 'error' else 'muted', 'align': 'right',
+            })
+        else:
+            # Compact fallback with just duration if note didn't fit
+            short_dur = f'{_fmt_num(dur_ms)}{unit}'
+            if bw >= _est_w(short_dur, dur_sz) + 10.0:
+                out.append(ctx['khung']({
+                    'x': round(bx, 2), 'y': round(by - 3.0, 2), 'w': round(bw, 2), 'h': round(bh + 6.0, 2),
+                    'text': short_dur, 'size': dur_sz, 'color': _text_on_fill(sf),
+                }))
+            elif right_room >= _est_w(short_dur, dur_sz):
+                out.append({
+                    't': 'text', 'id': f'{pid}~gly~du{i}',
+                    'x': round(bx + bw + 6.0, 2), 'y': round(by + (bh - 15.0) / 2.0, 2),
+                    'text': short_dur, 'size': dur_sz, 'color': 'muted', 'align': 'left',
+                })
+
+        # Per-span anchors (covering span bar)
+        if raw_id:
+            _emit_sub_anchor(out, emitted_anchors, f'{raw_id}.{i}', bx, by, max(bw, 16.0), bh)
+        sp_id = sp.get('id')
+        if isinstance(sp_id, str) and sp_id:
+            _emit_sub_anchor(out, emitted_anchors, sp_id, bx, by, max(bw, 16.0), bh)
+            if raw_id and not sp_id.startswith(f'{raw_id}.'):
+                _emit_sub_anchor(out, emitted_anchors, f'{raw_id}.{sp_id}', bx, by, max(bw, 16.0), bh)
+
+    out.append({'t': 'anchor', 'id': pid, 'x': x, 'y': y, 'w': round(tot_w, 2), 'h': round(bot_y - y, 2)})
+    return out
+
+
+# ───────────────────────── 16. Weighted Flow Sankey (`sankey`) ─────────────────────────
+_SANKEY_COLORS = ('l4', 'l3', 'l6', 'node', 'heap', 'l7', 'warn', 'err')
+
+
+def m_sankey(e, ctx):
+    """Multi-column weighted flow diagram with smooth Bezier ribbons and proportional node bars."""
+    x, y = float(e['x']), float(e['y'])
+    raw_id = e.get('id')
+    pid = raw_id or f'sankey@{x:.0f},{y:.0f}'
+    # Deduplicate node IDs preserving first-seen order for direct Python callers
+    nodes: list[dict] = []
+    seen_nids: set[str] = set()
+    for nd in (e.get('nodes') or []):
+        if not isinstance(nd, dict) or not nd.get('id'):
+            continue
+        nid = str(nd['id'])
+        if nid in seen_nids:
+            continue
+        seen_nids.add(nid)
+        nodes.append(nd)
+    flows = [fl for fl in (e.get('flows') or []) if isinstance(fl, dict) and _safe_pos_float(fl.get('value')) is not None]
+    if not nodes:
+        return [{'t': 'anchor', 'id': pid, 'x': x, 'y': y, 'w': 360, 'h': 200}]
+
+    fs = int(e.get('size', 14))
+    title = e.get('title')
+    title_h = 34.0 if title else 0.0
+    unit = str(e.get('unit') or '')
+    raw_nw = e.get('nodeW', 22.0)
+    node_w = max(8.0, float(raw_nw)) if _is_finite_real(raw_nw) else 22.0
+    req_w = float(e.get('w', 660.0))
+    req_h = float(e.get('h', 360.0))
+
+    # Group nodes by column index
+    cols_map: dict[int, list[dict]] = {}
+    node_by_id: dict[str, dict] = {}
+    for ni, nd in enumerate(nodes):
+        nid = str(nd['id'])
+        node_by_id[nid] = nd
+        raw_col = nd.get('col', 0)
+        c_idx = raw_col if (isinstance(raw_col, int) and not isinstance(raw_col, bool)) else 0
+        cols_map.setdefault(c_idx, []).append(nd)
+    cols_sorted = sorted(cols_map.keys())
+    n_cols = len(cols_sorted)
+
+    # Compute node throughput values = max(in_sum, out_sum)
+    in_sum: dict[str, float] = {nid: 0.0 for nid in node_by_id}
+    out_sum: dict[str, float] = {nid: 0.0 for nid in node_by_id}
+    valid_flows: list[dict] = []
+    for fl in flows:
+        u, v = str(fl.get('from', '')), str(fl.get('to', ''))
+        val = _safe_pos_float(fl.get('value'))
+        if u in node_by_id and v in node_by_id and val is not None:
+            out_sum[u] += val
+            in_sum[v] += val
+            valid_flows.append(fl)
+    node_val = {nid: max(in_sum[nid], out_sum[nid], 1.0) for nid in node_by_id}
+
+    def _node_parts(nd: dict) -> tuple[str, str]:
+        lab = str(nd.get('label') or nd.get('text') or nd['id'])
+        val_s = _fmt_metric_val(node_val[str(nd['id'])]) + (f' {unit}' if unit and not unit.startswith('%') else unit)
+        return lab, val_s
+
+    def _node_need_w(nd: dict) -> float:
+        lab, val_s = _node_parts(nd)
+        return max(_est_w(lab, fs), _est_w(val_s, max(12, fs - 1)))
+
+    # Reserve left & right label gutters outside outer node bars so edge labels never overlap ribbons or truncate
+    first_col_nodes = cols_map[cols_sorted[0]]
+    last_col_nodes = cols_map[cols_sorted[-1]] if n_cols > 1 else []
+    left_lab_w = round(max([_node_need_w(nd) for nd in first_col_nodes] + [72.0]) + 18.0)
+    left_lab_w = min(left_lab_w, 168.0)
+    right_lab_w = round(max([_node_need_w(nd) for nd in last_col_nodes] + [72.0]) + 18.0) if last_col_nodes else 0.0
+    right_lab_w = min(right_lab_w, 168.0)
+
+    inner_min = max(180.0, (n_cols - 1) * 140.0 + node_w)
+    tot_w = max(req_w, left_lab_w + inner_min + right_lab_w)
+    inner_x = x + left_lab_w
+    inner_w = tot_w - left_lab_w - right_lab_w
+
+    col_x: dict[int, float] = {}
+    if n_cols == 1:
+        col_x[cols_sorted[0]] = inner_x + (inner_w - node_w) / 2.0
+    else:
+        span_x = max(node_w, inner_w - node_w)
+        for ci, c_key in enumerate(cols_sorted):
+            col_x[c_key] = inner_x + span_x * (ci / (n_cols - 1))
+
+    plot_y = y + title_h + 6.0
+    plot_h = max(180.0, req_h - title_h - 14.0)
+    node_gap = 18.0
+    min_node_h = 20.0
+
+    # Determine unified vertical scale across columns so ribbon heights match both endpoints
+    scales = []
+    for c_key in cols_sorted:
+        cnodes = cols_map[c_key]
+        avail = max(40.0, plot_h - node_gap * max(len(cnodes) - 1, 0))
+        tot_v = sum(node_val[str(nd['id'])] for nd in cnodes)
+        scales.append(avail / max(tot_v, 1e-6))
+    px_per_unit = min(scales) if scales else 1.0
+
+    # Precompute all column heights & final plot_h BEFORE centering so every column centers on the exact same plot_h
+    col_heights: dict[int, list[float]] = {}
+    col_tot_heights: dict[int, float] = {}
+    for c_key in cols_sorted:
+        cnodes = cols_map[c_key]
+        heights = [max(min_node_h, round(node_val[str(nd['id'])] * px_per_unit, 2)) for nd in cnodes]
+        col_heights[c_key] = heights
+        col_tot_heights[c_key] = sum(heights) + node_gap * max(len(cnodes) - 1, 0)
+    if col_tot_heights:
+        plot_h = max(plot_h, max(col_tot_heights.values()))
+
+    # Layout node rectangles centered vertically per column against unified plot_h
+    node_geom: dict[str, tuple[float, float, float, float, str, str, bool]] = {}  # id -> (nx, ny, nw, nh, col, fill, exp)
+    for ci, c_key in enumerate(cols_sorted):
+        cnodes = cols_map[c_key]
+        heights = col_heights[c_key]
+        col_tot_h = col_tot_heights[c_key]
+        cy_cur = plot_y + max(0.0, (plot_h - col_tot_h) / 2.0)
+        for ni, (nd, nh) in enumerate(zip(cnodes, heights)):
+            nid = str(nd['id'])
+            exp_col = 'color' in nd or 'fill' in nd
+            nc = nd.get('color') or _SANKEY_COLORS[(ci * 3 + ni) % len(_SANKEY_COLORS)]
+            nf = nd.get('fill') or _safe_fill_tok(nc, 'l4')
+            node_geom[nid] = (round(col_x[c_key], 2), round(cy_cur, 2), node_w, nh, nc, nf, exp_col)
+            cy_cur += nh + node_gap
+
+    out = []
+    if title:
+        out.append({'t': 'text', 'x': x, 'y': y, 'text': str(title), 'size': fs + 2,
+                    'color': e.get('titleColor', 'ink')})
+
+    # Order flows cleanly to minimize ribbon crossings (by source y, then target y)
+    ordered_flows = sorted(
+        enumerate(valid_flows),
+        key=lambda pair: (node_geom[str(pair[1]['from'])][1], node_geom[str(pair[1]['to'])][1], pair[0]),
+    )
+    out_cursor = {nid: node_geom[nid][1] for nid in node_geom}
+    in_cursor = {nid: node_geom[nid][1] for nid in node_geom}
+
+    # Pre-sort target port allocation by source y so incoming ports also never twist unnecessarily
+    in_order_by_dst: dict[str, list[tuple[int, float]]] = {nid: [] for nid in node_geom}
+    for orig_i, fl in ordered_flows:
+        in_order_by_dst[str(fl['to'])].append((orig_i, node_geom[str(fl['from'])][1]))
+    in_slot_y: dict[tuple[int, str], tuple[float, float]] = {}
+    for dst_id, entries in in_order_by_dst.items():
+        entries.sort(key=lambda pair: (pair[1], pair[0]))
+        cur_iy = node_geom[dst_id][1]
+        dst_h = node_geom[dst_id][3]
+        dst_tot = max(in_sum[dst_id], node_val[dst_id], 1e-6)
+        for orig_i, _ in entries:
+            val = float(valid_flows[orig_i]['value'])
+            fh = max(3.0, dst_h * (val / dst_tot))
+            y1 = min(node_geom[dst_id][1] + dst_h, cur_iy + fh)
+            in_slot_y[(orig_i, dst_id)] = (cur_iy, max(cur_iy + 2.0, y1))
+            cur_iy = y1
+
+    placed_fl_labels: list[tuple[float, float, float, float]] = []
+
+    # Render ribbons first (under: True) so crisp node bars & labels sit cleanly on top
+    for fi, (orig_i, fl) in enumerate(ordered_flows):
+        u, v = str(fl['from']), str(fl['to'])
+        val = float(fl['value'])
+        ux, uy, uw, uh, u_col, u_fill, _ = node_geom[u]
+        vx, vy, vw, vh, v_col, v_fill, _ = node_geom[v]
+
+        src_tot = max(out_sum[u], node_val[u], 1e-6)
+        sh = max(3.0, uh * (val / src_tot))
+        sy0 = out_cursor[u]
+        sy1 = min(uy + uh, sy0 + sh)
+        sy1 = max(sy0 + 2.0, sy1)
+        out_cursor[u] = sy1
+
+        ty0, ty1 = in_slot_y[(orig_i, v)]
+        sx = ux + uw
+        tx = vx
+        mx = (sx + tx) / 2.0
+
+        top_curve = _cubic_pts((sx, sy0), (mx, sy0), (mx, ty0), (tx, ty0), steps=10)
+        bot_curve = _cubic_pts((tx, ty1), (mx, ty1), (mx, sy1), (sx, sy1), steps=10)
+        poly_pts = top_curve + bot_curve
+
+        exp_fl = 'color' in fl or 'fill' in fl
+        fc = fl.get('color') or u_col
+        ff = fl.get('fill') or _safe_fill_tok(fc, u_fill)
+        out.append({
+            't': 'line', 'id': f'{pid}~gly~fl{fi}', 'points': poly_pts,
+            'closed': True, 'smooth': False,
+            'color': fc, 'fill': ff, 'fillStyle': 'solid',
+            'weight': 1, 'opacity': 48, 'under': True, '_no_accent': not exp_fl,
+        })
+
+        fl_lab = str(fl.get('label') or '').strip()
+        avg_thick = ((sy1 - sy0) + (ty1 - ty0)) / 2.0
+        if fl_lab and avg_thick >= 16.0:
+            lsz = 12
+            lw = _est_w(fl_lab, lsz) + 6.0
+            lh = 17.0
+            lx = mx - lw / 2.0
+            ly = (sy0 + sy1 + ty0 + ty1) / 4.0 - lh / 2.0
+            if not any(lx < ox1 + 4 and lx + lw + 4 > ox0 and ly < oy1 + 3 and ly + lh + 3 > oy0
+                       for ox0, oy0, ox1, oy1 in placed_fl_labels):
+                placed_fl_labels.append((lx, ly, lx + lw, ly + lh))
+                out.append({
+                    't': 'text', 'id': f'{pid}~gly~fll{fi}',
+                    'x': round(mx, 2), 'y': round(ly, 2),
+                    'text': fl_lab, 'size': lsz, 'color': 'ink', 'align': 'center',
+                })
+
+    # Render node bars, labels, and anchors
+    emitted_anchors: set[str] = {pid}
+    placed_mid_pills: list[tuple[float, float, float, float]] = []
+    for ci, c_key in enumerate(cols_sorted):
+        is_first = (ci == 0)
+        is_last = (ci == n_cols - 1 and n_cols > 1)
+        for ni, nd in enumerate(cols_map[c_key]):
+            nid = str(nd['id'])
+            nx, ny, nw, nh, nc, nf, exp_col = node_geom[nid]
+            out.append({
+                't': 'box', 'id': f'{pid}~gly~nd{ci}_{ni}',
+                'x': nx, 'y': ny, 'w': nw, 'h': nh, 'sharp': True, 'chart': True,
+                'color': nc, 'fill': nf, 'weight': 1.8, '_no_accent': not exp_col,
+            })
+
+            lab_s, val_s = _node_parts(nd)
+            val_sz = max(12, fs - 1)
+            if is_first:
+                two_h = fs * 1.3 + val_sz * 1.3
+                ly0 = round(ny + (nh - two_h) / 2.0, 2)
+                lx = round(nx - 10.0, 2)
+                out.append({'t': 'text', 'id': f'{pid}~gly~nl{ci}_{ni}', 'x': lx, 'y': ly0,
+                            'text': lab_s, 'size': fs, 'color': 'ink', 'align': 'right'})
+                out.append({'t': 'text', 'id': f'{pid}~gly~nv{ci}_{ni}', 'x': lx, 'y': round(ly0 + fs * 1.3, 2),
+                            'text': val_s, 'size': val_sz, 'color': 'muted', 'align': 'right'})
+            elif is_last:
+                two_h = fs * 1.3 + val_sz * 1.3
+                ly0 = round(ny + (nh - two_h) / 2.0, 2)
+                lx = round(nx + nw + 10.0, 2)
+                out.append({'t': 'text', 'id': f'{pid}~gly~nl{ci}_{ni}', 'x': lx, 'y': ly0,
+                            'text': lab_s, 'size': fs, 'color': 'ink', 'align': 'left'})
+                out.append({'t': 'text', 'id': f'{pid}~gly~nv{ci}_{ni}', 'x': lx, 'y': round(ly0 + fs * 1.3, 2),
+                            'text': val_s, 'size': val_sz, 'color': 'muted', 'align': 'left'})
+            else:
+                # Middle column: compact pill centered on node bar so it sits cleanly above ribbons
+                short_lab = str(nd.get('label') or nd.get('text') or nid)
+                psz = 12
+                p_txt = _trunc_text(short_lab, 118.0, psz)
+                pw = max(56.0, round(_est_w(p_txt, psz) + 16.0, 1))
+                ph = 22.0
+                px = round(nx + nw / 2.0 - pw / 2.0, 2)
+                py = round(ny + nh / 2.0 - ph / 2.0, 2)
+                for ox0, oy0, ox1, oy1 in placed_mid_pills:
+                    if px < ox1 + 4 and px + pw + 4 > ox0 and py < oy1 + 4 and py + ph + 4 > oy0:
+                        py = round(oy1 + 5.0, 2)
+                placed_mid_pills.append((px, py, px + pw, py + ph))
+                out.extend(_pill_pair(
+                    ctx, f'{pid}~gly~mp{ci}_{ni}', px, py, pw, ph,
+                    p_txt, psz, nc, 'soft', text_color='ink', weight=1.3, no_accent=True, chart=True,
+                ))
+
+            # Register node id anchor
+            _emit_sub_anchor(out, emitted_anchors, nid, nx, ny, nw, nh)
+            if raw_id and not nid.startswith(f'{raw_id}.'):
+                _emit_sub_anchor(out, emitted_anchors, f'{raw_id}.{nid}', nx, ny, nw, nh)
+
+    bot_y = max((ny + nh for _nx, ny, _nw, nh, *_ in node_geom.values()), default=plot_y + plot_h)
+    out.append({'t': 'anchor', 'id': pid, 'x': x, 'y': y, 'w': round(tot_w, 2), 'h': round(bot_y - y, 2)})
+    return out
+
+
+# ───────────────────────── 17. Low-Fi UI Wireframe (`wireframe`) ─────────────────────────
+_WIREFRAME_DEVICES = ('browser', 'mobile', 'tablet', 'modal')
+_WIREFRAME_KINDS = ('nav', 'header', 'hero', 'sidebar', 'cards', 'form', 'table', 'chart', 'list', 'cta', 'footer', 'split')
+
+
+def _wf_clamp_cols(
+    raw_cols,
+    default_cols: int,
+    bw: float,
+    *,
+    cg: float = 8.0,
+    min_col_w: float = 24.0,
+    min_cols: int = 1,
+) -> int:
+    """Clamp wireframe section column count so every rendered column width stays strictly positive."""
+    if isinstance(raw_cols, int) and not isinstance(raw_cols, bool) and raw_cols >= 1:
+        cols = raw_cols
+    elif isinstance(raw_cols, float) and math.isfinite(raw_cols) and raw_cols >= 1.0:
+        cols = int(raw_cols)
+    else:
+        cols = default_cols
+    max_cols = max(1, int((bw + cg) // (min_col_w + cg)))
+    eff_min = min(min_cols, max_cols)
+    return max(eff_min, min(cols, max_cols))
+
+
+def _wf_block_default_h(blk: dict, device: str, avail_w: float | None = None) -> float:
+    if blk.get('h') is not None and _is_finite_real(blk['h']):
+        return max(26.0, float(blk['h']))
+    kind = str(blk.get('kind', 'cards')).strip().lower()
+    items = list(blk.get('items') or [])
+    if kind in ('nav', 'header'):
+        return 34.0
+    if kind == 'footer':
+        return 28.0
+    if kind == 'hero':
+        return 68.0 if device != 'mobile' else 62.0
+    if kind == 'cta':
+        return 42.0
+    if kind == 'cards':
+        def_cols = 2 if device == 'mobile' else min(max(len(items), 2), 3)
+        if avail_w is not None:
+            cols = _wf_clamp_cols(blk.get('cols'), def_cols, avail_w, cg=8.0, min_col_w=24.0, min_cols=1)
+        else:
+            raw_c = blk.get('cols')
+            cols = raw_c if (isinstance(raw_c, int) and not isinstance(raw_c, bool) and raw_c >= 1) else def_cols
+        n_rows = max(1, math.ceil(max(len(items), cols) / cols))
+        return n_rows * 56.0 + max(0, n_rows - 1) * 8.0 + (22.0 if blk.get('label') or blk.get('text') else 0.0)
+    if kind == 'form':
+        n_f = max(2, len(items))
+        return 22.0 + n_f * 28.0 + 30.0
+    if kind == 'table':
+        n_r = max(2, len(items))
+        return 26.0 + n_r * 24.0 + (18.0 if blk.get('label') or blk.get('text') else 0.0)
+    if kind == 'chart':
+        return 84.0
+    if kind == 'list':
+        n_i = max(2, len(items))
+        return 18.0 + n_i * 24.0 + (18.0 if blk.get('label') or blk.get('text') else 0.0)
+    if kind == 'split':
+        return 76.0
+    if kind == 'sidebar':
+        return max(120.0, 24.0 + len(items) * 26.0)
+    return 56.0
+
+
+def m_wireframe(e, ctx):
+    """Low-fidelity UI / product wireframe mockup (browser, mobile, tablet, modal) with per-section anchors."""
+    x, y = float(e['x']), float(e['y'])
+    raw_id = e.get('id')
+    pid = raw_id or f'wireframe@{x:.0f},{y:.0f}'
+    device = str(e.get('device', 'browser')).strip().lower()
+    if device not in _WIREFRAME_DEVICES:
+        device = 'browser'
+
+    fs = int(e.get('size', 14))
+    c = e.get('color', 'ink')
+    user_colored = 'color' in e or 'fill' in e
+    title = str(e.get('title') or '')
+    url = str(e.get('url') or '')
+    sections = [s for s in (e.get('sections') or e.get('blocks') or []) if isinstance(s, dict)]
+
+    default_w = 240.0 if device == 'mobile' else (420.0 if device == 'modal' else 460.0)
+    default_h = 420.0 if device == 'mobile' else (280.0 if device == 'modal' else 320.0)
+    w = max(180.0, float(e.get('w', default_w)))
+
+    chrome_top = {'browser': 34.0, 'mobile': (44.0 if title else 28.0), 'tablet': 24.0, 'modal': 36.0}[device]
+    chrome_bot = {'browser': 8.0, 'mobile': 22.0, 'tablet': 18.0, 'modal': 10.0}[device]
+    pad_x = 12.0
+    gap = 8.0
+
+    # Partition sections into top full-width (nav/header), optional sidebar, main body, and bottom full-width (footer)
+    top_secs, side_secs, main_secs, bot_secs = [], [], [], []
+    for idx, sec in enumerate(sections):
+        k = str(sec.get('kind', 'cards')).strip().lower()
+        if k in ('nav', 'header') and not main_secs and not side_secs:
+            top_secs.append((idx, sec))
+        elif k == 'footer':
+            bot_secs.append((idx, sec))
+        elif k == 'sidebar' and device != 'mobile' and not side_secs:
+            side_secs.append((idx, sec))
+        else:
+            main_secs.append((idx, sec))
+
+    vw = w - 2.0 * pad_x
+    sw_est = round(max(84.0, min(124.0, vw * 0.26)), 1) if side_secs else 0.0
+    mw_est = (vw - sw_est - gap) if side_secs else vw
+
+    top_h = sum(_wf_block_default_h(s, device, avail_w=vw) for _, s in top_secs) + gap * len(top_secs)
+    bot_h = sum(_wf_block_default_h(s, device, avail_w=vw) for _, s in bot_secs) + gap * len(bot_secs)
+    main_h = sum(_wf_block_default_h(s, device, avail_w=mw_est) for _, s in main_secs) + gap * max(0, len(main_secs) - 1)
+    side_h = _wf_block_default_h(side_secs[0][1], device, avail_w=sw_est) if side_secs else 0.0
+    mid_h = max(main_h, side_h)
+    needed_h = chrome_top + 10.0 + top_h + mid_h + (gap if (mid_h > 0 and bot_secs) else 0.0) + bot_h + chrome_bot + 10.0
+    h = max(float(e.get('h', default_h)), round(needed_h, 1))
+
+    out = []
+    # Outer device frame
+    out.append({
+        't': 'box', 'id': f'{pid}~gly~frame', 'x': x, 'y': y, 'w': w, 'h': h,
+        'sharp': False, 'color': c, 'fill': e.get('fill'), 'weight': 2, '_no_accent': not user_colored,
+    })
+
+    # Device chrome details
+    if device == 'browser':
+        out.append({'t': 'box', 'id': f'{pid}~gly~bar', 'x': x, 'y': y, 'w': w, 'h': chrome_top,
+                    'sharp': True, 'color': c, 'fill': 'soft', 'weight': 1.4, '_no_accent': True})
+        for di, dc in enumerate(('err', 'warn', 'node')):
+            out.append({'t': 'ellipse', 'id': f'{pid}~gly~dot{di}',
+                        'x': x + 12 + di * 14, 'y': y + 13, 'w': 8, 'h': 8,
+                        'color': dc, 'fill': dc, 'rough': 0, 'weight': 1, '_no_accent': True})
+        url_x = x + 60.0
+        url_w = max(80.0, w - 74.0)
+        out.append({'t': 'box', 'id': f'{pid}~gly~url', 'x': url_x, 'y': y + 6, 'w': url_w, 'h': 22,
+                    'color': 'muted', 'weight': 1.2, 'rough': 0, '_no_accent': True})
+        url_txt = url or title or 'https://app.example.com'
+        out.append({
+            't': 'text', 'id': f'{pid}~gly~urlt',
+            'x': round(url_x + 10.0, 2), 'y': round(y + 9.0, 2),
+            'text': _trunc_text(url_txt, url_w - 20, 12), 'size': 12, 'color': 'muted', 'align': 'left',
+        })
+    elif device == 'mobile':
+        # Top notch pill + optional status title + bottom home bar
+        nw = 64.0
+        out.append({'t': 'box', 'id': f'{pid}~gly~notch', 'x': round(x + (w - nw) / 2.0, 2), 'y': y + 8,
+                    'w': nw, 'h': 8, 'color': 'muted', 'fill': 'soft', 'weight': 1.2, 'rough': 0, '_no_accent': True})
+        out.append({'t': 'line', 'id': f'{pid}~gly~home',
+                    'points': [[round(x + w * 0.34, 2), round(y + h - 10.0, 2)],
+                               [round(x + w * 0.66, 2), round(y + h - 10.0, 2)]],
+                    'color': 'muted', 'weight': 3, '_no_accent': True})
+        if title:
+            out.append(ctx['khung']({
+                'x': x + 10.0, 'y': y + 20.0, 'w': w - 20.0, 'h': 22.0,
+                'text': _trunc_text(title, w - 24.0, 13), 'size': 13,
+                'color': e.get('titleColor', 'ink'),
+            }))
+    elif device == 'tablet':
+        out.append({'t': 'line', 'id': f'{pid}~gly~tsep',
+                    'points': [[x, y + chrome_top], [x + w, y + chrome_top]],
+                    'color': 'muted', 'weight': 1.2, '_no_accent': True})
+        if title or url:
+            out.append({'t': 'text', 'x': x + 12, 'y': y + 4, 'text': _trunc_text(title or url, w - 24, 12),
+                        'size': 12, 'color': 'muted'})
+        out.append({'t': 'ellipse', 'id': f'{pid}~gly~tbtn', 'x': round(x + w / 2.0 - 4.0, 2),
+                    'y': round(y + h - 13.0, 2), 'w': 8, 'h': 8, 'color': 'muted', 'weight': 1.2, 'rough': 0})
+    else:  # modal
+        out.append({'t': 'box', 'id': f'{pid}~gly~mhdr', 'x': x, 'y': y, 'w': w, 'h': chrome_top,
+                    'sharp': True, 'color': c, 'fill': 'soft', 'weight': 1.4, '_no_accent': True})
+        out.append({
+            't': 'text', 'id': f'{pid}~gly~mtit',
+            'x': round(x + 12.0, 2), 'y': round(y + (chrome_top - fs * 1.3) / 2.0, 2),
+            'text': _trunc_text(title or 'Dialog', w - 50, fs), 'size': fs, 'color': 'ink', 'align': 'left',
+        })
+        cx_x, cx_y = x + w - 22.0, y + 12.0
+        out.append({'t': 'line', 'id': f'{pid}~gly~mx0', 'points': [[cx_x, cx_y], [cx_x + 10, cx_y + 10]],
+                    'color': 'muted', 'weight': 1.6})
+        out.append({'t': 'line', 'id': f'{pid}~gly~mx1', 'points': [[cx_x + 10, cx_y], [cx_x, cx_y + 10]],
+                    'color': 'muted', 'weight': 1.6})
+
+    emitted_anchors: set[str] = {pid}
+
+    def _render_section(sec_idx: int, sec: dict, bx: float, by: float, bw: float, bh: float):
+        kind = str(sec.get('kind', 'cards')).strip().lower()
+        exp_col = 'color' in sec or 'fill' in sec
+        sc = sec.get('color') or ('l4' if kind in ('hero', 'cta') else 'muted')
+        sf = sec.get('fill') if 'fill' in sec else (
+            _safe_fill_tok(sc, 'l4') if kind in ('hero', 'cta') else 'soft'
+        )
+        lab = str(sec.get('label') or sec.get('text') or '')
+        items = [str(it) for it in (sec.get('items') or [])]
+        tc = _text_on_fill(sf)
+
+        if kind in ('nav', 'header'):
+            out.append({'t': 'box', 'id': f'{pid}~gly~s{sec_idx}', 'x': bx, 'y': by, 'w': bw, 'h': bh,
+                        'color': sc, 'fill': sf, 'weight': 1.3, 'rough': 0, '_no_accent': not exp_col})
+            brand = lab or 'App'
+            b_w = min(bw * 0.42, _est_w(brand, 13) + 14.0)
+            out.append({
+                't': 'text', 'id': f'{pid}~gly~s{sec_idx}nb',
+                'x': round(bx + 10.0, 2), 'y': round(by + (bh - 13 * 1.3) / 2.0, 2),
+                'text': _trunc_text(brand, b_w, 13), 'size': 13, 'color': tc, 'align': 'left',
+            })
+            if items:
+                nav_str = '   '.join(items)
+                avail_nav = max(30.0, bw - b_w - 28.0)
+                out.append({
+                    't': 'text', 'id': f'{pid}~gly~s{sec_idx}ni',
+                    'x': round(bx + bw - 10.0, 2), 'y': round(by + (bh - 12 * 1.3) / 2.0, 2),
+                    'text': _trunc_text(nav_str, avail_nav, 12), 'size': 12,
+                    'color': _secondary_on_fill(sf)[0], 'align': 'right',
+                })
+        elif kind == 'hero':
+            out.append({'t': 'box', 'id': f'{pid}~gly~s{sec_idx}', 'x': bx, 'y': by, 'w': bw, 'h': bh,
+                        'color': sc, 'fill': sf, 'weight': 1.6, '_no_accent': not exp_col})
+            h_txt = lab or 'Hero Banner'
+            sub_txt = '  |  '.join(items) if items else ''
+            if sub_txt:
+                out.append(ctx['khung']({
+                    'x': bx + 10, 'y': by + 8, 'w': bw - 20, 'h': bh * 0.48,
+                    'text': _trunc_text(h_txt, bw - 24, fs + 1), 'size': fs + 1, 'color': tc,
+                }))
+                out.append(ctx['khung']({
+                    'x': bx + 10, 'y': by + bh * 0.54, 'w': bw - 20, 'h': bh * 0.36,
+                    'text': _trunc_text(sub_txt, bw - 24, 12), 'size': 12, 'color': tc, 'opacity': 80,
+                }))
+            else:
+                out.append(ctx['khung']({
+                    'x': bx + 10, 'y': by + 6, 'w': bw - 20, 'h': bh - 12,
+                    'text': _trunc_text(h_txt, bw - 24, fs + 1), 'size': fs + 1, 'color': tc,
+                }))
+        elif kind == 'cards':
+            hdr_off = 0.0
+            if lab:
+                out.append({'t': 'text', 'x': bx + 2, 'y': by, 'text': _trunc_text(lab, bw - 4, 13),
+                            'size': 13, 'color': 'muted'})
+                hdr_off = 22.0
+            card_items = items or ['Card A', 'Card B', 'Card C'][:(2 if device == 'mobile' else 3)]
+            cg = 8.0
+            def_cols = 2 if device == 'mobile' else min(len(card_items), 3)
+            cols = _wf_clamp_cols(sec.get('cols'), def_cols, bw, cg=cg, min_col_w=24.0, min_cols=1)
+            n_rows = max(1, math.ceil(len(card_items) / cols))
+            cw = max(8.0, (bw - cg * (cols - 1)) / cols)
+            ch = max(36.0, (bh - hdr_off - cg * (n_rows - 1)) / n_rows)
+            for ci, c_txt in enumerate(card_items):
+                r_i, col_i = divmod(ci, cols)
+                cx0 = bx + col_i * (cw + cg)
+                cy0 = by + hdr_off + r_i * (ch + cg)
+                out.append({'t': 'box', 'id': f'{pid}~gly~s{sec_idx}c{ci}', 'x': round(cx0, 2), 'y': round(cy0, 2),
+                            'w': round(cw, 2), 'h': round(ch, 2), 'color': sc, 'fill': sf,
+                            'weight': 1.3, 'rough': 0, '_no_accent': not exp_col})
+                out.append(ctx['khung']({
+                    'x': round(cx0 + 6, 2), 'y': round(cy0 + 4, 2), 'w': round(max(12.0, cw - 12), 2), 'h': 22.0,
+                    'text': _trunc_text(c_txt, max(12.0, cw - 14), 12), 'size': 12, 'color': tc, 'align': 'left',
+                }))
+                # Two wireframe skeleton lines inside each card
+                if ch >= 44.0 and cw >= 24.0:
+                    out.append({'t': 'line', 'id': f'{pid}~gly~s{sec_idx}cl{ci}a',
+                                'points': [[round(cx0 + 8, 2), round(cy0 + ch - 16, 2)],
+                                           [round(cx0 + max(10.0, cw - 12), 2), round(cy0 + ch - 16, 2)]],
+                                'color': 'muted', 'weight': 1.5, 'opacity': 70})
+                    out.append({'t': 'line', 'id': f'{pid}~gly~s{sec_idx}cl{ci}b',
+                                'points': [[round(cx0 + 8, 2), round(cy0 + ch - 9, 2)],
+                                           [round(cx0 + max(10.0, cw * 0.65), 2), round(cy0 + ch - 9, 2)]],
+                                'color': 'muted', 'weight': 1.5, 'opacity': 55})
+        elif kind == 'form':
+            out.append({'t': 'box', 'id': f'{pid}~gly~s{sec_idx}', 'x': bx, 'y': by, 'w': bw, 'h': bh,
+                        'color': sc, 'fill': None, 'weight': 1.2, 'dashed': True, '_no_accent': True})
+            fy = by + 6.0
+            if lab:
+                out.append({'t': 'text', 'x': bx + 10, 'y': fy, 'text': _trunc_text(lab, bw - 20, 13),
+                            'size': 13, 'color': 'ink'})
+                fy += 20.0
+            fields = items or ['Email', 'Password']
+            for fi, flab in enumerate(fields):
+                out.append({'t': 'box', 'id': f'{pid}~gly~s{sec_idx}f{fi}', 'x': bx + 10, 'y': fy,
+                            'w': bw - 20, 'h': 22, 'color': 'muted', 'fill': 'soft', 'weight': 1.2, 'rough': 0})
+                out.append({
+                    't': 'text', 'id': f'{pid}~gly~s{sec_idx}ft{fi}',
+                    'x': bx + 16, 'y': round(fy + 3.0, 2),
+                    'text': _trunc_text(flab, bw - 34, 12), 'size': 12, 'color': 'muted', 'align': 'left',
+                })
+                fy += 28.0
+            btn_w = min(110.0, bw - 24.0)
+            out.extend(_pill_pair(
+                ctx, f'{pid}~gly~s{sec_idx}btn', bx + 10, min(fy, by + bh - 26.0), btn_w, 22,
+                'Submit', 12, 'l4', 'l4', text_color='ink', weight=1.4, no_accent=True, chart=True,
+            ))
+        elif kind == 'table':
+            hdr_off = 0.0
+            if lab:
+                out.append({'t': 'text', 'x': bx + 2, 'y': by, 'text': _trunc_text(lab, bw - 4, 13),
+                            'size': 13, 'color': 'muted'})
+                hdr_off = 22.0
+            tb_y = by + hdr_off
+            tb_h = max(44.0, bh - hdr_off)
+            rows = items or ['Row 1', 'Row 2']
+            rh_t = tb_h / (len(rows) + 1)
+            out.append({'t': 'box', 'id': f'{pid}~gly~s{sec_idx}', 'x': bx, 'y': tb_y, 'w': bw, 'h': tb_h,
+                        'sharp': True, 'color': sc, 'weight': 1.3, 'rough': 0, '_no_accent': not exp_col})
+            out.append({'t': 'box', 'id': f'{pid}~gly~s{sec_idx}th', 'x': bx, 'y': tb_y, 'w': bw, 'h': rh_t,
+                        'sharp': True, 'color': sc, 'fill': sf, 'weight': 1.2, 'rough': 0, '_no_accent': True})
+            out.append({
+                't': 'text', 'id': f'{pid}~gly~s{sec_idx}tht',
+                'x': round(bx + 10.0, 2), 'y': round(tb_y + (rh_t - 12 * 1.3) / 2.0, 2),
+                'text': _trunc_text('Columns', bw - 20, 12), 'size': 12, 'color': tc, 'align': 'left',
+            })
+            for ri, rtxt in enumerate(rows):
+                ry_t = tb_y + (ri + 1) * rh_t
+                out.append({'t': 'line', 'id': f'{pid}~gly~s{sec_idx}r{ri}',
+                            'points': [[bx, ry_t], [bx + bw, ry_t]], 'color': 'muted', 'weight': 1})
+                out.append({
+                    't': 'text', 'id': f'{pid}~gly~s{sec_idx}rt{ri}',
+                    'x': round(bx + 10.0, 2), 'y': round(ry_t + (rh_t - 12 * 1.3) / 2.0, 2),
+                    'text': _trunc_text(rtxt, bw - 20, 12), 'size': 12, 'color': 'ink', 'align': 'left',
+                })
+        elif kind == 'chart':
+            out.append({'t': 'box', 'id': f'{pid}~gly~s{sec_idx}', 'x': bx, 'y': by, 'w': bw, 'h': bh,
+                        'color': sc, 'fill': sf, 'weight': 1.3, 'rough': 0, '_no_accent': not exp_col})
+            if lab:
+                out.append({'t': 'text', 'x': bx + 10, 'y': by + 6, 'text': _trunc_text(lab, bw - 20, 12),
+                            'size': 12, 'color': tc})
+            # 5 wireframe mini bars
+            bar_ratios = (0.35, 0.58, 0.46, 0.78, 0.92)
+            bar_area_y = by + 26.0
+            bar_area_h = max(20.0, bh - 34.0)
+            b_slot = (bw - 24.0) / len(bar_ratios)
+            b_w = max(8.0, b_slot * 0.56)
+            for bi, br in enumerate(bar_ratios):
+                b_h = max(6.0, bar_area_h * br)
+                b_x = bx + 12.0 + bi * b_slot + (b_slot - b_w) / 2.0
+                b_y = bar_area_y + bar_area_h - b_h
+                bcol = 'l4' if bi == len(bar_ratios) - 1 else 'l2'
+                out.append({'t': 'box', 'id': f'{pid}~gly~s{sec_idx}b{bi}', 'x': round(b_x, 2), 'y': round(b_y, 2),
+                            'w': round(b_w, 2), 'h': round(b_h, 2), 'sharp': True, 'rough': 0,
+                            'color': bcol, 'fill': bcol, 'weight': 1, 'chart': True, '_no_accent': True})
+        elif kind == 'list':
+            out.append({'t': 'box', 'id': f'{pid}~gly~s{sec_idx}', 'x': bx, 'y': by, 'w': bw, 'h': bh,
+                        'color': sc, 'fill': sf, 'weight': 1.2, 'rough': 0, '_no_accent': not exp_col})
+            ly = by + 6.0
+            if lab:
+                out.append({'t': 'text', 'x': bx + 10, 'y': ly, 'text': _trunc_text(lab, bw - 20, 13),
+                            'size': 13, 'color': tc})
+                ly += 20.0
+            l_items = items or ['Item 1', 'Item 2', 'Item 3']
+            step_l = max(18.0, (by + bh - 6.0 - ly) / max(len(l_items), 1))
+            for li, ltxt in enumerate(l_items):
+                iy = ly + li * step_l
+                out.append({'t': 'ellipse', 'id': f'{pid}~gly~s{sec_idx}ld{li}', 'x': bx + 10, 'y': iy + 6,
+                            'w': 6, 'h': 6, 'color': 'l4', 'fill': 'l4', 'rough': 0, 'weight': 1, '_no_accent': True})
+                out.append({
+                    't': 'text', 'id': f'{pid}~gly~s{sec_idx}lt{li}',
+                    'x': round(bx + 22.0, 2), 'y': round(iy + 1.0, 2),
+                    'text': _trunc_text(ltxt, bw - 32, 12), 'size': 12, 'color': tc, 'align': 'left',
+                })
+        elif kind == 'cta':
+            btn_txt = lab or (items[0] if items else 'Get Started')
+            btn_w = min(bw - 12.0, max(110.0, round(_est_w(btn_txt, 13) + 32.0, 1)))
+            btn_h = min(32.0, max(26.0, bh - 8.0))
+            out.extend(_pill_pair(
+                ctx, f'{pid}~gly~s{sec_idx}', round(bx + (bw - btn_w) / 2.0, 2),
+                round(by + (bh - btn_h) / 2.0, 2), btn_w, btn_h,
+                _trunc_text(btn_txt, btn_w - 16, 13), 13, sc, sf,
+                text_color=tc, weight=1.6, no_accent=not exp_col, chart=True,
+            ))
+        elif kind == 'footer':
+            out.append({'t': 'box', 'id': f'{pid}~gly~s{sec_idx}', 'x': bx, 'y': by, 'w': bw, 'h': bh,
+                        'color': sc, 'fill': sf, 'weight': 1.1, 'rough': 0, '_no_accent': True})
+            ft_txt = lab or ('  |  '.join(items) if items else 'Footer')
+            out.append(ctx['khung']({
+                'x': bx + 8, 'y': by + 2, 'w': bw - 16, 'h': bh - 4,
+                'text': _trunc_text(ft_txt, bw - 18, 12), 'size': 12, 'color': 'muted',
+            }))
+        elif kind == 'split':
+            panes = items or ['Left Pane', 'Right Pane']
+            cg = 8.0
+            cols = _wf_clamp_cols(sec.get('cols'), max(2, len(panes)), bw, cg=cg, min_col_w=24.0, min_cols=2)
+            pw_s = max(8.0, (bw - cg * (cols - 1)) / cols)
+            for pi_s in range(cols):
+                px_s = bx + pi_s * (pw_s + cg)
+                ptxt = panes[pi_s] if pi_s < len(panes) else f'Pane {pi_s + 1}'
+                out.append({'t': 'box', 'id': f'{pid}~gly~s{sec_idx}p{pi_s}', 'x': round(px_s, 2), 'y': by,
+                            'w': round(pw_s, 2), 'h': bh, 'color': sc, 'fill': sf,
+                            'weight': 1.3, 'rough': 0, '_no_accent': not exp_col})
+                out.append(ctx['khung']({
+                    'x': round(px_s + 6, 2), 'y': by + 6, 'w': round(max(12.0, pw_s - 12), 2), 'h': bh - 12,
+                    'text': _trunc_text(ptxt, max(12.0, pw_s - 14), 12), 'size': 12, 'color': tc,
+                }))
+        else:  # sidebar or generic block
+            out.append({'t': 'box', 'id': f'{pid}~gly~s{sec_idx}', 'x': bx, 'y': by, 'w': bw, 'h': bh,
+                        'color': sc, 'fill': sf, 'weight': 1.3, 'rough': 0, '_no_accent': not exp_col})
+            sy_cur = by + 8.0
+            if lab:
+                out.append({'t': 'text', 'x': bx + 8, 'y': sy_cur, 'text': _trunc_text(lab, bw - 16, 12),
+                            'size': 12, 'color': tc})
+                sy_cur += 20.0
+            s_items = items or ['Home', 'Analytics', 'Settings']
+            for si, stxt in enumerate(s_items):
+                if sy_cur + 18.0 > by + bh - 4.0:
+                    break
+                out.append({
+                    't': 'text', 'id': f'{pid}~gly~s{sec_idx}si{si}',
+                    'x': round(bx + 10.0, 2), 'y': round(sy_cur + 2.0, 2),
+                    'text': _trunc_text(stxt, bw - 20, 12), 'size': 12, 'color': 'muted', 'align': 'left',
+                })
+                sy_cur += 22.0
+
+        # Register section sub-anchor (`{pid}.{block_id}` or `{pid}.{idx}`)
+        sec_id = sec.get('id')
+        if isinstance(sec_id, str) and sec_id:
+            if raw_id:
+                aid = sec_id if sec_id.startswith(f'{raw_id}.') else f'{raw_id}.{sec_id}'
+                _emit_sub_anchor(out, emitted_anchors, aid, bx, by, bw, bh)
+            else:
+                _emit_sub_anchor(out, emitted_anchors, sec_id, bx, by, bw, bh)
+        elif raw_id:
+            _emit_sub_anchor(out, emitted_anchors, f'{raw_id}.{sec_idx}', bx, by, bw, bh)
+
+    # Layout sections inside content viewport
+    vx = x + pad_x
+    vw = w - 2.0 * pad_x
+    cur_y = y + chrome_top + 10.0
+
+    for sec_idx, sec in top_secs:
+        sh = _wf_block_default_h(sec, device, avail_w=vw)
+        _render_section(sec_idx, sec, vx, cur_y, vw, sh)
+        cur_y += sh + gap
+
+    if side_secs:
+        s_idx, s_sec = side_secs[0]
+        sw = sw_est
+        mw = mw_est
+        mx = vx + sw + gap
+        avail_mid_h = max(mid_h, (y + h - chrome_bot - 10.0) - bot_h - cur_y - (gap if bot_secs else 0.0))
+        _render_section(s_idx, s_sec, vx, cur_y, sw, avail_mid_h)
+        my = cur_y
+        for m_idx, m_sec in main_secs:
+            mh = _wf_block_default_h(m_sec, device, avail_w=mw)
+            _render_section(m_idx, m_sec, mx, my, mw, mh)
+            my += mh + gap
+        cur_y += avail_mid_h + (gap if bot_secs else 0.0)
+    else:
+        for m_idx, m_sec in main_secs:
+            mh = _wf_block_default_h(m_sec, device, avail_w=vw)
+            _render_section(m_idx, m_sec, vx, cur_y, vw, mh)
+            cur_y += mh + gap
+
+    for sec_idx, sec in bot_secs:
+        sh = _wf_block_default_h(sec, device, avail_w=vw)
+        _render_section(sec_idx, sec, vx, cur_y, vw, sh)
+        cur_y += sh + gap
+
+    out.append({'t': 'anchor', 'id': pid, 'x': x, 'y': y, 'w': round(w, 2), 'h': round(h, 2)})
     return out

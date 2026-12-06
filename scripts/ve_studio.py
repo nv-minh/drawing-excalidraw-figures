@@ -13,7 +13,7 @@ Runs a local `http.server.ThreadingHTTPServer` bound to `127.0.0.1` serving:
   - `GET /api/state`      Current render state snapshot JSON (including `node_map`).
   - `GET /api/spec`       Current spec JSON.
   - `GET /api/presets`    Search 258 technical presets & 85 aliases (`?q=...&domain=...&limit=...`).
-  - `GET /api/templates`  List all 35 built-in `examples/*.json` templates or fetch one (`?name=<slug>`).
+  - `GET /api/templates`  List all 45 built-in `examples/*.json` templates or fetch one (`?name=<slug>`).
   - `POST /api/render`    Update `style`, `palette`, or ad-hoc `spec` JSON and re-render.
   - `POST /api/move`      Move/resize a spec element by `(dx, dy, w?, h?)` and return updated JSON + SVG.
   - `POST /api/update_item` Update allowlisted shape properties (`label`, `t`, `sub`, `c`, `fill`, `dashed`, `icon`, `w`, `h`).

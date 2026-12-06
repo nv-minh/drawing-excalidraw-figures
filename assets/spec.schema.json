@@ -821,6 +821,7 @@
             "fanout",
             "flow",
             "frame",
+            "funnel",
             "gantt",
             "gateway",
             "grid",
@@ -834,6 +835,7 @@
             "ledger",
             "legend",
             "line",
+            "matrix",
             "mindmap",
             "monitor",
             "net",
@@ -849,6 +851,7 @@
             "repo",
             "ring",
             "row",
+            "sankey",
             "sequence",
             "service",
             "span",
@@ -860,9 +863,11 @@
             "swimlane",
             "table",
             "text",
+            "trace",
             "tree",
             "uml",
-            "window"
+            "window",
+            "wireframe"
           ]
         },
         "id": {
@@ -1114,6 +1119,145 @@
               "type": "string"
             }
           ]
+        },
+        "lineNumbers": {
+          "type": "boolean"
+        },
+        "startLine": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "highlight": {
+          "type": "array",
+          "items": {
+            "type": "integer",
+            "minimum": 1
+          }
+        },
+        "diff": {
+          "type": "boolean"
+        },
+        "xAxis": {
+          "oneOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "object"
+            }
+          ]
+        },
+        "yAxis": {
+          "oneOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "object"
+            }
+          ]
+        },
+        "quadrants": {
+          "oneOf": [
+            {
+              "type": "array"
+            },
+            {
+              "type": "object"
+            }
+          ]
+        },
+        "stages": {
+          "type": "array",
+          "items": {
+            "type": "object"
+          }
+        },
+        "showRates": {
+          "type": "boolean"
+        },
+        "spans": {
+          "type": "array",
+          "items": {
+            "type": "object"
+          }
+        },
+        "totalMs": {
+          "type": "number",
+          "exclusiveMinimum": 0
+        },
+        "labelW": {
+          "type": "number",
+          "exclusiveMinimum": 0
+        },
+        "rowH": {
+          "type": "number",
+          "exclusiveMinimum": 0
+        },
+        "unit": {
+          "type": "string"
+        },
+        "nodes": {
+          "type": "array",
+          "items": {
+            "type": "object"
+          }
+        },
+        "flows": {
+          "type": "array",
+          "items": {
+            "type": "object"
+          }
+        },
+        "nodeW": {
+          "type": "number",
+          "exclusiveMinimum": 0
+        },
+        "device": {
+          "type": "string",
+          "enum": [
+            "browser",
+            "mobile",
+            "tablet",
+            "modal"
+          ]
+        },
+        "url": {
+          "type": "string"
+        },
+        "sections": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "cols": {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 12
+              },
+              "h": {
+                "type": "number",
+                "exclusiveMinimum": 0
+              }
+            }
+          }
+        },
+        "blocks": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "cols": {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 12
+              },
+              "h": {
+                "type": "number",
+                "exclusiveMinimum": 0
+              }
+            }
+          }
         }
       }
     }

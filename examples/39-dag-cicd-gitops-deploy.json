@@ -1,0 +1,30 @@
+{
+  "$schema": "../assets/spec.schema.json",
+  "_": "P4/DAG template: CI/CD GitOps delivery pipeline with dag-lr layout from GitHub commit through GitHub Actions, OCI Registry, ArgoCD sync, and Kubernetes production cluster.",
+  "title": "CI/CD GitOps Delivery Pipeline",
+  "caption": "Pull request merges trigger CI build, test, and signed OCI image push; ArgoCD reconciles rolling Kubernetes deployments alongside SLO metric verification.",
+  "strategy": "architecture",
+  "target": "wide",
+  "elbow": true,
+  "autoRoute": true,
+  "layout": {
+    "mode": "dag-lr",
+    "rankGap": 88,
+    "nodeGap": 48,
+    "labelAwareGap": true
+  },
+  "elements": [
+    { "t": "node", "id": "repo", "preset": "github", "text": "App Git Repo", "color": "ink" },
+    { "t": "node", "id": "ci", "preset": "githubactions", "text": "CI Build & Test", "sub": "lint / unit / SBOM", "color": "l4", "fill": "soft" },
+    { "t": "node", "id": "reg", "preset": "harbor", "text": "OCI Registry", "color": "l4" },
+    { "t": "node", "id": "argo", "preset": "argocd", "text": "ArgoCD", "sub": "GitOps Sync", "color": "node", "fill": "soft" },
+    { "t": "k8s", "id": "prod", "kind": "deployment", "title": "Prod Rollout", "sub": "canary 10% -> 100%", "replicas": 4, "color": "node", "fill": "node" },
+    { "t": "node", "id": "prom", "preset": "prometheus", "text": "SLO Metrics", "sub": "auto-rollback", "color": "l3" },
+    { "t": "cloudzone", "id": "k8s_zone", "zone": "k8s-namespace", "title": "prod-cluster", "sub": "Zero-Downtime", "color": "node", "contains": ["argo", "prod", "prom"], "padX": 26, "padTop": 52, "padBottom": 24 },
+    { "t": "arrow", "from": "repo", "to": "ci", "text": "push", "color": "l4", "step": 1, "stepAt": 0.2 },
+    { "t": "arrow", "from": "ci", "to": "reg", "text": "OCI", "color": "l4", "step": 2, "stepAt": 0.2 },
+    { "t": "arrow", "from": "reg", "to": "argo", "text": "digest", "color": "node", "step": 3, "stepAt": 0.2 },
+    { "t": "arrow", "from": "argo", "to": "prod", "text": "sync", "color": "node", "step": 4, "stepAt": 0.2 },
+    { "t": "arrow", "from": "argo", "to": "prom", "text": "SLO check", "color": "l3", "dashed": true }
+  ]
+}

@@ -331,7 +331,7 @@ TYPE_KEYS: dict[str, frozenset[str]] = {
     'grid': COMMON_KEYS | {'cw', 'ch', 'rows', 'marks', 'title'},
     'table': COMMON_KEYS | {'cols', 'rh', 'head', 'rows', 'marks', 'title'},
     'entity': COMMON_KEYS | {'name', 'fields'},
-    'code': COMMON_KEYS | {'title'},
+    'code': COMMON_KEYS | {'title', 'lineNumbers', 'startLine', 'highlight', 'diff'},
     'axis': COMMON_KEYS | {'dir', 'length', 'ticks', 'label'},
     'span': COMMON_KEYS | {'dir', 'x1', 'x2', 'y1', 'y2', 'side'},
     'plot': COMMON_KEYS | {'bars', 'lines', 'thresholds', 'max', 'xmax', 'xlabel', 'ylabel', 'xticks', 'yticks'},
@@ -390,6 +390,12 @@ TYPE_KEYS: dict[str, frozenset[str]] = {
     'mindmap': COMMON_KEYS | {'root', 'children', 'layout', 'dir', 'dx', 'dy', 'nw', 'nh'},
     'bar': COMMON_KEYS | {'dir', 'bars', 'items', 'data', 'series', 'stacked', 'max', 'title', 'titleColor', 'showValues', 'unit', 'legend', 'labelW', 'rowH'},
     'donut': COMMON_KEYS | {'cx', 'cy', 'r', 'innerR', 'innerRatio', 'slices', 'centerText', 'centerLabel', 'centerSub', 'legend', 'showPct', 'title', 'titleColor', 'unit'},
+    # Phase P7 next-gen primitives
+    'matrix': COMMON_KEYS | {'title', 'titleColor', 'xAxis', 'yAxis', 'quadrants', 'items'},
+    'funnel': COMMON_KEYS | {'title', 'titleColor', 'stages', 'showRates', 'unit'},
+    'trace': COMMON_KEYS | {'title', 'titleColor', 'spans', 'unit', 'totalMs', 'labelW', 'rowH'},
+    'sankey': COMMON_KEYS | {'title', 'titleColor', 'nodes', 'flows', 'unit', 'nodeW'},
+    'wireframe': COMMON_KEYS | {'device', 'title', 'titleColor', 'url', 'sections', 'blocks'},
 }
 
 VALID_SIDES = ('top', 'bottom', 'left', 'right')
@@ -416,6 +422,10 @@ VALID_MINDMAP_LAYOUTS = ('radial', 'right', 'left')
 VALID_BAR_DIRS = ('vertical', 'horizontal', 'v', 'h', 'x', 'y')
 VALID_ANIMATE_MODES = ('flow', 'pulse', 'steps')
 VALID_STEP_OBJ_KEYS = frozenset({'title', 'notes', 'show', 'highlight', 'dim', 'hide', 'cumulative', 'replace'})
+VALID_MATRIX_QUADRANTS = ('tl', 'tr', 'bl', 'br')
+VALID_TRACE_STATUSES = ('ok', 'error', 'warn')
+VALID_WIREFRAME_DEVICES = ('browser', 'mobile', 'tablet', 'modal')
+VALID_WIREFRAME_KINDS = ('nav', 'header', 'hero', 'sidebar', 'cards', 'form', 'table', 'chart', 'list', 'cta', 'footer', 'split')
 
 
 def _suggest(val, pool):
@@ -534,6 +544,68 @@ def _collect_declared_ids(els, out_ids):
             for tk in e['tasks']:
                 if isinstance(tk, dict) and tk.get('id'):
                     out_ids.add(str(tk['id']))
+        elif t == 'code' and eid:
+            raw_val = e.get('text')
+            raw_txt = '' if raw_val is None else str(raw_val)
+            n_lines = (raw_txt.count('\n') + 1) if raw_txt else 0
+            raw_sl = e.get('startLine', 1)
+            start_ln = int(raw_sl) if isinstance(raw_sl, int) and not isinstance(raw_sl, bool) and raw_sl >= 1 else 1
+            for idx in range(n_lines):
+                out_ids.add(f'{eid}.line.{start_ln + idx}')
+        elif t == 'matrix' and isinstance(e.get('items'), list):
+            for idx, it in enumerate(e['items']):
+                if not isinstance(it, dict):
+                    continue
+                it_id = it.get('id')
+                if isinstance(it_id, str) and it_id:
+                    out_ids.add(it_id)
+                    if eid and not it_id.startswith(f'{eid}.'):
+                        out_ids.add(f'{eid}.{it_id}')
+                elif eid:
+                    out_ids.add(f'{eid}.{idx}')
+        elif t == 'funnel' and isinstance(e.get('stages'), list):
+            for idx, st in enumerate(e['stages']):
+                if not isinstance(st, dict):
+                    continue
+                if eid:
+                    out_ids.add(f'{eid}.{idx}')
+                st_id = st.get('id')
+                if isinstance(st_id, str) and st_id:
+                    out_ids.add(st_id)
+                    if eid and not st_id.startswith(f'{eid}.'):
+                        out_ids.add(f'{eid}.{st_id}')
+        elif t == 'trace' and isinstance(e.get('spans'), list):
+            for idx, sp in enumerate(e['spans']):
+                if not isinstance(sp, dict):
+                    continue
+                if eid:
+                    out_ids.add(f'{eid}.{idx}')
+                sp_id = sp.get('id')
+                if isinstance(sp_id, str) and sp_id:
+                    out_ids.add(sp_id)
+                    if eid and not sp_id.startswith(f'{eid}.'):
+                        out_ids.add(f'{eid}.{sp_id}')
+        elif t == 'sankey' and isinstance(e.get('nodes'), list):
+            for nd in e['nodes']:
+                if isinstance(nd, dict) and isinstance(nd.get('id'), str) and nd['id']:
+                    nid = nd['id']
+                    out_ids.add(nid)
+                    if eid and not nid.startswith(f'{eid}.'):
+                        out_ids.add(f'{eid}.{nid}')
+        elif t == 'wireframe':
+            secs = e.get('sections') if isinstance(e.get('sections'), list) else e.get('blocks')
+            if isinstance(secs, list):
+                for idx, sec in enumerate(secs):
+                    if not isinstance(sec, dict):
+                        continue
+                    sec_id = sec.get('id')
+                    if isinstance(sec_id, str) and sec_id:
+                        if eid:
+                            out_ids.add(sec_id if sec_id.startswith(f'{eid}.') else f'{eid}.{sec_id}')
+                        else:
+                            out_ids.add(sec_id)
+                    elif eid:
+                        out_ids.add(f'{eid}.{idx}')
 
 
 def validate_spec(spec, ve_mod, strict_keys=False, base_dir=None, libs=None):
@@ -725,7 +797,7 @@ def validate_spec(spec, ve_mod, strict_keys=False, base_dir=None, libs=None):
                     errors.append(f"{path} (t='{t}'): missing required '{ck}' (set coordinates, relative positioning, or top-level 'layout')")
 
         # Numeric & positive dimension checks
-        for dk in ('w', 'h', 'cw', 'ch', 'rh', 'd', 'r', 'size', 'textSize', 'stepSize', 'pillSize', 'iconSize'):
+        for dk in ('w', 'h', 'cw', 'ch', 'rh', 'd', 'r', 'size', 'textSize', 'stepSize', 'pillSize', 'iconSize', 'labelW', 'rowH'):
             if dk in e and e[dk] is not None:
                 # `cells` with explicit `widths` may set unused `cw: 0` (row) or `ch: 0` (col)
                 allow_zero = t == 'cells' and e.get('widths') and dk in ('cw', 'ch')
@@ -832,6 +904,30 @@ def validate_spec(spec, ve_mod, strict_keys=False, base_dir=None, libs=None):
             ir = e['innerRatio']
             if not _is_finite_num(ir) or not (0 <= ir < 1):
                 errors.append(f"{path} (t='donut'): innerRatio must be in [0, 1), got {ir!r}")
+        if t == 'code':
+            if 'lineNumbers' in e and e['lineNumbers'] is not None and not isinstance(e['lineNumbers'], bool):
+                errors.append(f"{path} (t='code'): lineNumbers must be a boolean, got {e['lineNumbers']!r}")
+            if 'diff' in e and e['diff'] is not None and not isinstance(e['diff'], bool):
+                errors.append(f"{path} (t='code'): diff must be a boolean, got {e['diff']!r}")
+            if 'startLine' in e and e['startLine'] is not None:
+                sl = e['startLine']
+                if not (isinstance(sl, int) and not isinstance(sl, bool) and sl >= 1):
+                    errors.append(f"{path} (t='code'): startLine must be an integer >= 1, got {sl!r}")
+            if 'highlight' in e and e['highlight'] is not None:
+                hl = e['highlight']
+                if not isinstance(hl, list) or not all(isinstance(v, int) and not isinstance(v, bool) and v >= 1 for v in hl):
+                    errors.append(f"{path} (t='code'): highlight must be a list of integers >= 1, got {hl!r}")
+        if t == 'wireframe' and e.get('device') is not None:
+            if str(e['device']).strip().lower() not in VALID_WIREFRAME_DEVICES:
+                errors.append(f"{path} (t='wireframe'): device='{e['device']}' is invalid.{_suggest(e['device'], VALID_WIREFRAME_DEVICES)}")
+        if t == 'funnel' and 'showRates' in e and e['showRates'] is not None and not isinstance(e['showRates'], bool):
+            errors.append(f"{path} (t='funnel'): showRates must be a boolean, got {e['showRates']!r}")
+        if t == 'trace' and e.get('totalMs') is not None:
+            if not _is_finite_num(e['totalMs']) or e['totalMs'] <= 0:
+                errors.append(f"{path} (t='trace'): totalMs must be a positive finite number, got {e['totalMs']!r}")
+        if t == 'sankey' and e.get('nodeW') is not None:
+            if not _is_finite_num(e['nodeW']) or e['nodeW'] <= 0:
+                errors.append(f"{path} (t='sankey'): nodeW must be a positive finite number, got {e['nodeW']!r}")
 
         # Preset & icon checks
         if t == 'node':
@@ -1125,6 +1221,159 @@ def validate_spec(spec, ve_mod, strict_keys=False, base_dir=None, libs=None):
                             _check_color(sl['color'], 'color', f"{path}.slices[{si}]")
                         if 'fill' in sl:
                             _check_fill(sl['fill'], 'fill', f"{path}.slices[{si}]")
+        elif t == 'matrix':
+            qraw = e.get('quadrants')
+            if qraw is not None:
+                if isinstance(qraw, list):
+                    if len(qraw) > 4:
+                        errors.append(f"{path} (t='matrix'): 'quadrants' list supports at most 4 items, got {len(qraw)}")
+                    for qi, qd in enumerate(qraw):
+                        if not isinstance(qd, dict):
+                            errors.append(f"{path}.quadrants[{qi}]: quadrant must be an object")
+                        else:
+                            if 'color' in qd:
+                                _check_color(qd['color'], 'color', f"{path}.quadrants[{qi}]")
+                            if 'fill' in qd:
+                                _check_fill(qd['fill'], 'fill', f"{path}.quadrants[{qi}]")
+                elif isinstance(qraw, dict):
+                    for qk, qd in qraw.items():
+                        if str(qk).strip().lower() not in VALID_MATRIX_QUADRANTS:
+                            errors.append(f"{path}.quadrants: unknown key '{qk}' (use: tl tr bl br)")
+                        elif not isinstance(qd, dict):
+                            errors.append(f"{path}.quadrants.{qk}: quadrant must be an object")
+                        else:
+                            if 'color' in qd:
+                                _check_color(qd['color'], 'color', f"{path}.quadrants.{qk}")
+                            if 'fill' in qd:
+                                _check_fill(qd['fill'], 'fill', f"{path}.quadrants.{qk}")
+                else:
+                    errors.append(f"{path} (t='matrix'): 'quadrants' must be a list or object")
+            ilist = e.get('items')
+            if ilist is not None:
+                if not isinstance(ilist, list):
+                    errors.append(f"{path} (t='matrix'): 'items' must be a list")
+                else:
+                    for ii, it in enumerate(ilist):
+                        if not isinstance(it, dict):
+                            errors.append(f"{path}.items[{ii}]: item must be an object")
+                            continue
+                        for coord in ('x', 'y'):
+                            if coord in it and it[coord] is not None:
+                                if not _is_finite_num(it[coord]) or not (0.0 <= float(it[coord]) <= 1.0):
+                                    errors.append(f"{path}.items[{ii}]: {coord} must be in [0, 1], got {it[coord]!r}")
+                        if 'quadrant' in it and it['quadrant'] is not None:
+                            qv = it['quadrant']
+                            ok_q = (isinstance(qv, int) and not isinstance(qv, bool) and 0 <= qv <= 3) or (
+                                isinstance(qv, str) and qv.strip().lower() in VALID_MATRIX_QUADRANTS
+                            )
+                            if not ok_q:
+                                errors.append(f"{path}.items[{ii}]: quadrant='{qv}' is invalid (use: tl tr bl br or 0..3)")
+                        if 'color' in it:
+                            _check_color(it['color'], 'color', f"{path}.items[{ii}]")
+                        if 'fill' in it:
+                            _check_fill(it['fill'], 'fill', f"{path}.items[{ii}]")
+        elif t == 'funnel':
+            stlist = e.get('stages')
+            if not isinstance(stlist, list) or not stlist:
+                errors.append(f"{path} (t='funnel'): 'stages' must be a non-empty list")
+            else:
+                for si, st in enumerate(stlist):
+                    if not isinstance(st, dict):
+                        errors.append(f"{path}.stages[{si}]: stage must be an object")
+                        continue
+                    if 'value' in st and st['value'] is not None:
+                        sv = st['value']
+                        if not (isinstance(sv, str) or (_is_finite_num(sv) and sv >= 0)):
+                            errors.append(f"{path}.stages[{si}]: 'value' must be a non-negative number or string, got {sv!r}")
+                    if 'color' in st:
+                        _check_color(st['color'], 'color', f"{path}.stages[{si}]")
+                    if 'fill' in st:
+                        _check_fill(st['fill'], 'fill', f"{path}.stages[{si}]")
+                    if 'textColor' in st:
+                        _check_color(st['textColor'], 'textColor', f"{path}.stages[{si}]")
+        elif t == 'trace':
+            splist = e.get('spans')
+            if not isinstance(splist, list) or not splist:
+                errors.append(f"{path} (t='trace'): 'spans' must be a non-empty list")
+            else:
+                for si, sp in enumerate(splist):
+                    if not isinstance(sp, dict):
+                        errors.append(f"{path}.spans[{si}]: span must be an object")
+                        continue
+                    if 'start' not in sp or not _is_finite_num(sp['start']) or sp['start'] < 0:
+                        errors.append(f"{path}.spans[{si}]: span missing non-negative finite numeric 'start'")
+                    if 'duration' not in sp or not _is_finite_num(sp['duration']) or sp['duration'] < 0:
+                        errors.append(f"{path}.spans[{si}]: span missing non-negative finite numeric 'duration'")
+                    if 'depth' in sp and sp['depth'] is not None:
+                        if not (isinstance(sp['depth'], int) and not isinstance(sp['depth'], bool) and sp['depth'] >= 0):
+                            errors.append(f"{path}.spans[{si}]: 'depth' must be an integer >= 0, got {sp['depth']!r}")
+                    if sp.get('status') is not None and str(sp['status']).strip().lower() not in VALID_TRACE_STATUSES:
+                        errors.append(f"{path}.spans[{si}]: status='{sp['status']}' is invalid.{_suggest(sp['status'], VALID_TRACE_STATUSES)}")
+                    if 'color' in sp:
+                        _check_color(sp['color'], 'color', f"{path}.spans[{si}]")
+                    if 'fill' in sp:
+                        _check_fill(sp['fill'], 'fill', f"{path}.spans[{si}]")
+        elif t == 'sankey':
+            nlist = e.get('nodes')
+            s_node_ids: set[str] = set()
+            if not isinstance(nlist, list) or not nlist:
+                errors.append(f"{path} (t='sankey'): 'nodes' must be a non-empty list")
+            else:
+                for ni, nd in enumerate(nlist):
+                    if not isinstance(nd, dict) or not nd.get('id'):
+                        errors.append(f"{path}.nodes[{ni}]: sankey node must be an object with 'id'")
+                        continue
+                    nid = str(nd['id'])
+                    if nid in s_node_ids:
+                        errors.append(f"{path}.nodes[{ni}]: duplicate sankey node id '{nid}'")
+                    else:
+                        s_node_ids.add(nid)
+                    if 'col' in nd and not (isinstance(nd['col'], int) and not isinstance(nd['col'], bool)):
+                        errors.append(f"{path}.nodes[{ni}]: 'col' must be an integer, got {nd['col']!r}")
+                    if 'color' in nd:
+                        _check_color(nd['color'], 'color', f"{path}.nodes[{ni}]")
+                    if 'fill' in nd:
+                        _check_fill(nd['fill'], 'fill', f"{path}.nodes[{ni}]")
+            flist = e.get('flows')
+            if not isinstance(flist, list):
+                errors.append(f"{path} (t='sankey'): 'flows' must be a list")
+            else:
+                for fi, fl in enumerate(flist):
+                    if not isinstance(fl, dict):
+                        errors.append(f"{path}.flows[{fi}]: flow must be an object")
+                        continue
+                    for role in ('from', 'to'):
+                        rv = fl.get(role)
+                        if not isinstance(rv, str) or (s_node_ids and rv not in s_node_ids):
+                            errors.append(f"{path}.flows[{fi}]: {role}='{rv}' matches no sankey node.{_suggest(rv, s_node_ids)}")
+                    if 'value' not in fl or not _is_finite_num(fl['value']) or fl['value'] <= 0:
+                        errors.append(f"{path}.flows[{fi}]: flow missing positive finite numeric 'value'")
+                    if 'color' in fl:
+                        _check_color(fl['color'], 'color', f"{path}.flows[{fi}]")
+                    if 'fill' in fl:
+                        _check_fill(fl['fill'], 'fill', f"{path}.flows[{fi}]")
+        elif t == 'wireframe':
+            secs = e.get('sections') if 'sections' in e else e.get('blocks')
+            if secs is not None:
+                if not isinstance(secs, list):
+                    errors.append(f"{path} (t='wireframe'): 'sections' must be a list")
+                else:
+                    for si, sec in enumerate(secs):
+                        if not isinstance(sec, dict):
+                            errors.append(f"{path}.sections[{si}]: section must be an object")
+                            continue
+                        if sec.get('kind') is not None and str(sec['kind']).strip().lower() not in VALID_WIREFRAME_KINDS:
+                            errors.append(f"{path}.sections[{si}]: kind='{sec['kind']}' is invalid.{_suggest(sec['kind'], VALID_WIREFRAME_KINDS)}")
+                        if 'cols' in sec and sec['cols'] is not None:
+                            if not (isinstance(sec['cols'], int) and not isinstance(sec['cols'], bool) and 1 <= sec['cols'] <= 12):
+                                errors.append(f"{path}.sections[{si}]: cols must be an integer between 1 and 12, got {sec['cols']!r}")
+                        if 'h' in sec and sec['h'] is not None:
+                            if not _is_finite_num(sec['h']) or sec['h'] <= 0:
+                                errors.append(f"{path}.sections[{si}]: h must be a positive finite number, got {sec['h']!r}")
+                        if 'color' in sec:
+                            _check_color(sec['color'], 'color', f"{path}.sections[{si}]")
+                        if 'fill' in sec:
+                            _check_fill(sec['fill'], 'fill', f"{path}.sections[{si}]")
 
     for idx, el in enumerate(els or []):
         _check_elem(el, f"elements[{idx}]")
@@ -1312,6 +1561,45 @@ def generate_json_schema(ve_mod) -> dict:
                             {'type': 'number', 'exclusiveMinimum': 0},
                             {'type': 'string'},
                         ],
+                    },
+                    'lineNumbers': {'type': 'boolean'},
+                    'startLine': {'type': 'integer', 'minimum': 1},
+                    'highlight': {'type': 'array', 'items': {'type': 'integer', 'minimum': 1}},
+                    'diff': {'type': 'boolean'},
+                    'xAxis': {'oneOf': [{'type': 'string'}, {'type': 'object'}]},
+                    'yAxis': {'oneOf': [{'type': 'string'}, {'type': 'object'}]},
+                    'quadrants': {'oneOf': [{'type': 'array'}, {'type': 'object'}]},
+                    'stages': {'type': 'array', 'items': {'type': 'object'}},
+                    'showRates': {'type': 'boolean'},
+                    'spans': {'type': 'array', 'items': {'type': 'object'}},
+                    'totalMs': {'type': 'number', 'exclusiveMinimum': 0},
+                    'labelW': {'type': 'number', 'exclusiveMinimum': 0},
+                    'rowH': {'type': 'number', 'exclusiveMinimum': 0},
+                    'unit': {'type': 'string'},
+                    'nodes': {'type': 'array', 'items': {'type': 'object'}},
+                    'flows': {'type': 'array', 'items': {'type': 'object'}},
+                    'nodeW': {'type': 'number', 'exclusiveMinimum': 0},
+                    'device': {'type': 'string', 'enum': list(VALID_WIREFRAME_DEVICES)},
+                    'url': {'type': 'string'},
+                    'sections': {
+                        'type': 'array',
+                        'items': {
+                            'type': 'object',
+                            'properties': {
+                                'cols': {'type': 'integer', 'minimum': 1, 'maximum': 12},
+                                'h': {'type': 'number', 'exclusiveMinimum': 0},
+                            },
+                        },
+                    },
+                    'blocks': {
+                        'type': 'array',
+                        'items': {
+                            'type': 'object',
+                            'properties': {
+                                'cols': {'type': 'integer', 'minimum': 1, 'maximum': 12},
+                                'h': {'type': 'number', 'exclusiveMinimum': 0},
+                            },
+                        },
                     },
                 },
             },

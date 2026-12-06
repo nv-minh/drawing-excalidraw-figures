@@ -1,0 +1,30 @@
+{
+  "$schema": "../assets/spec.schema.json",
+  "_": "P4/DAG template: AI/LLM RAG & Agent tool pipeline with dag-lr layout, vector retrieval, reranking, guardrail validation, and cloudzone runtime boundary.",
+  "title": "RAG & Tool-Calling Agent Pipeline",
+  "caption": "User queries pass through input guardrails, hybrid vector retrieval, and an LLM orchestrator with bounded MCP tool execution and grounded output evaluation.",
+  "strategy": "architecture",
+  "target": "wide",
+  "elbow": true,
+  "autoRoute": true,
+  "layout": {
+    "mode": "dag-lr",
+    "rankGap": 84,
+    "nodeGap": 48,
+    "labelAwareGap": true
+  },
+  "elements": [
+    { "t": "node", "id": "usr", "preset": "user", "text": "User Prompt" },
+    { "t": "ai", "id": "guard_in", "kind": "guardrail", "text": "Input Guard", "sub": "PII / Safety", "color": "l3", "fill": "soft" },
+    { "t": "node", "id": "vdb", "preset": "qdrant", "text": "Embed + Vector DB", "color": "l4" },
+    { "t": "ai", "id": "agent", "kind": "agent", "text": "Rerank + LLM", "sub": "Top-5 + Tools", "color": "l4", "fill": "l4" },
+    { "t": "service", "id": "tools", "kind": "tool", "text": "MCP Tool Server", "sub": "SQL / Search", "color": "node", "fill": "node" },
+    { "t": "ai", "id": "eval_out", "kind": "guardrail", "text": "Output Eval", "sub": "Grounding >= 0.9", "color": "node", "fill": "soft" },
+    { "t": "cloudzone", "id": "ai_vpc", "zone": "gcp-vpc", "title": "AI Inference VPC", "sub": "us-central1", "contains": ["guard_in", "vdb", "agent", "tools", "eval_out"], "padX": 26, "padTop": 52, "padBottom": 24 },
+    { "t": "arrow", "from": "usr", "to": "guard_in", "text": "query", "color": "l4", "step": 1, "stepAt": 0.2 },
+    { "t": "arrow", "from": "guard_in", "to": "vdb", "text": "ANN k=20", "color": "l4", "step": 2, "stepAt": 0.2 },
+    { "t": "arrow", "from": "vdb", "to": "agent", "text": "chunks", "color": "l4", "step": 3, "stepAt": 0.2 },
+    { "t": "arrow", "from": "agent", "to": "tools", "text": "tool call", "color": "node", "dashed": true },
+    { "t": "arrow", "from": "agent", "to": "eval_out", "text": "answer", "color": "node", "step": 4, "stepAt": 0.2 }
+  ]
+}

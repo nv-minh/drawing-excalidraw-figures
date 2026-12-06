@@ -61,6 +61,7 @@ _NO_WH_TYPES = frozenset({
     'table', 'cells', 'grid', 'sequence', 'swimlane', 'legend',
     'tree', 'mindmap', 'steps', 'flow', 'lanes', 'timeline',
     'gantt', 'bar', 'plot',
+    'matrix', 'funnel', 'trace', 'sankey', 'wireframe',
 })
 
 _AUTO_H_TYPES = frozenset({'entity', 'uml', 'code'})

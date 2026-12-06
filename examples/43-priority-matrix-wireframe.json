@@ -1,0 +1,75 @@
+{
+  "$schema": "../assets/spec.schema.json",
+  "_": "Next-gen matrix + wireframe template: 2x2 architecture roadmap priority matrix paired with a low-fidelity browser UI wireframe mockup and section-anchored annotation.",
+  "title": "Q3 Roadmap Priority Matrix & Analytics UI Wireframe",
+  "caption": "Engineering initiatives are mapped across Impact vs Effort; the top Quick Win (Live SLO Dashboard) is sketched as a low-fidelity browser wireframe with section anchors.",
+  "strategy": "decision",
+  "target": "wide",
+  "elements": [
+    {
+      "t": "matrix",
+      "id": "prio",
+      "x": 20,
+      "y": 20,
+      "w": 540,
+      "h": 380,
+      "title": "Platform Engineering Priority Matrix",
+      "xAxis": { "label": "Implementation Effort", "low": "Low", "high": "High" },
+      "yAxis": { "label": "User Impact", "low": "Low", "high": "High" },
+      "quadrants": {
+        "tl": { "title": "Quick Wins", "sub": "Ship this sprint", "color": "l4", "fill": "soft" },
+        "tr": { "title": "Strategic Bets", "sub": "Plan Q3-Q4", "color": "node" },
+        "bl": { "title": "Fill-Ins", "sub": "Backlog", "color": "l2" },
+        "br": { "title": "Defer", "sub": "Low ROI", "color": "muted", "fill": "soft" }
+      },
+      "items": [
+        { "id": "slo_ui", "label": "Live SLO UI", "x": 0.25, "y": 0.84, "color": "l4", "fill": "l4" },
+        { "id": "edge_cache", "label": "Edge Cache", "x": 0.28, "y": 0.62, "color": "l4" },
+        { "id": "multi_reg", "label": "Multi-Region DB", "x": 0.76, "y": 0.62, "color": "node", "fill": "node" },
+        { "id": "dark_pdf", "label": "PDF Export", "x": 0.24, "y": 0.26, "color": "l2" },
+        { "id": "custom_dsl", "label": "Custom DSL", "x": 0.76, "y": 0.22, "color": "muted" }
+      ]
+    },
+    {
+      "t": "wireframe",
+      "id": "wf",
+      "rightOf": "prio",
+      "alignTop": "prio",
+      "gapX": 52,
+      "w": 470,
+      "device": "browser",
+      "url": "https://ops.example.com/slo-dashboard",
+      "sections": [
+        { "id": "nav", "kind": "nav", "label": "OpsConsole", "items": ["Overview", "Traces", "Alerts"] },
+        { "id": "side", "kind": "sidebar", "label": "Services", "items": ["checkout", "payments", "auth", "search"] },
+        { "id": "cards", "kind": "cards", "label": "Golden Signals", "cols": 3, "items": ["99.96% SLO", "p99 42ms", "0.02% Err"] },
+        { "id": "kpi_chart", "kind": "chart", "label": "Latency p99 Trend (24h)", "color": "l4" },
+        { "id": "foot", "kind": "footer", "label": "Auto-refresh: 15s  |  Cluster: prod-us-east" }
+      ]
+    },
+    {
+      "t": "arrow",
+      "from": "prio.slo_ui",
+      "to": "wf",
+      "fromSide": "right",
+      "toSide": "left",
+      "toAt": 0.25,
+      "text": "spec",
+      "color": "l4",
+      "dashed": true,
+      "route": "hvh",
+      "shift": 120
+    },
+    {
+      "t": "note",
+      "id": "n_kpi",
+      "below": "wf",
+      "alignRight": "wf",
+      "gapY": 32,
+      "text": "Real-time p99 sparkline anchored to wf.kpi_chart",
+      "to": "wf.kpi_chart",
+      "toSide": "bottom",
+      "color": "l4"
+    }
+  ]
+}

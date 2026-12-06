@@ -442,14 +442,15 @@ class TestStudioV3Templates:
         with ve_studio.StudioServer(spec_p, host='127.0.0.1', port=0, dry_run=True, watch=False) as srv:
             base = srv.url.rstrip('/')
 
-            # 1. List all 35 built-in templates
+            # 1. List all 45 built-in templates
             st, data = _http_get_json(f'{base}/api/templates')
             assert st == 200 and data['ok'] is True
-            assert data['count'] == 35
-            assert len(data['templates']) == 35
+            assert data['count'] == 45
+            assert len(data['templates']) == 45
             slugs = {t['slug'] for t in data['templates']}
             assert '01-request-flow' in slugs
             assert '34-clean-slide-blueprint' in slugs
+            assert '44-dag-progressive-cloud-story' in slugs
             sample = next(t for t in data['templates'] if t['slug'] == '01-request-flow')
             assert sample['title'] and sample['strategy'] == 'architecture' and sample['elementCount'] > 0
 

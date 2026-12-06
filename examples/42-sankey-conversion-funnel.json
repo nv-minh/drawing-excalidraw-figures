@@ -1,0 +1,57 @@
+{
+  "$schema": "../assets/spec.schema.json",
+  "_": "Next-gen sankey + funnel composite template: multi-column traffic allocation Sankey paired side-by-side with a conversion funnel showing automatic pass-through percentages and steepest drop-off.",
+  "title": "Acquisition Traffic Flow & Checkout Funnel",
+  "caption": "Left: 10,000 weekly visits flow from acquisition channels into landing surfaces and signup outcomes. Right: checkout conversion funnel highlights the 22% steep drop between cart and payment.",
+  "strategy": "architecture",
+  "target": "wide",
+  "elements": [
+    {
+      "t": "sankey",
+      "id": "sk",
+      "x": 20,
+      "y": 20,
+      "w": 640,
+      "h": 340,
+      "title": "Weekly Traffic Allocation",
+      "unit": "visits",
+      "nodes": [
+        { "id": "organic", "label": "Organic Search", "col": 0, "color": "l4" },
+        { "id": "paid", "label": "Paid Ads", "col": 0, "color": "l3" },
+        { "id": "direct", "label": "Direct / Ref", "col": 0, "color": "node" },
+        { "id": "docs", "label": "Docs & Blog", "col": 1, "color": "l4" },
+        { "id": "home", "label": "Landing Page", "col": 1, "color": "l3" },
+        { "id": "signup", "label": "Trial Signup", "col": 2, "color": "node" },
+        { "id": "bounce", "label": "Exit", "col": 2, "color": "l2" }
+      ],
+      "flows": [
+        { "from": "organic", "to": "docs", "value": 3600 },
+        { "from": "organic", "to": "home", "value": 1400 },
+        { "from": "paid", "to": "home", "value": 2800 },
+        { "from": "paid", "to": "docs", "value": 400 },
+        { "from": "direct", "to": "home", "value": 1200 },
+        { "from": "direct", "to": "docs", "value": 600 },
+        { "from": "docs", "to": "signup", "value": 1600 },
+        { "from": "docs", "to": "bounce", "value": 3000 },
+        { "from": "home", "to": "signup", "value": 1800 },
+        { "from": "home", "to": "bounce", "value": 3600 }
+      ]
+    },
+    {
+      "t": "funnel",
+      "id": "fn",
+      "rightOf": "sk",
+      "alignTop": "sk",
+      "gapX": 44,
+      "w": 460,
+      "title": "Self-Serve Conversion Funnel",
+      "showRates": true,
+      "stages": [
+        { "id": "f_trial", "label": "Trial Signups", "value": 3400, "color": "l4" },
+        { "id": "f_onb", "label": "Activated Workspace", "value": 2040, "color": "l3" },
+        { "id": "f_cart", "label": "Billing Page", "value": 1020, "color": "l2" },
+        { "id": "f_paid", "label": "Paid Team Plan", "value": 224, "color": "node" }
+      ]
+    }
+  ]
+}

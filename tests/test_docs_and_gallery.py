@@ -1,4 +1,4 @@
-"""Fast regression tests for docs, references, examples (35 templates), gallery, and CI."""
+"""Fast regression tests for docs, references, examples (45 templates), gallery, and CI."""
 import json
 import pathlib
 import re
@@ -98,8 +98,8 @@ class TestThemeTokenParity:
 
 
 class TestExamplesSuite:
-    def test_all_35_examples_validate_and_have_non_empty_strategy(self):
-        assert len(EXAMPLES) == 35, f'Expected 35 example templates, found {len(EXAMPLES)}'
+    def test_all_45_examples_validate_and_have_non_empty_strategy(self):
+        assert len(EXAMPLES) == 45, f'Expected 45 example templates, found {len(EXAMPLES)}'
         problems = []
         for path in EXAMPLES:
             spec = json.loads(path.read_text(encoding='utf-8'))

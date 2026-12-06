@@ -1,0 +1,73 @@
+{
+  "$schema": "../assets/spec.schema.json",
+  "_": "P4/DAG + Smart Code Line Anchors template: combines a dag-lr auth request flow with a line-numbered diff-highlighted code block and notes/arrows attached directly to <id>.line.<N> anchors.",
+  "title": "Constant-Time Token Check: Diff & Line Anchors",
+  "caption": "Replacing naive string comparison with hmac.compare_digest eliminates timing side-channels in the API auth middleware; each annotation attaches directly to its exact line anchor.",
+  "strategy": "mechanism",
+  "target": "wide",
+  "elbow": true,
+  "layout": {
+    "mode": "dag-lr",
+    "rankGap": 148,
+    "nodeGap": 52,
+    "labelAwareGap": true
+  },
+  "elements": [
+    { "t": "node", "id": "cli", "preset": "browser", "text": "API Client" },
+    { "t": "service", "id": "auth", "text": "Auth Middleware", "sub": "verify_token()", "color": "l4", "fill": "l4" },
+    { "t": "node", "id": "pg", "preset": "postgres", "text": "Sessions DB", "color": "node" },
+    { "t": "arrow", "from": "cli", "to": "auth", "text": "JWT", "color": "l4", "step": 1, "stepAt": 0.22 },
+    { "t": "arrow", "from": "auth", "to": "pg", "text": "hash", "color": "node", "step": 2, "stepAt": 0.22 },
+    {
+      "t": "code",
+      "id": "patch",
+      "below": "auth",
+      "alignX": "auth",
+      "gapY": 56,
+      "title": "auth/verify.py (security patch)",
+      "color": "l4",
+      "lineNumbers": true,
+      "startLine": 18,
+      "diff": true,
+      "highlight": [22],
+      "text": "@@ -18,6 +18,7 @@ def verify_token(sig, expected):\n-    if sig != expected:\n+    if not hmac.compare_digest(sig, expected):\n         metrics.inc(\"auth_fail\")\n         audit_log.warn(\"invalid_sig\")\n         raise AuthError(401)\n     return True"
+    },
+    {
+      "t": "note",
+      "id": "n_old",
+      "leftOf": "patch",
+      "alignTop": "patch",
+      "gapX": 46,
+      "dy": 48,
+      "align": "right",
+      "text": "Early-exit != leaks\nbyte prefix timing",
+      "to": "patch.line.19",
+      "toSide": "left",
+      "color": "err"
+    },
+    {
+      "t": "note",
+      "id": "n_ok",
+      "rightOf": "patch",
+      "alignTop": "patch",
+      "gapX": 48,
+      "dy": 66,
+      "text": "Constant-time digest check (safe)",
+      "to": "patch.line.20",
+      "toSide": "right",
+      "color": "node"
+    },
+    {
+      "t": "note",
+      "id": "n_log",
+      "rightOf": "patch",
+      "below": "n_ok",
+      "alignLeft": "n_ok",
+      "gapY": 16,
+      "text": "Highlighted audit hook before 401",
+      "to": "patch.line.22",
+      "toSide": "right",
+      "color": "l4"
+    }
+  ]
+}
