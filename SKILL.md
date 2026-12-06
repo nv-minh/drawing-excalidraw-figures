@@ -38,7 +38,7 @@ A row of boxes joined by arrows says only "A calls B". Turn time into length, da
 - **Rough idea:** **Concepts** (writer's own words, no added jargon), **Relations** (verbs or `+`/`-` signs), **Tension** (the trade-off/loop/gap), **Claim**.
 - **Premises (both):** walk the fact list and list any normal-case rule a step relies on (`4 Base64 chars = 3 bytes`). If not on the "surely knows" list, state it in body-size `ink` text beside the step (or show the normal case first). Ask when the source omits who acts or what happens on failure; if unattended, state assumptions in hand-off.
 
-### 3. Pick the figure type (35 templates in `examples/`)
+### 3. Pick the figure type (45 templates in `examples/`)
 
 | What the reader must see (or rough-idea shape) | Figure type | Template |
 |---|---|---|
@@ -61,7 +61,7 @@ A row of boxes joined by arrows says only "A calls B". Turn time into length, da
 | Schema + real sample rows | ER & tables | `13-er-table` |
 | Cardinality, PK/FK, join tables (or UML classes) | ER crow's foot | `24-er-crowfoot` |
 | Ring partitioning / consistent hashing | Hash ring | `14-hash-ring` |
-| Real payload, header, command, or config | Code evidence | `15-code-evidence` |
+| Real payload, header, diff, or line-anchored code | Code evidence / diff | `15-code-evidence`, `40-dag-code-line-anchors` |
 | Which architectural layer does which work | Layer lanes | `16-layer-lanes` |
 | System growing step by step (`extends`) | Progressive series | `17a-progressive-1`, `17b-progressive-2` |
 | Foundations stacked vertically *(layer comparison)* | Layer stack | `18-layer-stack` |
@@ -73,9 +73,11 @@ A row of boxes joined by arrows says only "A calls B". Turn time into length, da
 | Event mesh, `fanout`/`fanin`, `pair`, `double`, `jumps` | Event mesh pipeline | `32-event-mesh-pipeline` |
 | Slide-ready `clean`/`blueprint` architecture or swimlane | Clean slide / blueprint | `34-clean-slide-blueprint` |
 | Feedback cycle that amplifies (`R`) or balances (`B`) *(idea)* | Causal loop | `26-causal-loop` |
-| Options positioned across two trade-off forces *(idea)* | 2×2 matrix | `27-matrix-2x2` |
-| Drop-off / survival across stages *(idea)* | Funnel | `28-funnel` |
+| Options positioned across two trade-off forces *(idea)* | 2×2 matrix / wireframe | `27-matrix-2x2`, `43-priority-matrix-wireframe` |
+| Drop-off / survival or weighted flows across stages *(idea)* | Funnel / Sankey | `28-funnel`, `42-sankey-conversion-funnel` |
 | Named concepts joined by explicit verbs *(idea)* | Concept map | `29-concept-map` |
+| Distributed trace waterfall (OpenTelemetry spans) | Trace waterfall | `41-distributed-trace-waterfall` |
+| Auto-DAG architectures (K8s, RAG, C4, Saga, GitOps, story) | Auto-DAG templates | `35-dag-microservices-k8s`..`39`, `44` |
 
 Read the chosen section in `references/figure-types.md` before writing the spec. Do not mix `sequence` (time interaction), `state` (one entity's lifecycle), and `swimlane` (who does what) in one diagram.
 
@@ -84,7 +86,7 @@ Read the chosen section in `references/figure-types.md` before writing the spec.
 Set `"strategy"` to your step-1 choice (optional `"$schema": "../assets/spec.schema.json"` enables editor autocomplete). Six things to remember:
 
 1. **Auto-DAG & smart layout/connectors:** Set `"layout": "dag-auto"` (auto-picks `dag-lr` vs `dag-tb` or serpentine folding with label-aware gaps to maximize readability), `"dag-lr"`, or `"dag-tb"` (or `{"mode","rankGap","nodeGap","pad","align","labelAwareGap"}`) to omit `x, y` and auto-arrange nodes, zones, and back-edges (pin `x, y` or nudge `dx`/`dy` anytime). Also use relative placement (`rightOf`/`leftOf`/`below`/`above`/`centerX`/`centerY`), auto-fit `frame`/`cloudzone` (`contains`, `zone`, `sub`), `boundary` (`between`), `callout`, `tag`/`tags`, `elbow: true`, `route: "auto"` / `u-top` / `u-bottom`, `fanout`/`fanin`/`pair`, `double`, `step`/`protocol`/`pill`, `jumps: true`, `sequence` `activate`/`deactivate`/`sync`/`async`/`lost`, and horizontal/vertical `swimlane` with `preset`.
-2. **Shape & icon match the role:** Never draw DBs, caches, queues, streams, LBs, buckets, monitors, or AI models as plain boxes. Use `{"t":"node","preset":"..."}` (**258 presets across 17 domains**, **194 brand SVG logos**, **188 vector icons**) or the **20 shape families** (`references/component-catalog.md`, `ve.py --presets`). For specialized notation use P4 primitives: `c4`, `k8s`, `cloudzone`, `uml`, `state`, `gantt`, `mindmap`, `bar`, `donut`, `brace`, `sticky`, `bubble`, and framed `legend`. Type `sequence` actors and `swimlane` nodes too.
+2. **Shape & icon match the role:** Never draw DBs, caches, queues, streams, LBs, buckets, monitors, or AI models as plain boxes. Use `{"t":"node","preset":"..."}` (**258 presets across 17 domains**, **194 brand SVG logos**, **188 vector icons**) or the **20 shape families** (`references/component-catalog.md`, `ve.py --presets`). Across **83 element types**, use specialized notation: `c4`, `k8s`, `cloudzone`, `uml`, `state`, `gantt`, `mindmap`, `bar`, `donut`, `brace`, `sticky`, `bubble`, framed `legend`, plus `matrix`, `funnel`, `trace`, `sankey`, `wireframe`, and smart `code` panels (`lineNumbers`, `startLine`, `highlight`, `diff`, `<id>.line.<N>` anchors). Type `sequence` actors and `swimlane` nodes too.
 3. **Real values beat placeholders:** `user:1`, `429`, `POST /orders`, `TTL 60s` — never generic "key", "error", "request".
 4. **Color is meaning:** Default `ink`, no fill; max **3 accent colors** (`err` broken, `node` good, `l4` focus/new, `warn` affected/waiting, `hot` active request). Use `lit-dark`/`lit-light` for literal physical brightness. Five WCAG-verified palettes: `default`, `warm`, `slate`, `ocean`, `pastel`.
 5. **Guide the eye:** Number multi-region stories ① ② ③, link side panels with one dashed pointer, gloss terms in plain words, give abstract categories a concrete source example.
@@ -112,10 +114,10 @@ python3 <skill-dir>/scripts/ve.py <spec.json> [--out DIR] [--open]
 ```
 
 First time on a machine: run `ve.py --check` (or `pipx install -e .` / Zero-Node wheel for global `ve` & `ve-mcp`). Key CLI options (`references/spec.md`):
-- **Validation, Visual QA, Auto-Fix & Studio v3:** `--dry-run` / `--validate` (<0.2s pure-Python lint), `--strict`, `--fix [--fix-in-place | -o PATH] [--fix-aggressive]` (Auto-Fix v2 repairs geometric & layout warnings), `--audit-visual [light.png [dark.png]]` (post-render or standalone pixel-level clipping/contrast QA), `--visual-diff BASE CURR [-o diff.png]` (pixel regression diff), `--daemon` / `--daemon-start|stop|status`, `--watch`, `--studio [--port 4321]` (Studio v3: drag/resize, floating inspector, 1-click Auto-Fix, template/import modal), `--sync-layout FILE.excalidraw`, `--json`.
+- **Validation, Visual QA, Auto-Fix & Studio v3:** `--dry-run` / `--validate` (<0.2s pure-Python lint with structured `Diagnostic` & `ve_metrics.py` telemetry), `--strict`, `--fix [--fix-in-place | -o PATH] [--fix-aggressive]` (Auto-Fix v2 consumes structured `Diagnostic` codes), `--audit-visual [light.png [dark.png]]`, `--visual-diff BASE CURR [-o diff.png]` & `--visual-diff-dir BASE_DIR CAND_DIR [--out-diff-dir DIR] [--visual-diff-threshold 0.5]` (batch CI pixel regression gate), `--daemon` / `--daemon-start|stop|status`, `--watch`, `--studio [--port 4321]` (Studio v3), `--sync-layout FILE.excalidraw`, `--json`.
 - **Repo Scanner, Importers, Diff & CI Action:** `--scan REPO_DIR [-o DIR] [--scan-render]` (Living Architecture Pack + `ARCHITECTURE.md`), `--from mermaid|compose|sql|k8s|gha|prisma|openapi|terraform|auto [--emit-spec PATH|-]`, `--diff OLD NEW` & `--diff-git revA..revB:path [--diff-hide-unchanged]`, `--sync-md DOCS.md [--include-mermaid] [--check]`, plus reusable GitHub Action `action.yml` (`docs/github-action.md`).
 - **Storytelling, Styling & Exports:** `--steps [--steps-dim] [--steps-pptx [--pptx-theme light|dark] [--pptx-aspect 16:9|4:3]]` (progressive HTML + native `.pptx` slide decks), `--animate [flow|pulse|steps]`, `--style sketch|clean|blueprint`, `--target article|docs|slide|wide`, `--palette default|warm|slate|ocean|pastel|<file.json>`, `--scale 2`, `--transparent`/`--frameless`, `--standalone-svg`, `--svg-only`, `--page out.html|out.pdf`.
-- **MCP & Localization:** `ve-mcp` / `scripts/mcp_server.py` (8 stdio JSON-RPC tools: `validate_spec`, `search_presets`, `import_source`, `render_diagram`, `autofix_spec`, `diff_diagrams`, `scan_repository`, `audit_visual`; templates in `configs/mcp/`); `--extract-labels LANG`, `--lang LANG`, `--source FILE`, `--icons`, `--presets`, `--lib FILE`.
+- **Warm Multimodal MCP v3 & Localization:** `ve-mcp` / `scripts/mcp_server.py` (10 stdio JSON-RPC tools: `validate_spec`, `search_presets`, `import_source`, daemon-backed warm `render_diagram` with `include_images` base64 PNG blocks, `autofix_spec`, `diff_diagrams`, `scan_repository`, `audit_visual`, `get_template`, `polish_and_render`; Resources `ve://templates`, `ve://strategies`, `ve://schema`, `ve://cheatsheet`; Prompts `draw-figure`, `fresh-eyes-review`, `architecture-diff`; templates in `configs/mcp/`); `--extract-labels LANG`, `--lang LANG`, `--source FILE`, `--icons`, `--presets`, `--lib FILE`.
 
 Fix every `✗` hard error; resolve every `•` nudge or justify keeping it.
 
@@ -139,7 +141,7 @@ See `references/figure-types.md` ("Rare figure types" & "Building from primitive
 | File | Read when |
 |---|---|
 | `references/strategies.md` | Step 1: figure set, mandatory rules, and pitfalls for the 13 strategies |
-| `references/figure-types.md` | Step 3: rules and gotchas for all 35 templates + rare types |
+| `references/figure-types.md` | Step 3: rules and gotchas for all 45 templates + rare types |
 | `references/component-catalog.md` | Any technical/architecture/sequence figure: 17 domains, 20 shape families, 258 presets, 194 logos |
 | `references/spec.md` | Exact JSON syntax, layout/connectors, CLI flags, and lint checks |
 | `references/visual-language.md` | Shape semantics, color tokens/palettes, layout, arrows, guiding the eye |
@@ -147,4 +149,4 @@ See `references/figure-types.md` ("Rare figure types" & "Building from primitive
 | `references/lessons-from-runs.md` | Distilled empirical rules & pre-render checklist |
 | `references/sources.md` | Licenses, icon/logo attributions, `references/samples/` |
 | `docs/design-notes.md` | Background: 4-model trial logs, Java4Shell case study, renderer internals, extended recipes |
-| `examples/*.json` | Always: copy one of the 35 templates as your starting point |
+| `examples/*.json` | Always: copy one of the 45 templates as your starting point |

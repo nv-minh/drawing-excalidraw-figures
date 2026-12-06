@@ -1,4 +1,4 @@
-# Figure Types: All 35 Templates + Rare Types
+# Figure Types: All 45 Templates + Rare Types
 
 Copy the matching file from `examples/` and edit it. Extended specialized recipes (SPSC ownership, paged B-Trees, Flink slots, cursor walkers, watermarks, query-plan rewrites, saga compensation, Chandy-Lamport barriers, etc.) live in `docs/design-notes.md`.
 
@@ -163,6 +163,50 @@ Copy the matching file from `examples/` and edit it. Extended specialized recipe
 ### 34. Clean Slide / Blueprint — `34-clean-slide-blueprint.json`
 **Use when** producing slide decks, RFC/PRD diagrams, or crisp schematic architectures (`style: "clean"` or `"blueprint"`, `target: "slide"` or `"docs"`, custom `palette`).
 - Combines `style: "clean"` (crisp `rough: 0`, Nunito, auto rounded `10px` elbows) or `"blueprint"` (sharp `4px` corners), `palette` (`ocean`/`slate`/`warm`/`pastel`), relative placement (`rightOf`/`below`), `tag`/`tags` metrics, and crisp `legend` — ready for `--scale 2 --transparent` export.
+
+---
+
+## Auto-Layout DAG, Code Anchors & Next-Gen Primitives (35–44)
+
+### 35. Kubernetes Microservices Platform (DAG) — `35-dag-microservices-k8s.json`
+**Use when** laying out multi-tier Kubernetes workloads and stateful backing stores without manual coordinates (`layout: {"mode": "dag-auto", "labelAwareGap": true}`).
+- Combines `k8s` (`ingress`, `deployment`, `pod`, `svc`), semantic `node` presets (PostgreSQL, Redis, Kafka), and auto-fit `cloudzone` containers.
+
+### 36. RAG & Tool-Calling Agent Pipeline — `36-dag-rag-agent-pipeline.json`
+**Use when** illustrating AI retrieval, guardrails, orchestrator loops, bounded MCP tool calls, and grounded evaluation (`layout: {"mode": "dag-lr"}`).
+- Pairs `ai` and `service` primitives with vector store `node` presets and `cloudzone` trust boundaries.
+
+### 37. C4 Container Architecture on AWS — `37-dag-c4-container-aws.json`
+**Use when** communicating C4 Model actors, software systems, and deployable containers hosted on AWS (`layout: {"mode": "dag-tb"}`).
+- Uses `c4` (`person`, `container`, `external`) nested inside AWS `cloudzone` frames with RDS, S3, and SQS presets.
+
+### 38. Outbox Pattern & Compensating Saga — `38-dag-event-driven-saga.json`
+**Use when** explaining transactional outbox commits, CDC streaming, event routing, worker consumers, and DLQ recovery (`layout: {"mode": "dag-lr"}`).
+- Connects `service` and `node` presets (PostgreSQL, Debezium, Kafka, EIP router, DLQ) with explicit step labels and failure paths.
+
+### 39. CI/CD GitOps Delivery Pipeline — `39-dag-cicd-gitops-deploy.json`
+**Use when** showing PR build/test/sign stages, registry artifacts, ArgoCD reconciliation, Kubernetes rollout, and SLO checks (`layout: {"mode": "dag-lr"}`).
+- Combines CI/CD `node` presets, `k8s` deployments, and environment `cloudzone` frames.
+
+### 40. Code Diff & Line Anchors — `40-dag-code-line-anchors.json`
+**Use when** annotating exact lines in a real code diff or security patch directly from architecture nodes and callout notes.
+- Uses `code` with `lineNumbers: true`, `startLine`, `diff: true`, and `highlight` plus `<id>.line.<N>` anchors targeted by `arrow` and `note`.
+
+### 41. Distributed Trace Waterfall — `41-distributed-trace-waterfall.json`
+**Use when** breaking down OpenTelemetry / RPC request latency across nested service spans, retries, and error stalls.
+- Uses `trace` (`spans` with `service`, `op`, `start`, `duration`, `depth`, `status`, `note`, `totalMs`) with per-span `<id>.<span.id>` anchors for failure callouts.
+
+### 42. Sankey Flow & Conversion Funnel — `42-sankey-conversion-funnel.json`
+**Use when** pairing multi-column weighted traffic/resource allocation with a stage-by-stage conversion drop-off view.
+- Combines `sankey` (`nodes` by `col`, proportional Bezier `flows`) side-by-side with `funnel` (`stages`, automatic pass-through rates, steepest drop in `err`).
+
+### 43. Priority Matrix & UI Wireframe — `43-priority-matrix-wireframe.json`
+**Use when** mapping initiatives on a 2x2 trade-off grid and linking a top initiative straight into a low-fidelity product mockup.
+- Combines `matrix` (`xAxis`, `yAxis`, 4 `quadrants`, positioned `items`) with `wireframe` (`device`, `sections` such as `nav`, `sidebar`, `cards`, `chart`, `footer`) and cross-anchored `arrow`/`note`.
+
+### 44. Progressive Cloud Evolution Story — `44-dag-progressive-cloud-story.json`
+**Use when** walking readers or slides through an architecture evolving across 4 annotated stages (`--steps`, `--steps-html`, `--steps-pptx`).
+- Combines `layout: {"mode": "dag-auto"}` with top-level `steps` (`title`, `notes`, `show`, `highlight`) across `k8s`, `db`, `queue`, `node`, and `cloudzone` elements.
 
 ---
 
