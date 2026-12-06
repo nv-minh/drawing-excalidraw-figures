@@ -1921,6 +1921,10 @@ def render_steps(
     highlight_current: bool = True,
     show_header: bool = True,
     html_deck: bool = True,
+    pptx: bool = False,
+    pptx_theme: str = 'light',
+    pptx_aspect: str = '16:9',
+    pptx_show_header: bool = True,
     animate: str | bool | None = None,
     animate_duration: float = 2.4,
     svg_only: bool | None = None,
@@ -1935,7 +1939,8 @@ def render_steps(
     """Render a progressive step-by-step slide deck in a SINGLE Playwright browser session.
 
     Writes `<out_dir>/<name>-step-1.svg` (+ `-light.png`, `-dark.png`, `.excalidraw` unless `svg_only`)
-    through `<name>-step-N.*`, plus optional self-contained `<name>-steps.html` viewer.
+    through `<name>-step-N.*`, plus optional self-contained `<name>-steps.html` viewer and optional
+    PowerPoint `<name>-steps.pptx` deck (`pptx=True`).
     """
     spec_dict, _els, _src, eff_base = _load_spec_and_elements(spec, base_dir=base_dir)
     active_ctx = ctx.copy() if ctx is not None else RenderContext.from_spec(spec_dict, base_dir=eff_base)
@@ -1943,6 +1948,26 @@ def render_steps(
         active_ctx = active_ctx.copy(svg_only=bool(svg_only))
     if standalone:
         active_ctx = active_ctx.copy(standalone_svg=True)
+
+    if pptx:
+        import ve_pptx as _vpptx
+        pptx_theme_key = str(pptx_theme).strip().lower()
+        if pptx_theme_key not in _vpptx.THEME_PRESETS:
+            raise ValueError(
+                f"Unsupported pptx_theme {pptx_theme!r}; expected one of: {', '.join(sorted(_vpptx.THEME_PRESETS))}"
+            )
+        pptx_aspect_key = str(pptx_aspect).strip()
+        if pptx_aspect_key not in _vpptx.ASPECT_SIZES:
+            raise ValueError(
+                f"Unsupported pptx_aspect {pptx_aspect!r}; expected one of: {', '.join(_vpptx.ASPECT_SIZES)}"
+            )
+        if active_ctx.svg_only:
+            raise ValueError(
+                'Cannot export PowerPoint (.pptx) when svg_only=True: PowerPoint slides require rendered PNGs'
+            )
+    else:
+        pptx_theme_key = str(pptx_theme).strip().lower()
+        pptx_aspect_key = str(pptx_aspect).strip()
 
     anim_mode: str | None = None
     if animate is True:
@@ -2035,8 +2060,8 @@ def render_steps(
                     pass
 
     deck_path: pathlib.Path | None = None
+    deck_title = str(spec_dict.get('title') or name)
     if html_deck:
-        deck_title = str(spec_dict.get('title') or name)
         deck_html = build_steps_html(
             step_results,
             title=deck_title,
@@ -2048,15 +2073,41 @@ def render_steps(
         deck_path.write_text(deck_html, encoding='utf-8')
 
     all_ok = all(r['ok'] for r in step_results)
-    return {
+    result = {
         'ok': all_ok,
         'name': name,
         'out_dir': str(out_path),
         'step_count': len(step_results),
         'steps': step_results,
         'html_deck': str(deck_path) if deck_path else None,
+        'pptx': None,
         'outputs': {
             'steps': [r['outputs'] for r in step_results],
             'html': str(deck_path) if deck_path else None,
         },
     }
+    if pptx:
+        if all_ok:
+            import ve_pptx as _vpptx
+            try:
+                pptx_path = _vpptx.export_from_steps_result(
+                    result,
+                    out_path / f'{name}-steps.pptx',
+                    theme=pptx_theme_key,
+                    aspect=pptx_aspect_key,
+                    title=deck_title,
+                    show_header=pptx_show_header,
+                )
+            except (ValueError, OSError) as exc:
+                result['ok'] = False
+                result['pptx_error'] = str(exc)
+                result.setdefault('errors', []).append(f'pptx export failed: {exc}')
+            else:
+                result['pptx'] = str(pptx_path)
+                result['outputs']['pptx'] = str(pptx_path)
+        else:
+            failed_steps = [r['step'] for r in step_results if not r['ok']]
+            msg = f'skipped PPTX export because step(s) {failed_steps} failed'
+            result['pptx_error'] = msg
+            result.setdefault('errors', []).append(msg)
+    return result
