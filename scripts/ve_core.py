@@ -59,6 +59,7 @@ TARGETS = {
     'docs':    {'col': 1040, 'max_w': 1280, 'max_h': 960},
     'slide':   {'col': 1180, 'max_w': 1280, 'max_h': 680},
     'wide':    {'col': 1200, 'max_w': 1440, 'max_h': 960},
+    'og':      {'col': 1200, 'max_w': 1200, 'max_h': 630},
 }
 
 STYLE_PRESETS = {
@@ -1475,8 +1476,8 @@ def m_tree(e):
             x, y = e['x'] + ctr - w / 2, e['y'] + lvl * (nh + dy)
         b = {'t': n.get('shape', 'box'), 'id': nid, 'x': x, 'y': y, 'w': w, 'h': h, 'text': n.get('text', ''),
              'size': n.get('size', e.get('size', 17))}
-        for k in ('color', 'fill', 'fillStyle', 'dashed', 'sharp', 'weight'):
-            v = n.get(k, e.get(k))
+        for k in ('color', 'fill', 'fillStyle', 'dashed', 'sharp', 'weight', 'link', 'tooltip'):
+            v = n.get(k, e.get(k)) if k not in ('link', 'tooltip') else n.get(k)
             if v is not None:
                 b[k] = v
         out.append(b)
@@ -1634,7 +1635,7 @@ def m_swimlane(e):
             b = {'t': 'node', 'preset': n['preset'], 'id': n['id'], 'x': mx - w / 2, 'y': my - h / 2, 'w': w, 'h': h}
             for k in ('text', 'sub', 'size', 'color', 'fill', 'fillStyle', 'dashed', 'weight', 'textColor',
                       'icon', 'logo', 'iconStyle', 'iconPos', 'iconSize', 'replicas', 'tag', 'tags', 'kind',
-                      'labelPos', 'bolt', 'tiers', 'sharp', 'title'):
+                      'labelPos', 'bolt', 'tiers', 'sharp', 'title', 'link', 'tooltip'):
                 if k in n:
                     b[k] = n[k]
             if 'subKind' in n:
@@ -1644,7 +1645,7 @@ def m_swimlane(e):
                  'size': n.get('size', size), 'color': n.get('color', 'ink')}
             for k in ('text', 'sub', 'fill', 'fillStyle', 'dashed', 'weight', 'textColor',
                       'icon', 'logo', 'iconStyle', 'iconPos', 'iconSize', 'replicas', 'tag', 'tags',
-                      'segments', 'items', 'labelPos', 'bolt', 'tiers', 'sharp', 'title'):
+                      'segments', 'items', 'labelPos', 'bolt', 'tiers', 'sharp', 'title', 'link', 'tooltip'):
                 if k in n:
                     b[k] = n[k]
             if 'subKind' in n:
@@ -1656,7 +1657,7 @@ def m_swimlane(e):
                  'w': w, 'h': h, 'text': n.get('text'), 'size': n.get('size', size),
                  'color': n.get('color', 'ink')}
             for k in ('fill', 'fillStyle', 'dashed', 'weight', 'textColor', 'sharp',
-                      'icon', 'logo', 'iconStyle', 'iconPos', 'iconSize', 'tag', 'tags'):
+                      'icon', 'logo', 'iconStyle', 'iconPos', 'iconSize', 'tag', 'tags', 'link', 'tooltip'):
                 if k in n:
                     b[k] = n[k]
         if n.get('n') is not None and b.get('tag') is not None:
@@ -2554,6 +2555,42 @@ def _is_allowed_image_data_url(url) -> bool:
     return isinstance(url, str) and url in _builtin_logo_urls()
 
 
+MAX_LINK_LEN = 2048
+MAX_TOOLTIP_LEN = 500
+_TOOLTIP_CTRL_RE = re.compile(r'[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]+')
+
+
+def validate_link(val, label: str = 'element') -> str | None:
+    """Validate optional interactive `link` via `ve_svg_sanitize.is_safe_svg_href(..., tag='a')`."""
+    if val is None or val == '':
+        return None
+    if not isinstance(val, str):
+        chet(f"{label}: link must be a string, got {type(val).__name__}")
+    if any(ord(ch) < 32 or ord(ch) == 127 for ch in val):
+        chet(f"{label}: unsafe link containing control characters")
+    cleaned = val.strip()
+    if not cleaned or len(cleaned) > MAX_LINK_LEN or not VSAN.is_safe_svg_href(cleaned, tag='a'):
+        chet(
+            f"{label}: unsafe link '{cleaned[:60]}' "
+            "(only https://, #fragment, or safe relative paths are allowed)"
+        )
+    return cleaned
+
+
+def validate_tooltip(val, label: str = 'element') -> str | None:
+    """Validate and cap optional plain-text `tooltip` (`MAX_TOOLTIP_LEN` chars)."""
+    if val is None or val == '':
+        return None
+    if isinstance(val, bool) or not isinstance(val, str):
+        chet(f"{label}: tooltip must be a string, got {type(val).__name__}")
+    cleaned = _TOOLTIP_CTRL_RE.sub('', val).replace('\r\n', '\n').replace('\r', '\n').strip()
+    if not cleaned:
+        return None
+    if len(cleaned) > MAX_TOOLTIP_LEN:
+        cleaned = cleaned[:MAX_TOOLTIP_LEN]
+    return cleaned
+
+
 def _kiem_raw_links(e, i):
     """Validate optional `link` attributes inside `t: "raw"` elements against safe URL schemes."""
     raw_els = e.get('elements')
@@ -2577,6 +2614,10 @@ def _kiem_goc(e, i):
     for k in ('x', 'y', 'w', 'h', 'size', 'weight', 'bend', 'opacity'):
         if k in e and e[k] is not None and (isinstance(e[k], bool) or not isinstance(e[k], (int, float))):
             chet(f'{_ten(e, i)}: {k} must be a number, got {json.dumps(e[k], ensure_ascii=False)}')
+    if 'link' in e:
+        validate_link(e.get('link'), _ten(e, i))
+    if 'tooltip' in e:
+        validate_tooltip(e.get('tooltip'), _ten(e, i))
     if e['t'] == 'raw':
         _kiem_raw_links(e, i)
     elif e['t'] == 'image':
@@ -2661,11 +2702,75 @@ def _tag_ve_id(items, full_id, *, preserve_distinct_ids=False):
     return items
 
 
-def _attach_ve_meta(el, ve_id):
-    """Attach `customData.veId` / `veRole` (defaulting to `'part'`) without clobbering existing `customData`."""
+def _tag_ve_interaction(items, link, tooltip, *, preserve_distinct=False):
+    """Attach validated `_ve_link` and `_ve_tooltip` onto expanded elements."""
+    if not link and not tooltip:
+        return items
+    for idx, c in enumerate(items):
+        if not isinstance(c, dict) or c.get('t') == 'anchor':
+            continue
+        updates = {}
+        if link and not (preserve_distinct and c.get('_ve_link')):
+            updates['_ve_link'] = link
+        if tooltip and not (preserve_distinct and c.get('_ve_tooltip')):
+            updates['_ve_tooltip'] = tooltip
+        if updates:
+            items[idx] = {**c, **updates}
+    return items
+
+
+def _attach_ve_meta(el, ve_id, *, link=None, tooltip=None):
+    """Attach `customData.veId` / `veRole` / `veTooltip` and `link` without clobbering existing metadata."""
+    cd = dict(el.get('customData') or {})
+    changed = False
     if ve_id:
-        el['customData'] = {**(el.get('customData') or {}), 'veId': ve_id, 'veRole': 'part'}
+        cd['veId'] = ve_id
+        cd.setdefault('veRole', 'part')
+        changed = True
+    if tooltip:
+        cd['veTooltip'] = tooltip
+        changed = True
+    if changed:
+        el['customData'] = cd
+    if link and not el.get('link'):
+        el['link'] = link
     return el
+
+
+def extract_element_meta(elements, raw=None) -> dict[str, dict[str, str]]:
+    """Collect `{ve_id: {'link': ..., 'tooltip': ...}}` from compiled skeleton/raw or Excalidraw elements."""
+    meta: dict[str, dict[str, str]] = {}
+    pool = list(elements or ()) + list(raw or ())
+    for el in pool:
+        if not isinstance(el, dict):
+            continue
+        cd = el.get('customData') if isinstance(el.get('customData'), dict) else {}
+        ve_id = cd.get('veId') or el.get('_ve_id') or el.get('id')
+        if not isinstance(ve_id, str) or not ve_id or '~' in ve_id or ve_id.startswith(_AUTO_ID_PREFIXES):
+            continue
+        raw_link = el.get('link') or el.get('_ve_link')
+        safe_link = None
+        if isinstance(raw_link, str) and raw_link.strip():
+            cand = raw_link.strip()
+            if (
+                not any(ord(ch) < 32 or ord(ch) == 127 for ch in raw_link)
+                and len(cand) <= MAX_LINK_LEN
+                and VSAN.is_safe_svg_href(cand, tag='a')
+            ):
+                safe_link = cand
+        raw_tip = cd.get('veTooltip') or el.get('_ve_tooltip') or el.get('tooltip')
+        safe_tip = None
+        if isinstance(raw_tip, str) and raw_tip.strip():
+            t_clean = _TOOLTIP_CTRL_RE.sub('', raw_tip).replace('\r\n', '\n').replace('\r', '\n').strip()
+            if t_clean:
+                safe_tip = t_clean[:MAX_TOOLTIP_LEN]
+        if safe_link or safe_tip:
+            entry = meta.setdefault(ve_id, {})
+            if safe_link and 'link' not in entry:
+                entry['link'] = safe_link
+            if safe_tip and 'tooltip' not in entry:
+                entry['tooltip'] = safe_tip
+    return meta
 
 
 def _is_deco_el_id(eid):
@@ -2782,22 +2887,40 @@ def bung(els, *, ctx: RenderContext | None = None):
             is_dim_base = isinstance(e, dict) and bool(e.get('_dim_base'))
             e_work = {k: v for k, v in e.items() if k != '_dim_base'} if is_dim_base else e
             t = e_work.get('t') if isinstance(e_work, dict) else None
+            el_link = None
+            el_tooltip = None
+            if isinstance(e_work, dict):
+                if 'link' in e_work:
+                    el_link = validate_link(e_work.get('link'), _ten(e_work, i))
+                elif e_work.get('_ve_link'):
+                    el_link = e_work.get('_ve_link')
+                if 'tooltip' in e_work:
+                    el_tooltip = validate_tooltip(e_work.get('tooltip'), _ten(e_work, i))
+                elif e_work.get('_ve_tooltip'):
+                    el_tooltip = e_work.get('_ve_tooltip')
             has_tags = isinstance(e_work, dict) and t not in ('frame', 'cloudzone') and (e_work.get('tag') is not None or bool(e_work.get('tags')))
             if t == 'box' and (e_work.get('icon') or e_work.get('logo')):
                 _kiem_goc(e_work, i)
-                e_clean = {k: v for k, v in e_work.items() if k not in ('tag', 'tags')} if has_tags else e_work
+                drop_k = {'link', 'tooltip', '_ve_link', '_ve_tooltip'}
+                if has_tags:
+                    drop_k |= {'tag', 'tags'}
+                e_clean = {k: v for k, v in e_work.items() if k not in drop_k}
                 kids = bung(_box_co_icon(e_clean))
                 if has_tags:
                     kids.extend(VLAY.build_component_tags(e_work, _body_box_of(kids, e_work), ACCENT))
                 if e_work.get('id'):
                     _tag_group(kids, f"grp_{e_work['id']}")
                     _tag_ve_id(kids, str(e_work['id']))
+                _tag_ve_interaction(kids, el_link, el_tooltip)
                 if is_dim_base:
                     kids = [_dim_expanded_elem(c) for c in kids]
                 out.extend(kids)
             elif t in MACRO:
                 try:
-                    e_clean = {k: v for k, v in e_work.items() if k not in ('tag', 'tags')} if has_tags else e_work
+                    drop_k = {'link', 'tooltip', '_ve_link', '_ve_tooltip'}
+                    if has_tags:
+                        drop_k |= {'tag', 'tags'}
+                    e_clean = {k: v for k, v in e_work.items() if k not in drop_k}
                     kids = bung(MACRO[t](e_clean))
                     if (t in _COMPOSITE_OUTER_ANCHOR_MACROS and e_work.get('id')
                             and not any(isinstance(c, dict) and c.get('id') == e_work['id']
@@ -2813,6 +2936,12 @@ def bung(els, *, ctx: RenderContext | None = None):
                         _tag_group(kids, f"grp_{e_work['id']}")
                     if t not in ('group', 'row', 'col') and e_work.get('id'):
                         _tag_ve_id(kids, str(e_work['id']), preserve_distinct_ids=(t in MULTI_ID_MACROS))
+                    _tag_ve_interaction(
+                        kids,
+                        el_link,
+                        el_tooltip,
+                        preserve_distinct=(t in MULTI_ID_MACROS or t in ('group', 'row', 'col')),
+                    )
                     if is_dim_base:
                         kids = [_dim_expanded_elem(c) for c in kids]
                     out.extend(kids)
@@ -2824,19 +2953,27 @@ def bung(els, *, ctx: RenderContext | None = None):
             elif t in GOC:
                 _kiem_goc(e_work, i)
                 if has_tags and t in SHAPES:
-                    e_clean = {k: v for k, v in e_work.items() if k not in ('tag', 'tags')}
+                    e_clean = {k: v for k, v in e_work.items() if k not in ('tag', 'tags', 'link', 'tooltip', '_ve_link', '_ve_tooltip')}
                     kids = [e_clean] + VLAY.build_component_tags(e_work, (e_work['x'], e_work['y'], e_work['w'], e_work['h']), ACCENT)
                     if e_work.get('id'):
                         _tag_group(kids, f"grp_{e_work['id']}")
                         _tag_ve_id(kids, str(e_work['id']))
+                    _tag_ve_interaction(kids, el_link, el_tooltip)
                     if is_dim_base:
                         kids = [_dim_expanded_elem(c) for c in kids]
                     out.extend(kids)
                 else:
                     eid = e_work.get('id')
+                    extra_meta = {}
                     if (isinstance(eid, str) and eid and '_ve_id' not in e_work
                             and '~' not in eid and not eid.startswith(_AUTO_ID_PREFIXES)):
-                        item_out = dict(e_work, _ve_id=eid)
+                        extra_meta['_ve_id'] = eid
+                    if el_link:
+                        extra_meta['_ve_link'] = el_link
+                    if el_tooltip:
+                        extra_meta['_ve_tooltip'] = el_tooltip
+                    if extra_meta:
+                        item_out = {**e_work, **extra_meta}
                     else:
                         item_out = e_work
                     if is_dim_base:
@@ -3056,6 +3193,7 @@ def dung(spec_els, *, ctx: RenderContext | None = None):
                         c_kids = VLAY.expand_callout(e, hinh, chet)
                         if e.get('_ve_id'):
                             _tag_ve_id(c_kids, e['_ve_id'])
+                        _tag_ve_interaction(c_kids, e.get('_ve_link'), e.get('_ve_tooltip'))
                         tmp_els.extend(c_kids)
                     else:
                         tmp_els.append(e)
@@ -3070,13 +3208,15 @@ def dung(spec_els, *, ctx: RenderContext | None = None):
         for i, e in enumerate(duoi + [e for e in els if not e.get('under')]):
             t = e['t']
             ve_id = e.get('_ve_id')
+            el_link = e.get('_ve_link')
+            el_tooltip = e.get('_ve_tooltip')
             if t == 'anchor':
                 continue
             if t == 'raw':
                 _kiem_raw_links(e, i)
                 for r_el in e['elements']:
                     rc = dict(r_el)
-                    _attach_ve_meta(rc, ve_id)
+                    _attach_ve_meta(rc, ve_id, link=el_link, tooltip=el_tooltip)
                     raw.append(rc)
                 continue
             c = mau(e.get('color', 'ink'))
@@ -3102,8 +3242,8 @@ def dung(spec_els, *, ctx: RenderContext | None = None):
                     if u:
                         if grps:
                             u['groupIds'] = grps
-                        out.append(_attach_ve_meta(u, ve_id))
-                out.append(_attach_ve_meta(o, ve_id))
+                        out.append(_attach_ve_meta(u, ve_id, link=el_link, tooltip=el_tooltip))
+                out.append(_attach_ve_meta(o, ve_id, link=el_link, tooltip=el_tooltip))
             elif t in ('arrow', 'line'):
                 sharp = False
                 el_id = e.get('id') or f'_{t}{i}'
@@ -3189,7 +3329,7 @@ def dung(spec_els, *, ctx: RenderContext | None = None):
                         if grps:
                             rail_el['groupIds'] = grps
                         rail_meta.append((len(out), off_d, has_st_head, has_end_head))
-                        out.append(_attach_ve_meta(rail_el, ve_id))
+                        out.append(_attach_ve_meta(rail_el, ve_id, link=el_link, tooltip=el_tooltip))
                     if not cong and lint_idx is not None:
                         arrow_draw_meta.append((rail_meta, pts, corner_r, e.get('from'), e.get('to'), e, lint_idx))
                     if o.get('endArrowhead'):
@@ -3206,19 +3346,19 @@ def dung(spec_els, *, ctx: RenderContext | None = None):
                                        'startArrowhead': o['startArrowhead'], 'endArrowhead': None, **chung}
                             if grps:
                                 tail_el['groupIds'] = grps
-                            out.append(_attach_ve_meta(tail_el, ve_id))
+                            out.append(_attach_ve_meta(tail_el, ve_id, link=el_link, tooltip=el_tooltip))
                             o['startArrowhead'] = None
-                        out.append(_attach_ve_meta(o, ve_id))
+                        out.append(_attach_ve_meta(o, ve_id, link=el_link, tooltip=el_tooltip))
                     elif o.get('startArrowhead'):
                         st_tip, st_nxt = draw_pts[0], draw_pts[1]
                         s1 = lui(st_tip, st_nxt, min(18, math.hypot(st_nxt[0] - st_tip[0], st_nxt[1] - st_tip[1]) * 0.5))
                         o['x'], o['y'] = st_tip[0], st_tip[1]
                         o['points'] = [[0, 0], [s1[0] - st_tip[0], s1[1] - st_tip[1]]]
                         o['roundness'] = None
-                        out.append(_attach_ve_meta(o, ve_id))
+                        out.append(_attach_ve_meta(o, ve_id, link=el_link, tooltip=el_tooltip))
                 else:
                     out_idx = len(out)
-                    out.append(_attach_ve_meta(o, ve_id))
+                    out.append(_attach_ve_meta(o, ve_id, link=el_link, tooltip=el_tooltip))
                     if t == 'arrow' and not cong and lint_idx is not None:
                         arrow_draw_meta.append((out_idx, pts, corner_r, e.get('from'), e.get('to'), e, lint_idx))
                 ER_ENDS = ('one', 'many', 'one-many', 'zero-one', 'zero-many', 'exactly-one')
@@ -3253,7 +3393,7 @@ def dung(spec_els, *, ctx: RenderContext | None = None):
                                     **dict(chung, strokeStyle='solid')}, ve_id))
                 if deco_els:
                     for d_el in deco_els:
-                        out.append(_attach_ve_meta(d_el, ve_id))
+                        out.append(_attach_ve_meta(d_el, ve_id, link=el_link, tooltip=el_tooltip))
                 if t == 'arrow' and e.get('text') and tu_do and not suppress_label:
                     lx, ly, ngang = VCONN.point_along(pts, e.get('labelAt', 0.5), curved=cong)
                     sz = e.get('size', 16)
@@ -3262,7 +3402,7 @@ def dung(spec_els, *, ctx: RenderContext | None = None):
                     dy = e.get('labelDy', -(th / 2 + (7 if e.get('double') else 4)) if ngang else 0)
                     out.append(_attach_ve_meta({'type': 'text', 'id': f'_lab{i}', 'x': lx + dx, 'y': ly + dy - th / 2, 'text': str(e['text']),
                                 'fontSize': sz, 'strokeColor': mau(e['labelColor']) if e.get('labelColor') else c,
-                                'textAlign': 'center', 'opacity': e.get('opacity', 100)}, ve_id))
+                                'textAlign': 'center', 'opacity': e.get('opacity', 100)}, ve_id, link=el_link, tooltip=el_tooltip))
             elif t == 'text':
                 o = {'type': 'text', 'id': e.get('id') or f'_text{i}', 'x': e['x'], 'y': e['y'], 'text': str(e['text']),
                      'fontSize': e.get('size', 20), 'strokeColor': c, 'textAlign': e.get('align', 'left'),
@@ -3271,7 +3411,7 @@ def dung(spec_els, *, ctx: RenderContext | None = None):
                     o['groupIds'] = grps
                 if e.get('mono'):
                     o['_mono'] = True
-                out.append(_attach_ve_meta(o, ve_id))
+                out.append(_attach_ve_meta(o, ve_id, link=el_link, tooltip=el_tooltip))
             elif t == 'image':
                 data_url = e.get('dataURL', '')
                 if data_url is not None and data_url != '' and not _is_allowed_image_data_url(data_url):
@@ -3282,7 +3422,7 @@ def dung(spec_els, *, ctx: RenderContext | None = None):
                      '_dataURL': data_url or ''}
                 if grps:
                     o['groupIds'] = grps
-                out.append(_attach_ve_meta(o, ve_id))
+                out.append(_attach_ve_meta(o, ve_id, link=el_link, tooltip=el_tooltip))
         if arrow_draw_meta and (active.line_jumps or any(m[5].get('jump') for m in arrow_draw_meta)):
             for k, (out_idx, raw_pts, c_rad, a1, b1, sp1, l_idx1) in enumerate(arrow_draw_meta):
                 if sp1.get('axis') or sp1.get('legend') or sp1.get('bar'):
@@ -3381,7 +3521,7 @@ CAU_TRUC = {'t', 'id', 'from', 'to', 'color', 'fill', 'fillStyle', 'titleColor',
             'pad', 'mode', 'col', 'legend', 'labelAwareGap',
             'animate', 'show', 'highlight', 'dim', 'hide', 'cumulative', 'replace',
             'lineNumbers', 'startLine', 'diff', 'quadrant', 'showRates', 'totalMs',
-            'start', 'duration', 'status', 'nodeW', 'device', 'cols', 'url'}
+            'start', 'duration', 'status', 'nodeW', 'device', 'cols', 'url', 'link'}
 
 
 def _chu(v, f, key=None, owner=None):
@@ -3570,6 +3710,7 @@ def build_spec(spec, ctx: RenderContext | None = None, *, base_dir=None, lang: s
         'lint_arrows': lint_arrows,
         'goc': goc,
         'precomputed': (sk, raw, hinh, lint_arrows, goc),
+        'element_meta': extract_element_meta(sk, raw),
         'errors': list(schema_errs),
         'warnings': warnings,
     }

@@ -40,6 +40,7 @@ import ve_schema as VS  # noqa: E402
 SPEC_LANGS: frozenset[str] = frozenset({'excalidraw', 'excalidraw-spec', 've', 've-spec'})
 MERMAID_LANGS: frozenset[str] = frozenset({'mermaid', 'mmd'})
 VALID_FORMATS: tuple[str, ...] = ('png', 'svg')
+VALID_DIALECTS: tuple[str, ...] = ('github', 'obsidian', 'slidev', 'marp', 'docusaurus')
 
 _BOOL_ATTR_KEYS: frozenset[str] = frozenset({'collapse', 'transparent', 'frameless'})
 _WIN_RESERVED_NAMES: frozenset[str] = frozenset({
@@ -107,6 +108,10 @@ class DiagramBlock:
     @property
     def target(self) -> str | None:
         return self.attrs.get('target')
+
+    @property
+    def dialect(self) -> str | None:
+        return self.attrs.get('dialect')
 
     @property
     def collapse(self) -> bool | None:
@@ -610,6 +615,19 @@ def _escape_attr_url(rel_posix_path: str) -> str:
     return _html.escape(quoted, quote=True)
 
 
+def _escape_md_alt(val: str) -> str:
+    """Escape alt text for Markdown `![alt](src)` embeds (XSS-safe & bracket-safe)."""
+    clean = re.sub(r'[\r\n]+', ' ', str(val)).strip()
+    escaped = _html.escape(clean, quote=True)
+    return escaped.replace('[', '\\[').replace(']', '\\]')
+
+
+def _escape_obsidian_target(rel_posix_path: str) -> str:
+    """Sanitize a relative POSIX asset path for an Obsidian `![[...]]` wikilink embed."""
+    clean = re.sub(r'[\x00-\x1f\x7f\[\]|<>`"\']+', '', str(rel_posix_path)).strip()
+    return clean
+
+
 _DIGEST_RE = re.compile(r'[0-9a-fA-F]{8,64}')
 
 
@@ -624,28 +642,81 @@ def render_marker_html(
     svg_src: str | None = None,
     eol: str = '\n',
     indent: str = '',
+    dialect: str = 'github',
 ) -> str:
-    """Build the idempotent `<!-- ve:begin ... -->` ... `<!-- ve:end -->` HTML snippet."""
+    """Build the idempotent `<!-- ve:begin ... -->` ... `<!-- ve:end -->` embed snippet.
+
+    Supported dialects:
+      - `'github'` (default): `<picture>` dark/light media sources or `<img alt=... src=...>`
+      - `'obsidian'`: `![[path]]` Obsidian wikilink embed
+      - `'slidev'`: `<img src="..." alt="..." class="mx-auto max-h-96 ..." />`
+      - `'marp'`: `![w:900 center ...](path)` Marp slide image directive
+      - `'docusaurus'`: `<ThemedImage alt="..." sources={{ light: '...', dark: '...' }} />`
+    """
     if not isinstance(digest, str) or not _DIGEST_RE.fullmatch(digest):
         raise ValueError(f'invalid digest {digest!r}: expected 8-64 hex characters')
+    eff_dialect = str(dialect or 'github').strip().lower()
+    if eff_dialect not in VALID_DIALECTS:
+        raise ValueError(f"unsupported dialect {dialect!r} (use: {' '.join(VALID_DIALECTS)})")
+
     safe_name = sanitize_diagram_name(name)
     esc_alt = _escape_attr_text(alt)
     begin = f'{indent}<!-- ve:begin name="{safe_name}" hash="{digest}" -->'
     end = f'{indent}<!-- ve:end -->'
 
-    if fmt == 'svg':
-        esc_svg = _escape_attr_url(svg_src or f'diagrams/{safe_name}.svg')
-        body_lines = [f'{indent}<img alt="{esc_alt}" src="{esc_svg}">']
-    else:
-        esc_dark = _escape_attr_url(dark_src or f'diagrams/{safe_name}-dark.png')
-        esc_light = _escape_attr_url(light_src or f'diagrams/{safe_name}-light.png')
+    raw_svg = svg_src or f'diagrams/{safe_name}.svg'
+    raw_dark = dark_src or f'diagrams/{safe_name}-dark.png'
+    raw_light = light_src or f'diagrams/{safe_name}-light.png'
+
+    if eff_dialect == 'obsidian':
+        obs_target = _escape_obsidian_target(raw_svg if fmt == 'svg' else raw_light)
+        body_lines = [f'{indent}![[{obs_target}]]']
+    elif eff_dialect == 'slidev':
+        if fmt == 'svg':
+            esc_svg = _escape_attr_url(raw_svg)
+            body_lines = [f'{indent}<img src="{esc_svg}" alt="{esc_alt}" class="mx-auto max-h-96" />']
+        else:
+            esc_light = _escape_attr_url(raw_light)
+            esc_dark = _escape_attr_url(raw_dark)
+            body_lines = [
+                f'{indent}<img src="{esc_light}" alt="{esc_alt}" class="mx-auto max-h-96 dark:hidden" />',
+                f'{indent}<img src="{esc_dark}" alt="{esc_alt}" class="mx-auto max-h-96 hidden dark:block" />',
+            ]
+    elif eff_dialect == 'marp':
+        esc_md_alt = _escape_md_alt(alt)
+        esc_src = _escape_attr_url(raw_svg if fmt == 'svg' else raw_light)
+        alt_part = f' {esc_md_alt}' if esc_md_alt else ''
+        body_lines = [f'{indent}![w:900 center{alt_part}]({esc_src})']
+    elif eff_dialect == 'docusaurus':
+        if fmt == 'svg':
+            esc_svg = _escape_attr_url(raw_svg)
+            l_val = d_val = esc_svg
+        else:
+            l_val = _escape_attr_url(raw_light)
+            d_val = _escape_attr_url(raw_dark)
         body_lines = [
-            f'{indent}<picture>',
-            f'{indent}  <source media="(prefers-color-scheme: dark)" srcset="{esc_dark}">',
-            f'{indent}  <source media="(prefers-color-scheme: light)" srcset="{esc_light}">',
-            f'{indent}  <img alt="{esc_alt}" src="{esc_light}">',
-            f'{indent}</picture>',
+            f'{indent}<ThemedImage',
+            f'{indent}  alt="{esc_alt}"',
+            f'{indent}  sources={{{{',
+            f"{indent}    light: '{l_val}',",
+            f"{indent}    dark: '{d_val}',",
+            f'{indent}  }}}}',
+            f'{indent}/>',
         ]
+    else:
+        if fmt == 'svg':
+            esc_svg = _escape_attr_url(raw_svg)
+            body_lines = [f'{indent}<img alt="{esc_alt}" src="{esc_svg}">']
+        else:
+            esc_dark = _escape_attr_url(raw_dark)
+            esc_light = _escape_attr_url(raw_light)
+            body_lines = [
+                f'{indent}<picture>',
+                f'{indent}  <source media="(prefers-color-scheme: dark)" srcset="{esc_dark}">',
+                f'{indent}  <source media="(prefers-color-scheme: light)" srcset="{esc_light}">',
+                f'{indent}  <img alt="{esc_alt}" src="{esc_light}">',
+                f'{indent}</picture>',
+            ]
 
     return eol.join([begin, *body_lines, end])
 
@@ -896,6 +967,7 @@ def sync_markdown_files(
     *,
     assets_dir: str | pathlib.Path | None = None,
     format: str = 'png',
+    dialect: str = 'github',
     include_mermaid: bool = False,
     check: bool = False,
     dry_run: bool = False,
@@ -950,6 +1022,10 @@ def sync_markdown_files(
     default_fmt = str(format or 'png').strip().lower()
     if default_fmt not in VALID_FORMATS:
         summary.errors.append(f"unsupported format '{format}' (use: {' '.join(VALID_FORMATS)})")
+        return summary
+    default_dialect = str(dialect or 'github').strip().lower()
+    if default_dialect not in VALID_DIALECTS:
+        summary.errors.append(f"unsupported dialect '{dialect}' (use: {' '.join(VALID_DIALECTS)})")
         return summary
 
     if isinstance(paths, (str, pathlib.Path)):
@@ -1111,6 +1187,18 @@ def sync_markdown_files(
                 })
                 continue
 
+            eff_dialect = (blk.dialect or default_dialect or 'github').strip().lower()
+            if eff_dialect not in VALID_DIALECTS:
+                msg = f"unsupported dialect '{eff_dialect}' (use: {' '.join(VALID_DIALECTS)})"
+                err = f'{md_path.name}:{blk.line} ({blk.name}): {msg}'
+                fres.errors.append(err)
+                summary.errors.append(err)
+                fres.blocks.append({
+                    'name': blk.name, 'kind': blk.kind, 'line': blk.line,
+                    'status': 'error', 'errors': [msg],
+                })
+                continue
+
             norm_options = {
                 'name': blk.name,
                 'format': eff_fmt,
@@ -1125,6 +1213,8 @@ def sync_markdown_files(
                 'frameless': job_ctx.frameless_png,
                 'standalone_svg': job_ctx.standalone_svg,
             }
+            if eff_dialect != 'github':
+                norm_options['dialect'] = eff_dialect
             digest = compute_block_hash(blk.kind, blk.body, norm_options)
             expected_marker = render_marker_html(
                 name=blk.name,
@@ -1136,6 +1226,7 @@ def sync_markdown_files(
                 svg_src=svg_rel,
                 eol=eol,
                 indent=blk.indent,
+                dialect=eff_dialect,
             )
 
             missing_assets = [
@@ -1454,7 +1545,7 @@ def format_sync_summary(summary: SyncSummary) -> str:
             parts.append(f'{f.rendered} rendered')
             parts.append(f'{f.updated} updated')
             parts.append(f'{f.skipped} skipped')
-        lines.append(f'{status} {f.path.name}{mode_tag}: ' + ' · '.join(parts))
+        lines.append(f'{status} {f.path.name}{mode_tag}: ' + ' | '.join(parts))
         for item in f.out_of_sync:
             lines.append(f'  ✗ out-of-sync: {item}')
         for item in f.planned:
