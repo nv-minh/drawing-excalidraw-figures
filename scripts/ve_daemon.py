@@ -45,11 +45,13 @@ try:
 except ImportError:  # pragma: no cover - Windows fallback
     fcntl = None  # type: ignore[assignment]
 import hashlib
+import inspect
 import json
 import math
 import os
 import pathlib
 import queue
+import re
 import selectors
 import signal
 import socket
@@ -67,6 +69,7 @@ if _SCR_DIR not in sys.path:
     sys.path.insert(0, _SCR_DIR)
 
 import ve_core as _vc  # noqa: E402
+import ve_fs_guard as _vfg  # noqa: E402
 import ve_render as _vr  # noqa: E402
 import ve_schema as VS  # noqa: E402
 from ve_core import COT, GOC_WEB, ROOT, Loi, RenderContext  # noqa: E402
@@ -80,8 +83,11 @@ MAX_UNIX_SOCK_BYTES = 95              # macOS AF_UNIX sun_path limit is 104 byte
 HARD_UNIX_SOCK_BYTES = 103
 MAX_CONCURRENT_CONNS = 16
 MAX_EXTRA_PREVIEW_SCALES = 4
+MAX_TITLE_CAPTION_CHARS = 2000
 
 ALLOWED_COMMANDS = frozenset({'ping', 'status', 'render', 'shutdown'})
+ALLOWED_PAGE_SUFFIXES = frozenset({'.html', '.htm', '.pdf'})
+_LANG_RE = re.compile(r'^[A-Za-z0-9_-]{1,24}$')
 
 _FORBIDDEN_OUT_PREFIXES: tuple[pathlib.Path, ...] = tuple(
     pathlib.Path(p) for p in (
@@ -223,12 +229,41 @@ def _private_runtime_dir(repo_hash8: str) -> pathlib.Path:
     return _ensure_private_dir(pathlib.Path('/tmp') / f've-daemon-{uid}')
 
 
+def _is_safe_cache_dir(cache_dir: pathlib.Path) -> bool:
+    """Return True if `<repo>/.cache` is safe to host `ve-daemon.sock`.
+
+    Verifies that `.cache` (when it exists) is a real directory (not a symlink),
+    owned by the current user (`st_uid == os.getuid()`), NOT group- or world-writable
+    (`(st_mode & 0o022) == 0`), and writable by the current user. When `.cache` does
+    not exist yet, applies the same ownership/permission check to `cache_dir.parent`
+    (the repo root) if it exists; falls back to `_is_dir_writable(cache_dir)` only when
+    neither path exists on disk yet.
+    """
+    uid = os.getuid() if hasattr(os, 'getuid') else None
+    for candidate in (cache_dir, cache_dir.parent):
+        try:
+            st = os.lstat(candidate)
+        except FileNotFoundError:
+            continue
+        except OSError:
+            return False
+        if stat.S_ISLNK(st.st_mode) or not stat.S_ISDIR(st.st_mode):
+            return False
+        if uid is not None and st.st_uid != uid:
+            return False
+        if stat.S_IMODE(st.st_mode) & 0o022 != 0:
+            return False
+        return bool(st.st_mode & 0o222) and os.access(str(candidate), os.W_OK | os.X_OK)
+    return _is_dir_writable(cache_dir)
+
+
 def default_socket_path(repo_root: str | pathlib.Path | None = None) -> pathlib.Path:
     """Return the default Unix domain socket path for this repository.
 
     Priority:
       1. `VE_DAEMON_SOCKET` environment variable (when `repo_root` is `None`).
-      2. `<repo_root>/.cache/ve-daemon.sock` if <= 95 UTF-8 bytes and writable.
+      2. `<repo_root>/.cache/ve-daemon.sock` if <= 95 UTF-8 bytes, owner-owned,
+         not group-/world-writable, and writable.
       3. Private `0700` per-user directory (`$XDG_RUNTIME_DIR/ve-daemon` if set and
          owned/`0700`, else `/tmp/ve-daemon-<uid>/`) with `ve-daemon-<repo_hash8>.sock`.
     """
@@ -241,7 +276,7 @@ def default_socket_path(repo_root: str | pathlib.Path | None = None) -> pathlib.
         root = pathlib.Path(repo_root).resolve()
 
     cand = root / '.cache' / 've-daemon.sock'
-    if len(str(cand).encode('utf-8')) <= MAX_UNIX_SOCK_BYTES and _is_dir_writable(cand.parent):
+    if len(str(cand).encode('utf-8')) <= MAX_UNIX_SOCK_BYTES and _is_safe_cache_dir(cand.parent):
         return cand
 
     repo_hash8 = hashlib.sha256(str(root).encode('utf-8')).hexdigest()[:8]
@@ -388,6 +423,34 @@ def _pid_alive(pid: int) -> bool | None:
         return False
 
 
+def _is_ve_daemon_pid(pid: int) -> bool:
+    """Verify via `ps` (POSIX) that `pid` actually belongs to a `ve_daemon` / `ve.py` process.
+
+    Prevents signalling an unrelated process if a stale `.meta.json` PID was reused by the OS.
+    """
+    if not isinstance(pid, int) or pid <= 0:
+        return False
+    if os.name == 'nt':
+        return False
+    try:
+        proc = subprocess.run(
+            ['ps', '-p', str(pid), '-o', 'command='],
+            capture_output=True,
+            text=True,
+            timeout=2.0,
+            shell=False,
+            check=False,
+        )
+    except (OSError, subprocess.TimeoutExpired):
+        return False
+    if proc.returncode != 0:
+        return False
+    cmdline = (proc.stdout or '').strip().lower()
+    if not cmdline:
+        return False
+    return 've_daemon' in cmdline or 've.py' in cmdline
+
+
 def _tracked_asset_paths(repo_root: pathlib.Path) -> dict[str, pathlib.Path]:
     env_bdir = os.environ.get('VE_BUNDLE_DIR', '').strip()
     if env_bdir and repo_root.resolve() == ROOT.resolve():
@@ -449,9 +512,11 @@ def _validate_out_dir(
         raise ValueError('out_dir must be a non-empty string path')
     if '\x00' in raw_out_dir:
         raise ValueError('out_dir contains NUL byte')
-    resolved = pathlib.Path(raw_out_dir).resolve()
+    resolved = _vfg.validate_no_symlink_path(raw_out_dir, label='out_dir')
     if resolved == pathlib.Path('/'):
         raise ValueError('refusing to write outputs to filesystem root /')
+    if _vfg.is_blocked_default_out_dir(resolved):
+        raise ValueError(f'refusing to write outputs inside restricted or sensitive directory: {resolved}')
     for forbidden in _FORBIDDEN_OUT_PREFIXES:
         if resolved == forbidden or resolved.is_relative_to(forbidden):
             raise ValueError(f'refusing to write outputs inside restricted system directory: {resolved}')
@@ -479,20 +544,25 @@ def _validate_output_file_path(
     out_dir: pathlib.Path,
     *,
     field: str,
-    require_suffix: str | None = None,
+    require_suffix: str | Sequence[str] | set[str] | frozenset[str] | None = None,
     allowed_out_roots: Sequence[pathlib.Path] | None = None,
 ) -> pathlib.Path:
     if not isinstance(raw_path, str) or not raw_path.strip():
         raise ValueError(f'{field} must be a non-empty string path')
     if '\x00' in raw_path:
         raise ValueError(f'{field} contains NUL byte')
-    cand = pathlib.Path(raw_path)
-    if not cand.is_absolute():
-        cand = out_dir / cand
-    resolved = cand.resolve()
+    resolved = _vfg.validate_no_symlink_path(raw_path, base_dir=out_dir, label=field)
+    if _vfg.is_sensitive_home_path(resolved):
+        raise ValueError(f'refusing to write {field} inside sensitive or system path: {resolved}')
     _validate_out_dir(str(resolved.parent), allowed_out_roots=allowed_out_roots)
-    if require_suffix and resolved.suffix.lower() != require_suffix.lower():
-        raise ValueError(f'{field} path must end with {require_suffix}: {raw_path}')
+    if require_suffix is not None:
+        if isinstance(require_suffix, str):
+            allowed_suffixes = {require_suffix.lower()}
+        else:
+            allowed_suffixes = {s.lower() for s in require_suffix}
+        if resolved.suffix.lower() not in allowed_suffixes:
+            expected = ', '.join(sorted(allowed_suffixes))
+            raise ValueError(f'{field} path must end with {expected}: {raw_path}')
     return resolved
 
 
@@ -535,9 +605,17 @@ def _validate_render_request(
 
     lang = req.get('lang')
     if lang is not None:
-        if not isinstance(lang, str) or '\x00' in lang or '/' in lang or '\\' in lang or '..' in lang:
+        if not isinstance(lang, str) or '\x00' in lang or any(ord(ch) < 32 or ord(ch) == 127 for ch in lang):
             raise ValueError('invalid lang value')
-        lang = lang.strip() or None
+        stripped_lang = lang.strip()
+        if not stripped_lang:
+            lang = None
+        else:
+            if not _LANG_RE.fullmatch(stripped_lang):
+                raise ValueError(
+                    f'invalid lang value {lang!r}: must match ^[A-Za-z0-9_-]{{1,24}}$'
+                )
+            lang = stripped_lang
 
     raw_name = req.get('name')
     if raw_name is None:
@@ -656,11 +734,33 @@ def _validate_render_request(
         elif isinstance(page_val, str):
             base_out = out_dir if out_dir is not None else pathlib.Path.cwd()
             eff_page = _validate_output_file_path(
-                page_val, base_out, field='page', allowed_out_roots=allowed_out_roots
+                page_val,
+                base_out,
+                field='page',
+                require_suffix=ALLOWED_PAGE_SUFFIXES,
+                allowed_out_roots=allowed_out_roots,
             )
             is_pdf = eff_page.suffix.lower() == '.pdf'
         else:
             raise ValueError('page must be a boolean or file path')
+
+    title = req.get('title')
+    if title is not None:
+        if not isinstance(title, str):
+            raise ValueError('title must be a string')
+        if '\x00' in title:
+            raise ValueError('title contains NUL byte')
+        if len(title) > MAX_TITLE_CAPTION_CHARS:
+            raise ValueError(f'title exceeds maximum length of {MAX_TITLE_CAPTION_CHARS} characters')
+
+    caption = req.get('caption')
+    if caption is not None:
+        if not isinstance(caption, str):
+            raise ValueError('caption must be a string')
+        if '\x00' in caption:
+            raise ValueError('caption contains NUL byte')
+        if len(caption) > MAX_TITLE_CAPTION_CHARS:
+            raise ValueError(f'caption exceeds maximum length of {MAX_TITLE_CAPTION_CHARS} characters')
 
     return {
         'spec_path': spec_path,
@@ -676,6 +776,8 @@ def _validate_render_request(
         'strict': bool(req.get('strict', False)),
         'pdf': is_pdf,
         'page': eff_page,
+        'title': title,
+        'caption': caption,
         'lang': lang,
         'libs': list(libs) if libs is not None else None,
         'standalone': bool(req.get('standalone', False)),
@@ -1138,9 +1240,7 @@ class _PlaywrightWorker:
                 pages = self._pages_for_scale(ctx.scale)
 
             self._loi.clear()
-            rec = _vr.render_spec(
-                src_path if src_path is not None else spec_dict,
-                out_dir,
+            render_kwargs: dict[str, Any] = dict(
                 name=name,
                 ctx=ctx,
                 page=req['page'] if req['page'] is not None else False,
@@ -1154,6 +1254,23 @@ class _PlaywrightWorker:
                 engine_fn=self._engine_fn,
                 _pages=pages,
                 animate=req.get('animate'),
+            )
+            try:
+                sig = inspect.signature(_vr.render_spec)
+                has_var_kw = any(
+                    p.kind == inspect.Parameter.VAR_KEYWORD
+                    for p in sig.parameters.values()
+                )
+                if req.get('title') is not None and (has_var_kw or 'title' in sig.parameters):
+                    render_kwargs['title'] = req['title']
+                if req.get('caption') is not None and (has_var_kw or 'caption' in sig.parameters):
+                    render_kwargs['caption'] = req['caption']
+            except (TypeError, ValueError):
+                pass
+            rec = _vr.render_spec(
+                src_path if src_path is not None else spec_dict,
+                out_dir,
+                **render_kwargs,
             )
 
             outputs = dict(rec.get('outputs') or {}) if req['out_dir'] is not None else {}
@@ -1790,8 +1907,9 @@ class DaemonServer:
                             break
                         except OSError:
                             break
-                        if not self._conn_sem.acquire(timeout=1.0):
+                        if not self._conn_sem.acquire(blocking=False):
                             try:
+                                conn.settimeout(1.0)
                                 send_frame(
                                     conn,
                                     {'ok': False, 'error': 'Server busy', 'code': 'BUSY'},
@@ -1854,15 +1972,16 @@ class DaemonServer:
             except OSError:
                 pass
 
-        # Remove sibling startup .log and .lock if we successfully bound and are shutting down cleanly
+        # Remove sibling startup .log if we successfully bound and are shutting down cleanly.
+        # Keep `.lock` intact so concurrent `flock()` callers serialize on a single inode.
         if was_bound:
-            for aux_path in (log_path_for(self.socket_path), lock_path_for(self.socket_path)):
-                try:
-                    st_aux = aux_path.lstat()
-                    if stat.S_ISREG(st_aux.st_mode):
-                        aux_path.unlink(missing_ok=True)
-                except OSError:
-                    pass
+            log_p = log_path_for(self.socket_path)
+            try:
+                st_log = log_p.lstat()
+                if stat.S_ISREG(st_log.st_mode):
+                    log_p.unlink(missing_ok=True)
+            except OSError:
+                pass
 
     def _teardown_resources(self) -> None:
         with self._lifecycle_lock:
@@ -2125,27 +2244,32 @@ def stop_daemon(
                 break
             time.sleep(0.05)
 
-    # Fallback SIGTERM if an external daemon process is still alive
+    # Fallback SIGTERM if an external daemon process is still alive AND verified to be ve_daemon
+    pid_reused = False
     if pid is not None and not is_self and _pid_alive(pid) is True:
-        stopped = True
-        try:
-            os.kill(pid, signal.SIGTERM)
-        except OSError:
-            pass
-        deadline = time.monotonic() + max(1.0, float(timeout) / 2.0)
-        while time.monotonic() < deadline:
-            if _pid_alive(pid) is False:
-                break
-            time.sleep(0.05)
-        if _pid_alive(pid) is True:
+        if _is_ve_daemon_pid(pid):
+            stopped = True
             try:
-                os.kill(pid, signal.SIGKILL)
+                os.kill(pid, signal.SIGTERM)
             except OSError:
                 pass
-            time.sleep(0.05)
+            deadline = time.monotonic() + max(1.0, float(timeout) / 2.0)
+            while time.monotonic() < deadline:
+                if _pid_alive(pid) is False:
+                    break
+                time.sleep(0.05)
+            if _pid_alive(pid) is True and _is_ve_daemon_pid(pid):
+                try:
+                    os.kill(pid, signal.SIGKILL)
+                except OSError:
+                    pass
+                time.sleep(0.05)
+        else:
+            # PID in stale .meta.json was reused by an unrelated process; do not signal it.
+            pid_reused = True
 
-    # Clean up any lingering stale socket/meta/log files once process is gone
-    if pid is None or is_self or _pid_alive(pid) is False:
+    # Clean up any lingering stale socket/meta/log files once process is gone (or PID was reused)
+    if pid is None or is_self or pid_reused or _pid_alive(pid) is False:
         try:
             if sock.exists() and stat.S_ISSOCK(sock.lstat().st_mode):
                 sock.unlink(missing_ok=True)
@@ -2205,6 +2329,8 @@ def render_via_daemon(
     frameless: bool = False,
     source: str | pathlib.Path | None = None,
     page: bool | str | pathlib.Path | None = None,
+    title: str | None = None,
+    caption: str | None = None,
     include_svg: bool | None = None,
     dry_run: bool = False,
     animate: str | bool | None = None,
@@ -2255,6 +2381,10 @@ def render_via_daemon(
         req['page'] = str(pathlib.Path(page).resolve())
     elif page is True:
         req['page'] = True
+    if title is not None:
+        req['title'] = title
+    if caption is not None:
+        req['caption'] = caption
     if target is not None:
         req['target'] = target
     if col is not None:

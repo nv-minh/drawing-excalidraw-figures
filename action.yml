@@ -159,7 +159,11 @@ runs:
           echo "::error::Refusing to use symlinked out-dir: $VE_OUT_DIR" >&2
           exit 1
         fi
-        comment_dir="${RUNNER_TEMP:-/tmp}"
+        if [ -n "${RUNNER_TEMP:-}" ]; then
+          comment_dir="$RUNNER_TEMP"
+        else
+          comment_dir="$(mktemp -d)"
+        fi
         comment_file="$comment_dir/ve-pr-comment.md"
 
         args=(
@@ -248,10 +252,20 @@ runs:
               issue_number: issueNumber,
               per_page: 100,
             });
+            let botLogin = '';
+            try {
+              const viewer = await github.rest.users.getAuthenticated();
+              if (viewer && viewer.data && viewer.data.type === 'Bot' && viewer.data.login) {
+                botLogin = viewer.data.login;
+              }
+            } catch (_authErr) {
+              // Default GITHUB_TOKEN may not have /user scope; fall back to github-actions[bot].
+            }
             const existing = comments.find(
               (c) =>
                 c.user &&
-                (c.user.login === 'github-actions[bot]' || c.user.type === 'Bot') &&
+                c.user.type === 'Bot' &&
+                (c.user.login === 'github-actions[bot]' || (botLogin && c.user.login === botLogin)) &&
                 typeof c.body === 'string' &&
                 c.body.includes(marker)
             );

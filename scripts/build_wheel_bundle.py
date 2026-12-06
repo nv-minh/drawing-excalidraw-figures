@@ -43,11 +43,13 @@ BUNDLE_SUBDIR = pathlib.Path('ve_cli') / '_bundles'
 MANIFEST_NAME = 'bundle-manifest.json'
 SLIM_BUNDLE_NAME = 've.bundle.js'
 FULL_BUNDLE_NAME = 'exca.bundle.js'
+MAX_WHEEL_UNCOMPRESSED_BYTES = 256 * 1024 * 1024  # 256 MiB
 
 __all__ = [
     'BUNDLE_SUBDIR',
     'FULL_BUNDLE_NAME',
     'MANIFEST_NAME',
+    'MAX_WHEEL_UNCOMPRESSED_BYTES',
     'SLIM_BUNDLE_NAME',
     'build_distributions',
     'clean_staged_bundles',
@@ -115,14 +117,49 @@ def _node_free_env(pythonpath: pathlib.Path) -> dict[str, str]:
     return env
 
 
-def _safe_extract_zip(zf: zipfile.ZipFile, dest: pathlib.Path) -> None:
-    """Safely extract zip members into `dest`, rejecting path traversal / zip-slip."""
+def _safe_extract_zip(
+    zf: zipfile.ZipFile,
+    dest: pathlib.Path,
+    *,
+    max_total_bytes: int = MAX_WHEEL_UNCOMPRESSED_BYTES,
+) -> None:
+    """Safely extract zip members into `dest`, rejecting zip-slip, symlinks, and zip bombs."""
     dest_resolved = dest.resolve()
+    total_bytes = 0
     for info in zf.infolist():
+        unix_mode = (info.external_attr >> 16) & 0o170000
+        if unix_mode == 0o120000:
+            raise ValueError(f'Unsafe symlink wheel member rejected: {info.filename!r}')
+
         target = (dest_resolved / info.filename).resolve()
         if target != dest_resolved and dest_resolved not in target.parents:
             raise ValueError(f'Unsafe wheel member path escapes target directory: {info.filename!r}')
-        zf.extract(info, dest_resolved)
+
+        if info.file_size < 0:
+            raise ValueError(f'Invalid negative file_size in wheel member: {info.filename!r}')
+        if total_bytes + info.file_size > max_total_bytes:
+            raise ValueError(
+                f'Wheel uncompressed size exceeds safety cap of {max_total_bytes} bytes '
+                f'(at member {info.filename!r})'
+            )
+
+        if info.is_dir():
+            target.mkdir(parents=True, exist_ok=True)
+            continue
+
+        target.parent.mkdir(parents=True, exist_ok=True)
+        with zf.open(info, 'r') as src, target.open('wb') as dst:
+            while True:
+                chunk = src.read(65536)
+                if not chunk:
+                    break
+                total_bytes += len(chunk)
+                if total_bytes > max_total_bytes:
+                    raise ValueError(
+                        f'Wheel uncompressed size exceeds safety cap of {max_total_bytes} bytes '
+                        f'(while extracting {info.filename!r})'
+                    )
+                dst.write(chunk)
 
 
 def stage_bundles(
@@ -215,7 +252,7 @@ def _find_forbidden_archive_members(
     *,
     allow_bundles: bool,
 ) -> list[str]:
-    """Detect leaked `node_modules/`, `.git/`, `.cache/`, `.env*`, `*.pem`, `*.key` (and staged bundles in sdist)."""
+    """Detect leaked dev/secret/cache artifacts in wheels and sdists."""
     bad: list[str] = []
     for raw_name in member_names:
         norm = str(raw_name).replace('\\', '/')
@@ -227,9 +264,16 @@ def _find_forbidden_archive_members(
             'node_modules' in low_parts
             or '.git' in low_parts
             or '.cache' in low_parts
+            or '.ve-pr-diffs' in low_parts
+            or '__pycache__' in low_parts
             or any(p == '.env' or p.startswith('.env.') for p in low_parts)
+            or leaf == '.ds_store'
             or leaf.endswith('.pem')
             or leaf.endswith('.key')
+            or leaf.endswith('.p12')
+            or leaf.endswith('.pfx')
+            or leaf.endswith('.pyc')
+            or leaf.startswith('id_rsa')
             or (not allow_bundles and 've_cli/_bundles' in norm)
         ):
             bad.append(raw_name)
