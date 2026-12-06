@@ -288,6 +288,7 @@ COMMON_KEYS = frozenset({
     'color', 'fill', 'fillStyle', 'textColor', 'weight', 'dashed', 'dotted', 'rough', 'opacity', 'sharp',
     'under', 'ghost', 'panel', 'chart', 'text', 'sub', 'size', 'align', 'valign',
     'icon', 'logo', 'iconStyle', 'iconPos', 'iconSize', 'tag', 'tags', 'labelPos', 'step',
+    'link', 'tooltip',
 }) | RELATIVE_KEYS
 
 TYPE_KEYS: dict[str, frozenset[str]] = {
@@ -400,7 +401,7 @@ TYPE_KEYS: dict[str, frozenset[str]] = {
 
 VALID_SIDES = ('top', 'bottom', 'left', 'right')
 VALID_BUS_DIRS = ('right', 'left', 'down', 'up')
-VALID_ROUTES = ('auto', 'hv', 'vh', 'hvh', 'vhv', 'u-top', 'u-bottom', 'u-left', 'u-right')
+VALID_ROUTES = ('auto', 'astar', 'hv', 'vh', 'hvh', 'vhv', 'u-top', 'u-bottom', 'u-left', 'u-right')
 VALID_FILL_STYLES = ('solid', 'hachure', 'cross-hatch')
 VALID_ALIGNS = ('left', 'center', 'right')
 VALID_VALIGNS = ('top', 'middle', 'bottom')
@@ -408,9 +409,12 @@ VALID_ICON_STYLES = ('brand', 'vector', 'none')
 VALID_ICON_POS = ('badge', 'top-right', 'top-left', 'bottom-right', 'bottom-left', 'tr', 'tl', 'br', 'bl', 'top', 'left')
 VALID_LABEL_POS = ('inside', 'below', 'above', 'left', 'right', 'center')
 VALID_LABEL_STYLES = ('plain', 'pill')
-VALID_LAYOUT_MODES = ('manual', 'dag-lr', 'dag-tb', 'dag-auto')
+VALID_LAYOUT_MODES = ('manual', 'dag-lr', 'dag-tb', 'dag-auto', 'radial', 'grid')
 VALID_LAYOUT_ALIGNS = ('center', 'start', 'end')
-VALID_LAYOUT_DICT_KEYS = frozenset({'mode', 'rankGap', 'nodeGap', 'pad', 'align', 'labelAwareGap'})
+VALID_LAYOUT_DICT_KEYS = frozenset({
+    'mode', 'rankGap', 'nodeGap', 'pad', 'align', 'labelAwareGap',
+    'center', 'radius', 'ringGap', 'startAngle', 'cols', 'gapX', 'gapY',
+})
 VALID_C4_KINDS = ('person', 'system', 'container', 'component', 'external', 'boundary')
 VALID_K8S_KINDS = ('ingress', 'ing', 'svc', 'service', 'deployment', 'deploy', 'pod', 'statefulset', 'sts', 'pvc', 'secret', 'configmap', 'cm', 'cronjob', 'cj', 'namespace', 'ns')
 VALID_UML_KINDS = ('class', 'interface', 'abstract', 'component')
@@ -675,6 +679,21 @@ def validate_spec(spec, ve_mod, strict_keys=False, base_dir=None, libs=None):
             lag = lay_v.get('labelAwareGap')
             if lag is not None and not isinstance(lag, bool):
                 errors.append(f"layout.labelAwareGap must be a boolean, got {lag!r}")
+            lc = lay_v.get('center')
+            if lc is not None and (not isinstance(lc, str) or not lc.strip()):
+                errors.append(f"layout.center must be a non-empty string node id, got {lc!r}")
+            for lpk in ('radius', 'ringGap'):
+                if lpk in lay_v and lay_v[lpk] is not None and (not _is_finite_num(lay_v[lpk]) or lay_v[lpk] <= 0):
+                    errors.append(f"layout.{lpk} must be a positive finite number, got {lay_v[lpk]!r}")
+            if 'startAngle' in lay_v and lay_v['startAngle'] is not None and not _is_finite_num(lay_v['startAngle']):
+                errors.append(f"layout.startAngle must be a finite number, got {lay_v['startAngle']!r}")
+            if 'cols' in lay_v and lay_v['cols'] is not None:
+                lcols = lay_v['cols']
+                if isinstance(lcols, bool) or not isinstance(lcols, int) or lcols < 1:
+                    errors.append(f"layout.cols must be an integer >= 1, got {lcols!r}")
+            for lgk in ('gapX', 'gapY'):
+                if lgk in lay_v and lay_v[lgk] is not None and (not _is_finite_num(lay_v[lgk]) or lay_v[lgk] < 0):
+                    errors.append(f"layout.{lgk} must be a non-negative finite number, got {lay_v[lgk]!r}")
         else:
             errors.append(f"layout must be a string ({' '.join(VALID_LAYOUT_MODES)}) or object, got {type(lay_v).__name__}")
     if spec.get('layoutAlign') is not None and spec['layoutAlign'] not in VALID_LAYOUT_ALIGNS:
@@ -750,7 +769,7 @@ def validate_spec(spec, ve_mod, strict_keys=False, base_dir=None, libs=None):
     _collect_declared_ids(els or [], declared_ids)
     has_extends = bool(spec.get('extends'))
     lay_mode = lay_v.get('mode', 'dag-lr') if isinstance(lay_v, dict) else (lay_v if isinstance(lay_v, str) else 'manual')
-    has_dag_layout = lay_mode in ('dag-lr', 'dag-tb', 'dag-auto')
+    has_dag_layout = lay_mode in ('dag-lr', 'dag-tb', 'dag-auto', 'radial', 'grid')
     _COORDS_OPTIONAL_TYPES = frozenset({
         'arrow', 'line', 'fanout', 'fanin', 'pair', 'callout',
         'group', 'boundary', 'anchor', 'donut', 'brace', 'bubble',
@@ -1010,7 +1029,27 @@ def validate_spec(spec, ve_mod, strict_keys=False, base_dir=None, libs=None):
                 if isinstance(rv, str) and not _has_id(rv, local_prefix):
                     errors.append(f"{path} (t='fanin'): to='{rv}' references unknown id.{_suggest(rv, declared_ids)}")
 
-        # Security checks on image dataURL and raw element links/dataURLs
+        # Security checks on element interactive link/tooltip, image dataURL, and raw element links/dataURLs
+        if 'link' in e and e['link'] is not None and e['link'] != '':
+            el_lnk = e['link']
+            if not isinstance(el_lnk, str) or any(ord(ch) < 32 or ord(ch) == 127 for ch in el_lnk):
+                errors.append(
+                    f"{path} (t='{t}'): unsafe or invalid link {el_lnk!r} "
+                    "(only https://, relative paths, or #fragments without control characters are allowed)"
+                )
+            else:
+                el_lnk_c = el_lnk.strip()
+                if not el_lnk_c or len(el_lnk_c) > 2048 or not _SVGSAN.is_safe_svg_href(el_lnk_c, tag='a'):
+                    errors.append(
+                        f"{path} (t='{t}'): unsafe link URL {el_lnk!r} "
+                        "(only https://, relative paths, or #fragments are allowed)"
+                    )
+        if 'tooltip' in e and e['tooltip'] is not None:
+            el_tip = e['tooltip']
+            if not isinstance(el_tip, str):
+                errors.append(f"{path} (t='{t}'): tooltip must be a string, got {type(el_tip).__name__}")
+            elif len(el_tip) > 500:
+                errors.append(f"{path} (t='{t}'): tooltip must be <= 500 characters, got {len(el_tip)}")
         if t == 'image':
             durl = e.get('dataURL')
             if durl is not None:
@@ -1439,6 +1478,13 @@ def generate_json_schema(ve_mod) -> dict:
                             'pad': {'type': 'number', 'minimum': 0},
                             'align': {'type': 'string', 'enum': list(VALID_LAYOUT_ALIGNS), 'default': 'center'},
                             'labelAwareGap': {'type': 'boolean'},
+                            'center': {'type': 'string', 'minLength': 1},
+                            'radius': {'type': 'number', 'exclusiveMinimum': 0},
+                            'ringGap': {'type': 'number', 'exclusiveMinimum': 0},
+                            'startAngle': {'type': 'number'},
+                            'cols': {'type': 'integer', 'minimum': 1},
+                            'gapX': {'type': 'number', 'minimum': 0},
+                            'gapY': {'type': 'number', 'minimum': 0},
                         },
                     },
                 ],
@@ -1520,6 +1566,8 @@ def generate_json_schema(ve_mod) -> dict:
                     'dotted': {'type': 'boolean'},
                     'sharp': {'type': 'boolean'},
                     'opacity': {'type': 'number', 'minimum': 0, 'maximum': 100},
+                    'link': {'type': 'string', 'maxLength': 2048},
+                    'tooltip': {'type': 'string', 'maxLength': 500},
                     'preset': {'$ref': '#/$defs/preset'},
                     'icon': {'type': 'string'},
                     'logo': {'type': 'string'},

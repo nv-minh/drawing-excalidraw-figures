@@ -1896,6 +1896,10 @@ def render_steps(
     pptx_theme: str = 'light',
     pptx_aspect: str = '16:9',
     pptx_show_header: bool = True,
+    apng: bool = False,
+    gif: bool = False,
+    anim_delay_ms: int = 1200,
+    anim_theme: str = 'light',
     animate: str | bool | None = None,
     animate_duration: float = 2.4,
     svg_only: bool | None = None,
@@ -1911,8 +1915,9 @@ def render_steps(
     """Render a progressive step-by-step slide deck in a SINGLE Playwright browser session.
 
     Writes `<out_dir>/<name>-step-1.svg` (+ `-light.png`, `-dark.png`, `.excalidraw` unless `svg_only`)
-    through `<name>-step-N.*`, plus optional self-contained `<name>-steps.html` viewer and optional
-    PowerPoint `<name>-steps.pptx` deck (`pptx=True`).
+    through `<name>-step-N.*`, plus optional self-contained `<name>-steps.html` viewer, optional
+    PowerPoint `<name>-steps.pptx` deck (`pptx=True`), and optional pure-Python `<name>-steps.apng`
+    (`apng=True`) / `<name>-steps.gif` (`gif=True`) animations.
     """
     if (
         not isinstance(name, str)
@@ -1980,6 +1985,17 @@ def render_steps(
     else:
         pptx_theme_key = str(pptx_theme).strip().lower()
         pptx_aspect_key = str(pptx_aspect).strip()
+
+    anim_theme_key = str(anim_theme or 'light').strip().lower()
+    if apng or gif:
+        if anim_theme_key not in ('light', 'dark'):
+            raise ValueError(f"Unsupported anim_theme {anim_theme!r}; expected 'light' or 'dark'")
+        if isinstance(anim_delay_ms, bool) or not isinstance(anim_delay_ms, int) or not (10 <= anim_delay_ms <= 60_000):
+            raise ValueError(f'anim_delay_ms must be an integer between 10 and 60000, got {anim_delay_ms!r}')
+        if active_ctx.svg_only:
+            raise ValueError(
+                'Cannot export APNG/GIF when svg_only=True: animation export requires rendered PNGs'
+            )
 
     anim_mode: str | None = None
     if animate is True:
@@ -2097,6 +2113,8 @@ def render_steps(
         'steps': step_results,
         'html_deck': str(deck_path) if deck_path else None,
         'pptx': None,
+        'apng': None,
+        'gif': None,
         'outputs': {
             'steps': [r['outputs'] for r in step_results],
             'html': str(deck_path) if deck_path else None,
@@ -2125,5 +2143,61 @@ def render_steps(
             failed_steps = [r['step'] for r in step_results if not r['ok']]
             msg = f'skipped PPTX export because step(s) {failed_steps} failed'
             result['pptx_error'] = msg
+            result.setdefault('errors', []).append(msg)
+    if apng or gif:
+        if all_ok:
+            import ve_anim_export as _vanim
+            png_key = 'darkPng' if anim_theme_key == 'dark' else 'lightPng'
+            frame_paths = [
+                sr['outputs'][png_key]
+                for sr in step_results
+                if isinstance(sr.get('outputs'), dict) and sr['outputs'].get(png_key)
+            ]
+            if not frame_paths:
+                msg = f'no step {anim_theme_key} PNG frames available for animation export'
+                result['ok'] = False
+                if apng:
+                    result['apng_error'] = msg
+                if gif:
+                    result['gif_error'] = msg
+                result.setdefault('errors', []).append(msg)
+            else:
+                if apng:
+                    try:
+                        apng_meta = _vanim.encode_apng(
+                            frame_paths,
+                            out_path / f'{name}-steps.apng',
+                            delay_ms=anim_delay_ms,
+                            root_dir=out_path,
+                        )
+                    except (ValueError, OSError) as exc:
+                        result['ok'] = False
+                        result['apng_error'] = str(exc)
+                        result.setdefault('errors', []).append(f'apng export failed: {exc}')
+                    else:
+                        result['apng'] = apng_meta['path']
+                        result['outputs']['apng'] = apng_meta['path']
+                if gif:
+                    try:
+                        gif_meta = _vanim.encode_gif(
+                            frame_paths,
+                            out_path / f'{name}-steps.gif',
+                            delay_ms=anim_delay_ms,
+                            root_dir=out_path,
+                        )
+                    except (ValueError, OSError) as exc:
+                        result['ok'] = False
+                        result['gif_error'] = str(exc)
+                        result.setdefault('errors', []).append(f'gif export failed: {exc}')
+                    else:
+                        result['gif'] = gif_meta['path']
+                        result['outputs']['gif'] = gif_meta['path']
+        else:
+            failed_steps = [r['step'] for r in step_results if not r['ok']]
+            msg = f'skipped animation export because step(s) {failed_steps} failed'
+            if apng:
+                result['apng_error'] = msg
+            if gif:
+                result['gif_error'] = msg
             result.setdefault('errors', []).append(msg)
     return result

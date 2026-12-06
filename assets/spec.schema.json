@@ -70,7 +70,8 @@
         "article",
         "docs",
         "slide",
-        "wide"
+        "wide",
+        "og"
       ],
       "default": "article"
     },
@@ -143,7 +144,9 @@
             "manual",
             "dag-lr",
             "dag-tb",
-            "dag-auto"
+            "dag-auto",
+            "radial",
+            "grid"
           ]
         },
         {
@@ -156,7 +159,9 @@
                 "manual",
                 "dag-lr",
                 "dag-tb",
-                "dag-auto"
+                "dag-auto",
+                "radial",
+                "grid"
               ],
               "default": "dag-lr"
             },
@@ -183,6 +188,33 @@
             },
             "labelAwareGap": {
               "type": "boolean"
+            },
+            "center": {
+              "type": "string",
+              "minLength": 1
+            },
+            "radius": {
+              "type": "number",
+              "exclusiveMinimum": 0
+            },
+            "ringGap": {
+              "type": "number",
+              "exclusiveMinimum": 0
+            },
+            "startAngle": {
+              "type": "number"
+            },
+            "cols": {
+              "type": "integer",
+              "minimum": 1
+            },
+            "gapX": {
+              "type": "number",
+              "minimum": 0
+            },
+            "gapY": {
+              "type": "number",
+              "minimum": 0
             }
           }
         }
@@ -378,6 +410,7 @@
       "type": "string",
       "enum": [
         "auto",
+        "astar",
         "hv",
         "vh",
         "hvh",
@@ -931,6 +964,14 @@
           "type": "number",
           "minimum": 0,
           "maximum": 100
+        },
+        "link": {
+          "type": "string",
+          "maxLength": 2048
+        },
+        "tooltip": {
+          "type": "string",
+          "maxLength": 500
         },
         "preset": {
           "$ref": "#/$defs/preset"

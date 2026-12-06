@@ -3011,6 +3011,23 @@ def _filter_remove(items, bo):
     return res
 
 
+def _load_spec_path(path: pathlib.Path, *, root_dir=None, json_err_prefix: str | None = None):
+    """Load a spec dict from `.json`, `.yaml`, `.yml`, or `.ve`."""
+    ext = path.suffix.lower()
+    if ext in ('.yaml', '.yml', '.ve'):
+        import ve_dsl as _vdsl
+        try:
+            return _vdsl.load_spec_file(path, root_dir=root_dir)
+        except (_vdsl.DSLParseError, ValueError, OSError) as exc:
+            chet(f'{path.name}: {exc}')
+    try:
+        return json.loads(path.read_text(encoding='utf-8'))
+    except json.JSONDecodeError as e:
+        if json_err_prefix is not None:
+            chet(f'{json_err_prefix}{e}')
+        chet(f'{path.name} is not valid JSON: {e}')
+
+
 def nap(path, seen=(), preloaded=None, *, root_dir=None):
     """Read a spec and resolve `extends` (progressively built figures).
     Pass `preloaded` to reuse an already-parsed spec dict without re-reading disk.
@@ -3037,10 +3054,7 @@ def nap(path, seen=(), preloaded=None, *, root_dir=None):
             path = raw_path.resolve()
         if path in seen:
             chet(f'circular extends at {path.name}')
-        try:
-            spec = json.loads(path.read_text(encoding='utf-8'))
-        except json.JSONDecodeError as e:
-            chet(f'{path.name} is not valid JSON: {e}')
+        spec = _load_spec_path(path, root_dir=root_resolved)
     els = copy.deepcopy(spec.get('elements', []))
     if spec.get('extends'):
         raw_ext = spec['extends']
@@ -3095,15 +3109,23 @@ def _hachure_ro(e, o):
     return None
 
 
-def _duong(e, a, b, than=None):
+def _duong(e, a, b, than=None, *, existing_segments=None, hinh=None):
     """Points of a `from`/`to` arrow between shapes a and b, and whether its corners must stay sharp."""
     if e['from'] == e['to']:
         x, y, w = a['x'], a['y'], a['w']
         return [(x + w * .62, y - 4), (x + w * .7, y - 34), (x + w + 30, y - 30), (x + w + 34, y + 6),
                 (x + w + 6, y + a['h'] * .3)], False
     r = e.get('route')
+    if r == 'astar' and than is not None:
+        return VCONN.astar_route_arrow(
+            e, a, b, than, _duong, _xuyen,
+            existing_segments=existing_segments, hinh=hinh,
+        )
     if r == 'auto' and than is not None:
-        return VCONN.auto_route_arrow(e, a, b, than, _duong, _xuyen)
+        return VCONN.auto_route_arrow(
+            e, a, b, than, _duong, _xuyen,
+            existing_segments=existing_segments, hinh=hinh,
+        )
     if r in VCONN.U_ROUTES:
         return VCONN._u_route_pts(e, a, b, mep, lui)
     ca, cb = tam(a), tam(b)
@@ -3201,6 +3223,7 @@ def dung(spec_els, *, ctx: RenderContext | None = None):
         if active.auto_spread:
             els = VCONN.spread_arrow_ports(els, hinh, auto_route=active.auto_route)
         than_auto = _obstacles(hinh, els)
+        seg_tracker = VCONN.SegmentTracker()
         out, raw, lint_arrows, arrow_draw_meta = [], [], [], []
         duoi = [e for e in els if e.get('under')]
         default_rough = active.default_rough
@@ -3253,6 +3276,8 @@ def dung(spec_els, *, ctx: RenderContext | None = None):
                     if t == 'arrow':
                         lint_idx = len(lint_arrows)
                         lint_arrows.append((None, None, pts, _dau(e), dict(e, _el_id=el_id)))
+                        if not e.get('axis') and not e.get('legend') and not e.get('bar'):
+                            seg_tracker.add_polyline(pts)
                 else:
                     for k in ('from', 'to'):
                         if e.get(k) not in hinh:
@@ -3266,7 +3291,13 @@ def dung(spec_els, *, ctx: RenderContext | None = None):
                     if (active.auto_route and 'route' not in e and 'bend' not in e and e['from'] != e['to']
                             and not e.get('bar') and not e.get('note_ptr') and not e.get('axis')):
                         e_rt = dict(e, route='auto')
-                    pts, sharp = _duong(e_rt, hinh[e['from']], hinh[e['to']], than=than_auto)
+                    pts, sharp = _duong(
+                        e_rt, hinh[e['from']], hinh[e['to']],
+                        than=than_auto, existing_segments=seg_tracker, hinh=hinh,
+                    )
+                    if (t == 'arrow' and e_rt.get('route') not in ('auto', 'astar')
+                            and not e.get('axis') and not e.get('legend') and not e.get('bar')):
+                        seg_tracker.add_polyline(pts)
                     if sharp:
                         e = dict(e, sharp=True)
                     lint_idx = len(lint_arrows)
@@ -3551,7 +3582,7 @@ def file_nhan(src, lang):
 
 def rut_nhan(src, lang):
     """Write <spec>.<lang>.labels.json: {"label in the spec": "its translation"}."""
-    spec = json.loads(src.read_text(encoding='utf-8'))
+    spec = _load_spec_path(pathlib.Path(src))
     thay = []
     extract_obj = {'caption': spec.get('caption'), 'elements': nap(src, preloaded=spec)}
     if spec.get('title'):
@@ -3619,16 +3650,13 @@ def _chua_dich(bang, lang):
 
 
 # ───────────────────────── programmatic build API ─────────────────────────
-def _normalize_spec_input(spec, base_dir=None):
-    """Normalize a spec dict, element list, or JSON file path into `(spec_dict, src_path, eff_base_dir)`."""
+def _normalize_spec_input(spec, base_dir=None, *, root_dir=None):
+    """Normalize a spec dict, element list, or spec file path (`.json`/`.yaml`/`.yml`/`.ve`) into `(spec_dict, src_path, eff_base_dir)`."""
     if isinstance(spec, (str, pathlib.Path)):
         src_path = pathlib.Path(spec).resolve()
         if not src_path.is_file():
             chet(f'spec file not found: {spec}')
-        try:
-            spec_dict = json.loads(src_path.read_text(encoding='utf-8'))
-        except json.JSONDecodeError as e:
-            chet(f'{src_path.name} is not valid JSON: {e}')
+        spec_dict = _load_spec_path(src_path, root_dir=root_dir)
         if not isinstance(spec_dict, dict) or not ('elements' in spec_dict or 'extends' in spec_dict):
             chet('not a spec: it has no "elements" (a *.labels.json file goes to --lang, not to the renderer)')
         eff_base = pathlib.Path(base_dir).resolve() if base_dir is not None else src_path.parent
@@ -3652,7 +3680,7 @@ def build_spec(spec, ctx: RenderContext | None = None, *, base_dir=None, lang: s
     Never reads or mutates module-level globals. Suitable for Live Studio, MCP servers,
     or concurrent Python callers.
     """
-    spec_dict, src_path, eff_base = _normalize_spec_input(spec, base_dir=base_dir)
+    spec_dict, src_path, eff_base = _normalize_spec_input(spec, base_dir=base_dir, root_dir=root_dir)
     schema_errs, schema_warns = VS.validate_spec(
         spec_dict, sys.modules[__name__], strict_keys=strict, base_dir=eff_base,
         libs=ctx.libs if ctx is not None else None,

@@ -14,7 +14,7 @@ JSON-RPC protocol frames.
 Exposed MCP tools (10):
   1. `validate_spec`     — schema + build + static geometric lint (zero Chromium)
   2. `search_presets`    — search all 258 presets (+85 aliases), 194 brand logos, 188 icons, 20 families
-  3. `import_source`     — convert Mermaid / Compose / SQL / K8s / GHA / Prisma / OpenAPI / Terraform to spec JSON
+  3. `import_source`     — convert Mermaid (9 types) / Compose / SQL / K8s / GHA / Prisma / OpenAPI / Terraform / OTel / Excalidraw / Draw.io / DOT / DBML to spec JSON
   4. `render_diagram`    — warm daemon-backed (with direct fallback) render to .excalidraw, .svg, PNGs, optional images & audit_visual
   5. `autofix_spec`      — iteratively auto-repair geometric lint warnings without Chromium
   6. `diff_diagrams`     — color-coded architecture diff spec, structured summary, and Markdown report
@@ -162,8 +162,9 @@ TOOLS: list[dict] = [
     {
         'name': 'import_source',
         'description': (
-            'Convert Mermaid (flowchart/sequence), Docker Compose YAML, SQL DDL, Kubernetes YAML, '
-            'GitHub Actions workflows, Prisma schemas, OpenAPI/Swagger specs, or Terraform HCL/JSON '
+            'Convert Mermaid (9 diagram types: flowchart, sequence, ER, state, class, gantt, mindmap, pie, timeline), '
+            'Docker Compose YAML, SQL DDL, Kubernetes YAML, GitHub Actions workflows, Prisma schemas, OpenAPI/Swagger specs, '
+            'Terraform HCL/JSON, OpenTelemetry/Jaeger traces (otel), Excalidraw (.excalidraw), Draw.io XML, Graphviz DOT, or DBML '
             'into an idiomatic, schema-valid Excalidraw diagram spec JSON.'
         ),
         'inputSchema': {
@@ -173,14 +174,15 @@ TOOLS: list[dict] = [
                     'type': 'string',
                     'description': (
                         'Raw Mermaid, Docker Compose, SQL DDL, Kubernetes YAML, GitHub Actions YAML, '
-                        'Prisma schema, OpenAPI/Swagger, or Terraform HCL/JSON source text.'
+                        'Prisma schema, OpenAPI/Swagger, Terraform HCL/JSON, OpenTelemetry/Jaeger JSON, '
+                        'Excalidraw JSON, Draw.io XML, Graphviz DOT, or DBML source text.'
                     ),
                 },
                 'format': {
                     'type': 'string',
                     'enum': list(VI.SUPPORTED_FORMATS),
                     'default': 'auto',
-                    'description': 'Source format (or "auto" to auto-detect across all 8 formats).',
+                    'description': 'Source format (or "auto" to auto-detect across all 13 source formats).',
                 },
                 'title': {
                     'type': 'string',
@@ -343,7 +345,7 @@ TOOLS: list[dict] = [
         'name': 'diff_diagrams',
         'description': (
             'Diff two architectures (native Excalidraw spec JSON or any supported source format: '
-            'Mermaid, Compose, SQL, K8s, GHA, Prisma, OpenAPI, Terraform) in-memory and return '
+            'Mermaid, Compose, SQL, K8s, GHA, Prisma, OpenAPI, Terraform, OTel, Excalidraw, Draw.io, DOT, DBML) in-memory and return '
             'a color-coded diff spec, structured summary, and Markdown report.'
         ),
         'inputSchema': {
@@ -355,7 +357,7 @@ TOOLS: list[dict] = [
                 },
                 'old_source': {
                     'type': 'string',
-                    'description': 'Baseline architecture source text (Mermaid/Compose/SQL/K8s/GHA/Prisma/OpenAPI/Terraform).',
+                    'description': 'Baseline architecture source text (Mermaid/Compose/SQL/K8s/GHA/Prisma/OpenAPI/Terraform/OTel/Excalidraw/Draw.io/DOT/DBML).',
                 },
                 'new_spec': {
                     'description': 'Updated diagram spec (JSON object or JSON string).',
@@ -363,7 +365,7 @@ TOOLS: list[dict] = [
                 },
                 'new_source': {
                     'type': 'string',
-                    'description': 'Updated architecture source text (Mermaid/Compose/SQL/K8s/GHA/Prisma/OpenAPI/Terraform).',
+                    'description': 'Updated architecture source text (Mermaid/Compose/SQL/K8s/GHA/Prisma/OpenAPI/Terraform/OTel/Excalidraw/Draw.io/DOT/DBML).',
                 },
                 'format': {
                     'type': 'string',

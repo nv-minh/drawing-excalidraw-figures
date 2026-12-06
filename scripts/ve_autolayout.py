@@ -49,6 +49,7 @@ _TARGET_BUDGETS: dict[str, dict[str, float]] = {
     'docs':    {'col': 1040.0, 'max_w': 1280.0, 'max_h': 960.0},
     'slide':   {'col': 1180.0, 'max_w': 1280.0, 'max_h': 680.0},
     'wide':    {'col': 1200.0, 'max_w': 1440.0, 'max_h': 960.0},
+    'og':      {'col': 1200.0, 'max_w': 1200.0, 'max_h': 630.0},
 }
 _EXPORT_PAD_TOTAL = 32.0        # Excalidraw exportPadding: 16 on each side
 _MAX_LABEL_RANK_GAP = 240.0     # Cap label-driven rank gap so absurd labels don't explode canvas
@@ -1873,7 +1874,7 @@ def _score_candidate_layout(
         score -= 30.0 * (rendered_h - eff_max_h) / max(eff_max_h, 1.0)
 
     # Gentle aspect-ratio preference (0.45..2.4 for docs/articles; wider landscape OK for slides)
-    is_wide_target = eff_target in ('slide', 'wide')
+    is_wide_target = eff_target in ('slide', 'wide', 'og')
     lo_asp = 0.55 if is_wide_target else 0.45
     hi_asp = 3.6 if is_wide_target else 2.4
     if aspect > hi_asp:

@@ -243,6 +243,7 @@ _JS_RENDER_BODY = """const F = window.__FF.Nunito, M = window.__FF.Cascadia;
     for (const e of convEls) {
       if ((!e.groupIds || !e.groupIds.length) && e.id && skGroups[e.id]) e.groupIds = [...skGroups[e.id]];
       if (!e.customData && e.id && skCustom[e.id]) e.customData = Object.assign({}, skCustom[e.id]);
+      if (!e.customData && e.containerId && skCustom[e.containerId]) e.customData = Object.assign({}, skCustom[e.containerId]);
     }
     const base = {angle: 0, groupIds: [], frameId: null, boundElements: null, link: null, locked: false,
                   isDeleted: false, version: 1, fillStyle: 'solid', strokeStyle: 'solid', opacity: 100,
@@ -266,6 +267,30 @@ _JS_RENDER_BODY = """const F = window.__FF.Nunito, M = window.__FF.Cascadia;
     els.forEach((e, i) => { e.seed = 1000 + i * 37; e.versionNonce = 1; e.updated = 1; });
     const hasFiles = files && Object.keys(files).length > 0;
     const svg = await window.__toSvg({elements: els, appState: {exportBackground: false, exportPadding: 16}, files: hasFiles ? files : null});
+    if (svg && svg.children) {
+      const byId = new Map(els.map(e => [e.id, e]));
+      const ordered = [];
+      for (const e of els) {
+        if (e.isDeleted) continue;
+        if (e.type === 'text' && e.containerId) continue;
+        ordered.push(e);
+        if (Array.isArray(e.boundElements)) {
+          for (const be of e.boundElements) {
+            if (be.type === 'text') {
+              const te = byId.get(be.id);
+              if (te && !te.isDeleted) ordered.push(te);
+            }
+          }
+        }
+      }
+      const visual = Array.from(svg.children).filter(c => !['metadata', 'defs', 'style', 'mask', 'title', 'desc'].includes((c.tagName || '').toLowerCase()));
+      if (ordered.length === visual.length) {
+        for (let i = 0; i < ordered.length; i++) {
+          const veId = ordered[i].customData && ordered[i].customData.veId;
+          if (veId && !visual[i].getAttribute('data-ve-id')) visual[i].setAttribute('data-ve-id', String(veId));
+        }
+      }
+    }
     return {els, svg: svg.outerHTML};"""
 
 JS_INIT_RENDERER = f"""async () => {{
@@ -720,6 +745,10 @@ def ve(pg, base, ten, els, ra, strat=None, nguon=None, them_nhac=(), *,
     if active.is_sketch:
         svg = digits_to_tspans(svg)
     static_svg = svg
+    el_meta = _vc.extract_element_meta(sk0, raw)
+    if el_meta:
+        import ve_explorer as _vexp
+        svg = _vexp.inject_svg_interactivity(svg, el_meta)
     if anim_mode:
         import ve_story as _vstory
         svg = _vstory.animate_svg(svg, mode=anim_mode)
@@ -893,11 +922,9 @@ def _prepare_spec(src, co, cli_col, cli_pal, lang, strict, *,
             spec = copy.deepcopy(preloaded_spec)
         else:
             try:
-                spec = json.loads(src.read_text(encoding='utf-8'))
+                spec = _vc._load_spec_path(src, json_err_prefix='not valid JSON: ')
             except OSError as e:
                 chet(f'failed to read {src.name}: {e}')
-            except json.JSONDecodeError as e:
-                chet(f'not valid JSON: {e}')
         if not isinstance(spec, dict) or not ('elements' in spec or 'extends' in spec):
             chet('not a spec: it has no "elements" (a *.labels.json file goes to --lang, not to the renderer)')
         eff_libs = list(libs) if libs is not None else (list(base_ctx.libs) if base_ctx else [])
@@ -1011,7 +1038,11 @@ def _watch_deps(src, lang=None, seen=None, cli_palette=None):
             if cp.is_file():
                 seen.add(cp.resolve())
     try:
-        spec = json.loads(p.read_text(encoding='utf-8'))
+        if p.suffix.lower() in ('.yaml', '.yml', '.ve'):
+            import ve_dsl as _vdsl
+            spec = _vdsl.load_spec_file(p)
+        else:
+            spec = json.loads(p.read_text(encoding='utf-8'))
     except Exception:
         return seen
     if isinstance(spec, dict):
@@ -1152,9 +1183,12 @@ def _handle_scan_cli(co, scale, svg_only, dry_run, strict, json_mode, engine_fn=
 
     include_diagrams = co.get('--scan-diagrams')
     scan_render = bool(co.get('--scan-render'))
+    scan_html = bool(co.get('--scan-html'))
     out_raw = co.get('--out')
     if scan_render and not out_raw and not dry_run:
         chet('--scan-render requires --out / -o <dir>')
+    if scan_html and not out_raw and not dry_run:
+        chet('--scan-html requires --out / -o <dir>')
 
     try:
         scan_res = _vscan.scan_repository(
@@ -1172,9 +1206,14 @@ def _handle_scan_cli(co, scale, svg_only, dry_run, strict, json_mode, engine_fn=
                 'dryRun': bool(dry_run),
                 **scan_res.to_dict(include_specs=True),
             }
+            if scan_html:
+                payload['scanHtml'] = True
+                payload['interactiveHtml'] = None
             print(json.dumps(payload, ensure_ascii=False, indent=2))
         else:
             print(_vscan.format_scan_summary(scan_res))
+            if scan_html:
+                print('  • interactive HTML explorer enabled (--scan-html)')
             if dry_run:
                 print('  → dry-run: no files written')
         return 0
@@ -1184,12 +1223,14 @@ def _handle_scan_cli(co, scale, svg_only, dry_run, strict, json_mode, engine_fn=
             scan_res,
             out_raw,
             render=scan_render,
+            interactive_html=scan_html,
             style=co.get('--style'),
             palette=co.get('--palette'),
             svg_only=svg_only,
             strict=strict,
             scale=scale,
             target=co.get('--target'),
+            lang=co.get('--lang') or 'en',
             engine_fn=engine_fn,
         )
     except (Loi, ValueError, OSError) as exc:
@@ -1209,7 +1250,131 @@ def _handle_scan_cli(co, scale, svg_only, dry_run, strict, json_mode, engine_fn=
         print(_vscan.format_scan_summary(scan_res, pack_result=pack_res))
         for e in pack_res.get('errors') or ():
             print(f'  ✗ {e}')
+        if co.get('--open') and pack_res.get('interactiveHtml'):
+            mo([pathlib.Path(pack_res['interactiveHtml'])])
     return 0 if ok_pack else 1
+
+
+def _handle_upgrade_dir_cli(co, dry_run, strict, json_mode):
+    """Handle `ve.py --upgrade-dir <repo_dir>`."""
+    import ve_upgrade as _vupg
+
+    repo_dir = co['--upgrade-dir']
+    max_preview = 20
+    if co.get('--max-preview') is not None:
+        raw_mp = str(co['--max-preview']).strip()
+        if not raw_mp.isdigit():
+            chet(f"--max-preview takes a non-negative integer, got '{co['--max-preview']}'")
+        max_preview = int(raw_mp)
+
+    out_report_dir = None if dry_run else co.get('--out')
+    preview_render = bool(co.get('--upgrade-preview')) and not dry_run
+    apply_autofix = bool(co.get('--upgrade-fix')) and not dry_run
+
+    try:
+        report = _vupg.assess_upgrade_dir(
+            repo_dir,
+            out_report_dir=out_report_dir,
+            preview_render=preview_render,
+            apply_autofix=apply_autofix,
+            max_preview=max_preview,
+        )
+    except (_vupg.UpgradeError, FileNotFoundError, ValueError, OSError) as exc:
+        chet(str(exc))
+
+    has_group_d = int((report.get('summary') or {}).get('group_d_count', 0)) > 0
+    is_ok = not (strict and has_group_d)
+
+    if json_mode:
+        payload = {'ok': is_ok, 'dryRun': bool(dry_run), **report}
+        print(json.dumps(payload, ensure_ascii=False, indent=2))
+    else:
+        print(_vupg.format_upgrade_report_md(report))
+        rep_files = report.get('report_files') or {}
+        for rk in ('markdown', 'html', 'json'):
+            if rep_files.get(rk):
+                print(f'  → {rk}: {rep_files[rk]}')
+        if dry_run:
+            print('  → dry-run: no report files written')
+        elif co.get('--open') and rep_files.get('html'):
+            mo([pathlib.Path(rep_files['html'])])
+    return 0 if is_ok else 1
+
+
+def _load_project_config_for_cli(co, specs):
+    """Discover or explicitly load `ve.config.json` / `.verc.json` and merge with explicit CLI overrides.
+
+    Returns `(proj_cfg, cfg_dir, merged_cfg)`. Never fails when no config file exists.
+    """
+    if co.get('--no-config'):
+        return {}, None, {}
+    if any(co.get(k) for k in ('--presets', '--icons', '--daemon-status', '--daemon-start', '--daemon-stop')):
+        return {}, None, {}
+    if co.get('--check') and not co.get('--sync-md'):
+        return {}, None, {}
+
+    import ve_config as _vcfg
+
+    explicit_cfg = co.get('--config')
+    cfg_dir: pathlib.Path | None = None
+    proj_cfg: dict = {}
+
+    if explicit_cfg is not None:
+        try:
+            cfg_file = _fsg.validate_no_symlink_path(explicit_cfg, label='config_path')
+            proj_cfg = _vcfg.load_project_config(config_path=cfg_file)
+            cfg_dir = cfg_file.parent
+        except (FileNotFoundError, _vcfg.ConfigError, ValueError, OSError) as exc:
+            chet(str(exc))
+    else:
+        start_dir: pathlib.Path | None = None
+        if co.get('--scan'):
+            cand = pathlib.Path(str(co['--scan']))
+            if cand.exists() and cand.is_dir():
+                start_dir = cand
+        elif co.get('--upgrade-dir'):
+            cand = pathlib.Path(str(co['--upgrade-dir']))
+            if cand.exists() and cand.is_dir():
+                start_dir = cand
+        elif isinstance(co.get('--diff'), list) and co['--diff']:
+            cand = pathlib.Path(str(co['--diff'][0])).parent
+            if cand.exists() and cand.is_dir():
+                start_dir = cand
+        elif specs:
+            cand = pathlib.Path(str(specs[0])).parent
+            if cand.exists() and cand.is_dir():
+                start_dir = cand
+        if start_dir is None:
+            start_dir = pathlib.Path.cwd()
+
+        cfg_file = None
+        try:
+            cfg_file = _vcfg.find_config_path(start_dir)
+        except _vcfg.ConfigError as exc:
+            # Surface symlinked/invalid config files loudly; ignore symlinked start_dir in unrelated tests
+            if 'config file' in str(exc).lower() or 'config path' in str(exc).lower():
+                chet(str(exc))
+            cfg_file = None
+        if cfg_file is not None:
+            try:
+                proj_cfg = _vcfg.load_project_config(config_path=cfg_file, root_dir=cfg_file.parent)
+                cfg_dir = cfg_file.parent
+            except (FileNotFoundError, _vcfg.ConfigError, ValueError, OSError) as exc:
+                chet(str(exc))
+
+    if not proj_cfg:
+        return {}, None, {}
+
+    cli_overrides: dict = {}
+    for flag in (
+        '--palette', '--style', '--target', '--scale', '--md-dialect', '--out', '--lang',
+        '--standalone-svg', '--transparent', '--frameless', '--audit-visual', '--strict',
+    ):
+        val = co.get(flag)
+        if val is not None:
+            cli_overrides[flag] = val
+    merged = _vcfg.merge_cli_defaults(proj_cfg, cli_overrides)
+    return proj_cfg, cfg_dir, merged
 
 
 def _handle_standalone_audit_visual_cli(specs, json_mode):
@@ -1413,28 +1578,33 @@ def _render_via_daemon_batch(jobs_targets, co, cli_col, cli_pal, lang, scale, sv
         job_ctx = job['ctx']
         last_ctx = job_ctx
         eff_anim = _resolve_animate_mode(cli_animate, job.get('spec'))
-        spec_arg = imported_specs[src] if src in imported_specs else src
+        if src in imported_specs:
+            spec_arg = imported_specs[src]
+        elif src.suffix.lower() in ('.yaml', '.yml', '.ve'):
+            spec_arg = job['spec']
+        else:
+            spec_arg = src
         page_opt = None
         if co.get('--page') and len(jobs_targets) == 1:
             page_opt = str(pathlib.Path(co['--page']).resolve())
         daemon_kw = dict(
             out_dir=out,
             name=ten,
-            style=co.get('--style'),
+            style=co.get('--style') or job_ctx.style,
             palette=co.get('--palette'),
-            scale=scale if co.get('--scale') is not None else None,
+            scale=scale if (co.get('--scale') is not None or scale != 1.0) else None,
             svg_only=svg_only,
             strict=strict,
-            target=co.get('--target'),
+            target=co.get('--target') or job_ctx.target,
             col=cli_col,
             lang=lang,
             libs=eff_libs or None,
-            standalone=bool(co.get('--standalone-svg')),
-            transparent=bool(co.get('--transparent')),
-            frameless=bool(co.get('--frameless')),
+            standalone=bool(co.get('--standalone-svg') or job_ctx.standalone_svg),
+            transparent=bool(co.get('--transparent') or job_ctx.transparent_png),
+            frameless=bool(co.get('--frameless') or job_ctx.frameless_png),
             source=co.get('--source'),
             page=page_opt,
-            include_svg=bool(co.get('--page') and len(jobs_targets) > 1),
+            include_svg=bool((co.get('--page') and len(jobs_targets) > 1) or co.get('--interactive')),
             auto_start=True,
             socket_path=sock_path,
             idle_timeout=idle_timeout,
@@ -1507,6 +1677,25 @@ def _render_via_daemon_batch(jobs_targets, co, cli_col, cli_pal, lang, scale, sv
             if _vstory.ANIMATE_STYLE_ID not in resp['svg']:
                 resp['svg'] = _vstory.animate_svg(resp['svg'], mode=eff_anim)
 
+        if co.get('--interactive'):
+            svg_for_exp = resp.get('svg')
+            if not svg_for_exp and outputs.get('svg') and pathlib.Path(outputs['svg']).is_file():
+                svg_for_exp = pathlib.Path(outputs['svg']).read_text(encoding='utf-8')
+            if svg_for_exp:
+                import ve_explorer as _vexp
+                sp_d = job.get('spec') if isinstance(job.get('spec'), dict) else {}
+                exp_p = _vexp.write_interactive_html(
+                    out / f'{ten}-interactive.html',
+                    svg_for_exp,
+                    title=str(co.get('--title') or sp_d.get('title') or ten),
+                    caption=str(job.get('cap') or ''),
+                    palette=job_ctx.palette,
+                    lang=lang or 'en',
+                    root_dir=out,
+                )
+                outputs['interactiveHtml'] = str(exp_p)
+                xem.append(exp_p)
+
         rec_ok = bool(resp.get('ok')) and not errs and (not strict or not warns)
         all_ok = all_ok and rec_ok
         w_val = float(resp.get('width') or 0)
@@ -1572,6 +1761,8 @@ def _render_via_daemon_batch(jobs_targets, co, cli_col, cli_pal, lang, scale, sv
                 print(f"  → LOOK: {outputs['lightPng']}", file=stream)
                 if outputs.get('darkPng'):
                     print(f"          {outputs['darkPng']}", file=stream)
+            if outputs.get('interactiveHtml'):
+                print(f"  → EXPLORER: {outputs['interactiveHtml']}", file=stream)
             if diff_result is not None:
                 print(f'  • diff: {diff_result.summary.headline()}', file=stream)
             if audit_visual:
@@ -1801,12 +1992,25 @@ def _handle_steps_cli(targets_list, imported_specs, co, cli_col, cli_pal, lang, 
     pptx_enabled = bool(co.get('--steps-pptx'))
     pptx_theme = str(co.get('--pptx-theme') or 'light').strip().lower()
     pptx_aspect = str(co.get('--pptx-aspect') or '16:9').strip()
+    apng_enabled = bool(co.get('--steps-apng'))
+    gif_enabled = bool(co.get('--steps-gif'))
+    anim_delay = 1200
+    if co.get('--anim-delay') is not None:
+        raw_ad = str(co['--anim-delay']).strip()
+        if not raw_ad.isdigit() or not (10 <= int(raw_ad) <= 60_000):
+            chet(f"--anim-delay takes an integer in 10..60000 ms, got '{co['--anim-delay']}'")
+        anim_delay = int(raw_ad)
+    anim_theme = str(co.get('--anim-theme') or co.get('--pptx-theme') or 'light').strip().lower()
     if pptx_theme not in ('light', 'dark'):
         chet(f"--pptx-theme '{pptx_theme}' is not valid. Use: light dark")
+    if anim_theme not in ('light', 'dark'):
+        chet(f"--anim-theme '{anim_theme}' is not valid. Use: light dark")
     if pptx_aspect not in ('16:9', '4:3'):
         chet(f"--pptx-aspect '{pptx_aspect}' is not valid. Use: 16:9 4:3")
     if pptx_enabled and svg_only:
         chet('--steps-pptx requires PNG screenshots and cannot be combined with --svg-only / --no-png')
+    if (apng_enabled or gif_enabled) and svg_only:
+        chet('--steps-apng / --steps-gif require PNG screenshots and cannot be combined with --svg-only / --no-png')
     all_ok = True
     json_records = []
     open_paths = []
@@ -1910,12 +2114,17 @@ def _handle_steps_cli(targets_list, imported_specs, co, cli_col, cli_pal, lang, 
                 'dimFuture': dim_future,
                 'htmlDeck': html_deck,
                 'pptx': None,
+                'apng': None,
+                'gif': None,
                 'animate': eff_anim,
                 'steps': step_rows,
             }
             if pptx_enabled:
                 rec['pptxTheme'] = pptx_theme
                 rec['pptxAspect'] = pptx_aspect
+            if apng_enabled or gif_enabled:
+                rec['animDelayMs'] = anim_delay
+                rec['animTheme'] = anim_theme
             json_records.append(rec)
             if not json_mode:
                 icon = '✓' if spec_ok else '✗'
@@ -1938,6 +2147,10 @@ def _handle_steps_cli(targets_list, imported_specs, co, cli_col, cli_pal, lang, 
                     pptx=pptx_enabled,
                     pptx_theme=pptx_theme,
                     pptx_aspect=pptx_aspect,
+                    apng=apng_enabled,
+                    gif=gif_enabled,
+                    anim_delay_ms=anim_delay,
+                    anim_theme=anim_theme,
                     animate=eff_anim,
                     svg_only=svg_only,
                     standalone=standalone,
@@ -1955,6 +2168,10 @@ def _handle_steps_cli(targets_list, imported_specs, co, cli_col, cli_pal, lang, 
                 open_paths.append(pathlib.Path(res['html_deck']))
             if res.get('pptx'):
                 open_paths.append(pathlib.Path(res['pptx']))
+            if res.get('apng'):
+                open_paths.append(pathlib.Path(res['apng']))
+            if res.get('gif'):
+                open_paths.append(pathlib.Path(res['gif']))
             compact_steps = [
                 {k: v for k, v in sr.items() if k != 'svg'}
                 for sr in res.get('steps', [])
@@ -1968,12 +2185,18 @@ def _handle_steps_cli(targets_list, imported_specs, co, cli_col, cli_pal, lang, 
                 'stepCount': res.get('step_count', 0),
                 'htmlDeck': res.get('html_deck'),
                 'pptx': res.get('pptx'),
+                'apng': res.get('apng'),
+                'gif': res.get('gif'),
                 'animate': eff_anim,
                 'steps': compact_steps,
                 'outputs': res.get('outputs'),
             }
             if res.get('pptx_error'):
                 step_rec['pptxError'] = res['pptx_error']
+            if res.get('apng_error'):
+                step_rec['apngError'] = res['apng_error']
+            if res.get('gif_error'):
+                step_rec['gifError'] = res['gif_error']
             json_records.append(step_rec)
             if not json_mode:
                 icon = '✓' if res.get('ok') else '✗'
@@ -1986,10 +2209,18 @@ def _handle_steps_cli(targets_list, imported_specs, co, cli_col, cli_pal, lang, 
                         print(f'    • {w_msg}', file=stream)
                 if res.get('pptx_error'):
                     print(f"  ✗ {res['pptx_error']}", file=stream)
+                if res.get('apng_error'):
+                    print(f"  ✗ {res['apng_error']}", file=stream)
+                if res.get('gif_error'):
+                    print(f"  ✗ {res['gif_error']}", file=stream)
                 if res.get('html_deck'):
                     print(f"  → DECK: {res['html_deck']}", file=stream)
                 if res.get('pptx'):
                     print(f"  → PPTX: {res['pptx']}", file=stream)
+                if res.get('apng'):
+                    print(f"  → APNG: {res['apng']}", file=stream)
+                if res.get('gif'):
+                    print(f"  → GIF:  {res['gif']}", file=stream)
 
     if json_mode:
         payload = json_records[0] if len(json_records) == 1 else json_records
@@ -2005,6 +2236,40 @@ def chay(co, specs, *, ctx: RenderContext | None = None, engine_fn=None, legacy_
     When `ctx` is supplied explicitly, module globals on `legacy_mod` are never touched.
     """
     sync_legacy = legacy_mod is not None and ctx is None
+    proj_cfg, cfg_dir, _merged_cfg = _load_project_config_for_cli(co, specs)
+    cfg_pal_val = proj_cfg.get('palette')
+    if isinstance(cfg_pal_val, str) and cfg_pal_val.strip() not in VS.PALETTES and cfg_dir is not None:
+        cand_cfg_pal = pathlib.Path(cfg_pal_val.strip())
+        if not cand_cfg_pal.is_absolute():
+            cfg_pal_val = str((cfg_dir / cand_cfg_pal).resolve())
+    cfg_out_dir = None
+    if proj_cfg.get('outDir'):
+        raw_cfg_out = pathlib.Path(str(proj_cfg['outDir']).strip())
+        if not raw_cfg_out.is_absolute() and cfg_dir is not None:
+            cfg_out_dir = (cfg_dir / raw_cfg_out).resolve()
+        else:
+            cfg_out_dir = raw_cfg_out.resolve()
+
+    eff_ctx = ctx
+    if eff_ctx is None and proj_cfg:
+        cfg_ctx_kw: dict = {}
+        if proj_cfg.get('style') is not None:
+            cfg_ctx_kw['style'] = proj_cfg['style']
+        if proj_cfg.get('target') is not None:
+            cfg_ctx_kw['target'] = proj_cfg['target']
+        if cfg_pal_val is not None:
+            cfg_ctx_kw['palette'] = cfg_pal_val
+        if proj_cfg.get('scale') is not None:
+            cfg_ctx_kw['scale'] = float(proj_cfg['scale'])
+        if proj_cfg.get('standaloneSvg') is not None:
+            cfg_ctx_kw['standalone_svg'] = bool(proj_cfg['standaloneSvg'])
+        if proj_cfg.get('transparent') is not None:
+            cfg_ctx_kw['transparent_png'] = bool(proj_cfg['transparent'])
+        if proj_cfg.get('frameless') is not None:
+            cfg_ctx_kw['frameless_png'] = bool(proj_cfg['frameless'])
+        if cfg_ctx_kw:
+            eff_ctx = RenderContext(**cfg_ctx_kw)
+
     cli_col = None
     if co.get('--col') is not None:
         if not str(co['--col']).isdigit() or int(co['--col']) < 100:
@@ -2016,7 +2281,7 @@ def chay(co, specs, *, ctx: RenderContext | None = None, engine_fn=None, legacy_
         chet(f"--style '{co['--style']}' is not valid. Use: {' '.join(STYLES)}")
     if co.get('--target') and co['--target'] not in TARGETS:
         chet(f"--target '{co['--target']}' is not valid. Use: {' '.join(TARGETS)}")
-    scale = ctx.scale if ctx is not None else 1.0
+    scale = eff_ctx.scale if eff_ctx is not None else 1.0
     if co.get('--scale') is not None:
         try:
             sc = float(co['--scale'])
@@ -2034,17 +2299,19 @@ def chay(co, specs, *, ctx: RenderContext | None = None, engine_fn=None, legacy_
         if cand_pal.is_file():
             cli_pal_file = cand_pal.resolve()
     cli_pal = VS.load_palette(cli_pal_raw, chet) if cli_pal_raw else None
-    svg_only = bool(co.get('--svg-only') or co.get('--no-png') or (ctx.svg_only if ctx is not None else False))
+    svg_only = bool(co.get('--svg-only') or co.get('--no-png') or (eff_ctx.svg_only if eff_ctx is not None else False))
     if sync_legacy:
         legacy_mod.SVG_ONLY = svg_only
     dry_run = bool(co.get('--validate') or co.get('--dry-run'))
-    strict = bool(co.get('--strict'))
+    strict = bool(co.get('--strict') or proj_cfg.get('strict'))
     json_mode = bool(co.get('--json'))
     watch_mode = bool(co.get('--watch'))
     studio_mode = bool(co.get('--studio'))
     import_fmt = co.get('--from')
     emit_spec = co.get('--emit-spec')
-    emit_to_stdout = emit_spec == '-'
+    emit_dsl = co.get('--emit-dsl')
+    emit_dsl_to_stdout = emit_dsl == '-'
+    emit_to_stdout = (emit_spec == '-') or emit_dsl_to_stdout
     status_stream = sys.stderr if emit_to_stdout else sys.stdout
     cli_animate = _resolve_animate_mode(co.get('--animate-mode') or co.get('--animate'))
     daemon_idle_timeout = 300.0
@@ -2131,17 +2398,21 @@ def chay(co, specs, *, ctx: RenderContext | None = None, engine_fn=None, legacy_
         md_fmt = str(co.get('--md-format') or 'png').strip().lower()
         if md_fmt not in _vsmd.VALID_FORMATS:
             chet(f"--md-format '{md_fmt}' is not valid. Use: {' '.join(_vsmd.VALID_FORMATS)}")
+        md_dialect = str(co.get('--md-dialect') or proj_cfg.get('mdDialect') or 'github').strip().lower()
+        if md_dialect not in _vsmd.VALID_DIALECTS:
+            chet(f"--md-dialect '{md_dialect}' is not valid. Use: {' '.join(_vsmd.VALID_DIALECTS)}")
         summary = _vsmd.sync_markdown_files(
             specs,
             assets_dir=co.get('--assets-dir'),
             format=md_fmt,
+            dialect=md_dialect,
             include_mermaid=bool(co.get('--include-mermaid')),
             check=bool(co.get('--check')),
             dry_run=dry_run,
             force=bool(co.get('--force')),
-            default_style=co.get('--style'),
-            default_palette=co.get('--palette'),
-            default_target=co.get('--target'),
+            default_style=co.get('--style') or proj_cfg.get('style'),
+            default_palette=co.get('--palette') or cfg_pal_val,
+            default_target=co.get('--target') or proj_cfg.get('target'),
             collapse_source=bool(co.get('--collapse-source')),
             strict=strict,
             scale=scale,
@@ -2159,7 +2430,20 @@ def chay(co, specs, *, ctx: RenderContext | None = None, engine_fn=None, legacy_
 
     # ── Repo-to-Architecture Scanner (--scan REPO_DIR) ──
     if co.get('--scan') is not None:
-        return _handle_scan_cli(co, scale, svg_only, dry_run, strict, json_mode, engine_fn=engine_fn)
+        co_scan = dict(co)
+        if co_scan.get('--style') is None and proj_cfg.get('style') is not None:
+            co_scan['--style'] = proj_cfg['style']
+        if co_scan.get('--palette') is None and cfg_pal_val is not None:
+            co_scan['--palette'] = cfg_pal_val
+        if co_scan.get('--target') is None and proj_cfg.get('target') is not None:
+            co_scan['--target'] = proj_cfg['target']
+        if co_scan.get('--lang') is None and proj_cfg.get('lang') is not None:
+            co_scan['--lang'] = proj_cfg['lang']
+        return _handle_scan_cli(co_scan, scale, svg_only, dry_run, strict, json_mode, engine_fn=engine_fn)
+
+    # ── Batch Repository Diagram Upgrade & Cost Assessment (--upgrade-dir REPO_DIR) ──
+    if co.get('--upgrade-dir') is not None:
+        return _handle_upgrade_dir_cli(co, dry_run, strict, json_mode)
 
     # ── Pixel-Level Visual Regression Diff (--visual-diff BASELINE CURRENT) ──
     if co.get('--visual-diff'):
@@ -2170,8 +2454,8 @@ def chay(co, specs, *, ctx: RenderContext | None = None, engine_fn=None, legacy_
         return _handle_visual_diff_dir_cli(co, specs, json_mode)
 
     # ── Standalone Pixel-Level Visual QA Probe (--audit-visual light.png [dark.png]) ──
-    audit_visual = bool(co.get('--audit-visual'))
-    if audit_visual and specs and any(str(p).lower().endswith('.png') for p in specs):
+    audit_visual = bool(co.get('--audit-visual') or proj_cfg.get('auditVisual'))
+    if co.get('--audit-visual') and specs and any(str(p).lower().endswith('.png') for p in specs):
         return _handle_standalone_audit_visual_cli(specs, json_mode)
 
     # ── Architecture Diff (--diff OLD NEW or --diff-git ...) ──
@@ -2180,8 +2464,8 @@ def chay(co, specs, *, ctx: RenderContext | None = None, engine_fn=None, legacy_
     diff_result = None
     diff_title = co.get('--diff-title') or (co.get('--title') if not co.get('--page') else None)
     hide_unchanged = bool(co.get('--diff-hide-unchanged'))
-    lang = co.get('--lang')
-    ra = pathlib.Path(co['--out']).resolve() if co.get('--out') else None
+    lang = co.get('--lang') or proj_cfg.get('lang')
+    ra = pathlib.Path(co['--out']).resolve() if co.get('--out') else cfg_out_dir
     imported_specs: dict[pathlib.Path, dict] = {}
     targets_list = []
 
@@ -2309,10 +2593,14 @@ def chay(co, specs, *, ctx: RenderContext | None = None, engine_fn=None, legacy_
             seen_out.add((out, ten))
             targets_list.append((src, out, ten))
 
-        emit_to_stdout = emit_spec == '-'
+        emit_to_stdout = (emit_spec == '-') or emit_dsl_to_stdout
         if emit_spec and not import_fmt:
-            chet('--emit-spec requires --from <mermaid|compose|sql|k8s|gha|prisma|openapi|terraform|auto> or --diff/--diff-git')
-        if emit_to_stdout and json_mode:
+            chet(
+                '--emit-spec requires --from '
+                '<mermaid|compose|sql|k8s|gha|prisma|openapi|terraform|otel|excalidraw|drawio|dot|dbml|auto> '
+                'or --diff/--diff-git'
+            )
+        if emit_spec == '-' and json_mode:
             chet('--emit-spec - cannot be combined with --json (both write JSON to stdout; pass a file path to --emit-spec <file.json>)')
         if watch_mode and dry_run:
             chet('--watch cannot be combined with --dry-run / --validate (use --studio --dry-run for live validation)')
@@ -2326,10 +2614,13 @@ def chay(co, specs, *, ctx: RenderContext | None = None, engine_fn=None, legacy_
                 imported_specs[src] = sp_obj
                 emitted_payloads.append((ten, sp_obj))
             if emit_spec:
-                if emit_to_stdout:
+                if emit_spec == '-':
                     out_obj = emitted_payloads[0][1] if len(emitted_payloads) == 1 else [p[1] for p in emitted_payloads]
                     print(json.dumps(out_obj, ensure_ascii=False, indent=2))
-                    if not ra and not co.get('--page') and not co.get('--open') and not watch_mode and not co.get('--steps') and not co.get('--steps-pptx'):
+                    if (not ra and not co.get('--page') and not co.get('--open') and not watch_mode
+                            and not co.get('--steps') and not co.get('--steps-pptx')
+                            and not co.get('--steps-apng') and not co.get('--steps-gif')
+                            and not co.get('--interactive')):
                         dry_run = True
                 else:
                     ep = pathlib.Path(emit_spec).resolve()
@@ -2345,27 +2636,65 @@ def chay(co, specs, *, ctx: RenderContext | None = None, engine_fn=None, legacy_
                             json.dumps(emitted_payloads[0][1], ensure_ascii=False, indent=2) + '\n', encoding='utf-8'
                         )
 
+    if emit_dsl:
+        if emit_dsl_to_stdout and json_mode:
+            chet('--emit-dsl - cannot be combined with --json (both write to stdout; pass a file path to --emit-dsl <file.ve>)')
+        if emit_dsl_to_stdout and emit_spec == '-':
+            chet('cannot combine --emit-dsl - and --emit-spec - (both write to stdout)')
+        import ve_dsl as _vdsl
+        dsl_payloads = []
+        for src, _out, ten in targets_list:
+            sp_obj = imported_specs.get(src)
+            if sp_obj is None:
+                sp_obj = _vc._load_spec_path(src, json_err_prefix='not valid JSON: ')
+            try:
+                dsl_text = _vdsl.emit_dsl(sp_obj)
+            except (_vdsl.DSLParseError, ValueError, TypeError) as exc:
+                chet(f'{ten}: failed to emit DSL: {exc}')
+            dsl_payloads.append((ten, dsl_text))
+        if emit_dsl_to_stdout:
+            print('\n\n'.join(txt.rstrip() for _, txt in dsl_payloads))
+        else:
+            try:
+                ep = _fsg.validate_no_symlink_path(emit_dsl, label='--emit-dsl output')
+            except ValueError as exc:
+                chet(str(exc))
+            if len(dsl_payloads) > 1 or ep.is_dir():
+                ep.mkdir(parents=True, exist_ok=True)
+                for ten, dsl_text in dsl_payloads:
+                    _fsg.atomic_write_text_nofollow(ep / f'{ten}.ve', dsl_text)
+            else:
+                ep.parent.mkdir(parents=True, exist_ok=True)
+                _fsg.atomic_write_text_nofollow(ep, dsl_payloads[0][1])
+        has_render_req = bool(
+            co.get('--out') or co.get('--page') or co.get('--open') or watch_mode
+            or co.get('--steps') or co.get('--steps-pptx') or co.get('--steps-apng') or co.get('--steps-gif')
+            or co.get('--interactive') or co.get('--daemon') or co.get('--audit-visual') or co.get('--svg-only')
+        )
+        if not has_render_req:
+            dry_run = True
+
     schema_mod = legacy_mod if legacy_mod is not None else _vc
 
-    # ── Progressive Storytelling Slides (--steps / --steps-pptx) ──
-    if co.get('--steps') or co.get('--steps-pptx'):
+    # ── Progressive Storytelling Slides (--steps / --steps-pptx / --steps-apng / --steps-gif) ──
+    if co.get('--steps') or co.get('--steps-pptx') or co.get('--steps-apng') or co.get('--steps-gif'):
         return _handle_steps_cli(
             targets_list, imported_specs, co, cli_col, cli_pal, lang, scale,
-            svg_only, dry_run, strict, json_mode, eff_libs, ctx,
+            svg_only, dry_run, strict, json_mode, eff_libs, eff_ctx,
             schema_mod, engine_fn, cli_animate, out_stream=status_stream,
         )
 
     json_records = [] if json_mode else None
 
-    # Pre-flight: parse JSON, validate schema, resolve `extends`, and run `dung` BEFORE launching Chromium!
-    # Skip redundant local `dung()` for file-based specs when dispatching to `--daemon`.
+    # Pre-flight: parse JSON/YAML/DSL, validate schema, resolve `extends`, and run `dung` BEFORE launching Chromium!
+    # Skip redundant local `dung()` for file-based JSON specs when dispatching to `--daemon`.
     if not watch_mode:
         use_daemon = bool(co.get('--daemon')) and not dry_run
         jobs = [(src, out, ten, _prepare_spec(src, co, cli_col, cli_pal, lang, strict,
                                               scale=scale, svg_only=svg_only, libs=eff_libs,
-                                              base_ctx=ctx, schema_mod=schema_mod,
+                                              base_ctx=eff_ctx, schema_mod=schema_mod,
                                               preloaded_spec=imported_specs.get(src),
-                                              compile_spec=not (use_daemon and src not in imported_specs)))
+                                              compile_spec=not (use_daemon and src not in imported_specs and src.suffix.lower() == '.json')))
                 for src, out, ten in targets_list]
         if dry_run:
             ok = True
@@ -2416,8 +2745,8 @@ def chay(co, specs, *, ctx: RenderContext | None = None, engine_fn=None, legacy_
     eng._ensure_bundle(prefer_slim=True)
     ok, hinh, xem = True, [], []
     base = GOC_WEB
-    init_cot = cli_col if cli_col is not None else (ctx.cot if ctx is not None else COT)
-    last_ctx = ctx
+    init_cot = cli_col if cli_col is not None else (eff_ctx.cot if eff_ctx is not None else COT)
+    last_ctx = eff_ctx
 
     with sync_playwright() as p:
         b = _launch(p)
@@ -2462,7 +2791,7 @@ def chay(co, specs, *, ctx: RenderContext | None = None, engine_fn=None, legacy_
                             return
                     job = _prepare_spec(src, co, cli_col, active_cli_pal, lang, strict,
                                         scale=scale, svg_only=svg_only, libs=eff_libs,
-                                        base_ctx=ctx, schema_mod=schema_mod,
+                                        base_ctx=eff_ctx, schema_mod=schema_mod,
                                         preloaded_spec=pre_sp)
                     if not job['ok']:
                         for err in job['errors']:
@@ -2474,9 +2803,22 @@ def chay(co, specs, *, ctx: RenderContext | None = None, engine_fn=None, legacy_
                         if sync_legacy:
                             apply_ctx_to_module(job['ctx'], legacy_mod)
                         eff_anim = _resolve_animate_mode(cli_animate, job.get('spec'))
-                        ve(exca_pg, base, ten, job['els'], out, job['strat'], job['nguon'], job['them_nhac'],
+                        _w_ok, w_svg, _w_w = ve(exca_pg, base, ten, job['els'], out, job['strat'], job['nguon'], job['them_nhac'],
                            preview_pg=preview_pg, strict=strict, precomputed=job['precomputed'],
                            ctx=job['ctx'], engine_fn=engine_fn, animate=eff_anim, stream=status_stream)
+                        if co.get('--interactive') and w_svg:
+                            import ve_explorer as _vexp
+                            sp_d = job.get('spec') if isinstance(job.get('spec'), dict) else {}
+                            exp_p = _vexp.write_interactive_html(
+                                out / f'{ten}-interactive.html',
+                                w_svg,
+                                title=str(co.get('--title') or sp_d.get('title') or ten),
+                                caption=str(job.get('cap') or ''),
+                                palette=job['ctx'].palette,
+                                lang=lang or 'en',
+                                root_dir=out,
+                            )
+                            print(f'  → EXPLORER: {exp_p}', file=status_stream)
                         if audit_visual:
                             _run_post_render_visual_audit(
                                 out / f'{ten}-light.png',
@@ -2520,13 +2862,31 @@ def chay(co, specs, *, ctx: RenderContext | None = None, engine_fn=None, legacy_
                                       preview_pg=preview_pg, strict=strict, precomputed=job['precomputed'],
                                       json_records=json_records, ctx=job_ctx, engine_fn=engine_fn, animate=eff_anim,
                                       stream=status_stream)
+                    exp_p = None
+                    if co.get('--interactive') and svg:
+                        import ve_explorer as _vexp
+                        sp_d = job.get('spec') if isinstance(job.get('spec'), dict) else {}
+                        exp_p = _vexp.write_interactive_html(
+                            out / f'{ten}-interactive.html',
+                            svg,
+                            title=str(co.get('--title') or sp_d.get('title') or ten),
+                            caption=str(job.get('cap') or ''),
+                            palette=job_ctx.palette,
+                            lang=lang or 'en',
+                            root_dir=out,
+                        )
                     if json_records is not None and json_records:
                         json_records[-1]['spec'] = str(src)
+                        if exp_p is not None:
+                            json_records[-1].setdefault('outputs', {})['interactiveHtml'] = str(exp_p)
                         if diff_result is not None:
                             json_records[-1]['diffSummary'] = diff_result.summary.to_dict()
                             json_records[-1]['markdown'] = diff_result.summary.format_markdown(diff_title)
-                    elif diff_result is not None:
-                        print(f'  • diff: {diff_result.summary.headline()}', file=status_stream)
+                    else:
+                        if exp_p is not None:
+                            print(f'  → EXPLORER: {exp_p}', file=status_stream)
+                        if diff_result is not None:
+                            print(f'  • diff: {diff_result.summary.headline()}', file=status_stream)
                     if audit_visual:
                         vqa_ok = _run_post_render_visual_audit(
                             out / f'{ten}-light.png',
@@ -2541,6 +2901,8 @@ def chay(co, specs, *, ctx: RenderContext | None = None, engine_fn=None, legacy_
                     hinh.append((ten, svg, w, job['cap']))
                     if not job_ctx.svg_only:
                         xem += [out / f'{ten}-light.png', out / f'{ten}-dark.png']
+                    if exp_p is not None:
+                        xem.append(exp_p)
                 except Loi as e:
                     msg = str(e)[2:] if str(e).startswith('✗ ') else str(e)
                     if json_records is not None:
@@ -2601,6 +2963,7 @@ def chay(co, specs, *, ctx: RenderContext | None = None, engine_fn=None, legacy_
 # ───────────────────────── programmatic render API ─────────────────────────
 def render_spec(spec, out_dir, *, name: str = 'figure', ctx: RenderContext | None = None,
                 page: bool | str | pathlib.Path = False, standalone: bool = False,
+                interactive: bool = False,
                 dry_run: bool = False, strict: bool = False, base_dir=None,
                 lang: str | None = None, labels: dict | None = None,
                 source=None, quiet: bool = True, engine_fn=None, _pages=None,
@@ -2757,6 +3120,18 @@ def render_spec(spec, out_dir, *, name: str = 'figure', ctx: RenderContext | Non
         svg_final = embed_standalone_tokens(svg_raw, pal=active_ctx.palette, ctx=active_ctx) if active_ctx.standalone_svg else svg_raw
         rec['svg'] = svg_final
         rec['ctx'] = active_ctx
+        if interactive and svg_raw:
+            import ve_explorer as _vexp
+            exp_path = _vexp.write_interactive_html(
+                out_path / f'{name}-interactive.html',
+                svg_raw,
+                title=str(spec_dict.get('title') or name),
+                caption=str(built['caption'] or ''),
+                palette=active_ctx.palette,
+                lang=lang or 'en',
+                root_dir=out_path,
+            )
+            rec.setdefault('outputs', {})['interactiveHtml'] = str(exp_path)
         if page:
             page_path = (pathlib.Path(page).resolve() if isinstance(page, (str, pathlib.Path))
                          else (out_path / f'{name}.html'))
@@ -2823,23 +3198,25 @@ CO = {
     # Single-value options
     '--out': 1, '--col': 1, '--lib': 1, '--lang': 1, '--extract-labels': 1, '--page': 1,
     '--title': 1, '--caption': 1, '--source': 1, '--style': 1, '--target': 1, '--scale': 1,
-    '--palette': 1, '--from': 1, '--emit-spec': 1, '--port': 1,
+    '--palette': 1, '--from': 1, '--emit-spec': 1, '--port': 1, '--config': 1,
     '--daemon-idle-timeout': 1, '--daemon-socket': 1,
-    '--assets-dir': 1, '--md-format': 1,
+    '--assets-dir': 1, '--md-format': 1, '--md-dialect': 1,
     '--diff-title': 1, '--sync-layout': 1, '--fix-rounds': 1, '--animate-mode': 1,
     '--scan': 1, '--scan-max-modules': 1, '--scan-diagrams': 1,
-    '--pptx-theme': 1, '--pptx-aspect': 1,
+    '--upgrade-dir': 1, '--max-preview': 1,
+    '--pptx-theme': 1, '--pptx-aspect': 1, '--anim-delay': 1, '--anim-theme': 1,
     '--visual-tol': 1, '--visual-max-diff': 1,
     '--out-diff-dir': 1, '--visual-diff-threshold': 1,
     # Multi-value / optional-value options
     '--diff': 'diff',
     '--diff-git': 'diff-git',
     '--animate': 'animate',
+    '--emit-dsl': 'emit-dsl',
     '--visual-diff': 'visual-diff',
     '--visual-diff-dir': 'visual-diff-dir',
     # Boolean flags
-    '--icons': 0, '--presets': 0, '--check': 0, '--open': 0,
-    '--transparent': 0, '--frameless': 0, '--standalone-svg': 0,
+    '--icons': 0, '--presets': 0, '--check': 0, '--open': 0, '--no-config': 0,
+    '--transparent': 0, '--frameless': 0, '--standalone-svg': 0, '--interactive': 0,
     '--validate': 0, '--dry-run': 0, '--strict': 0, '--watch': 0, '--studio': 0,
     '--svg-only': 0, '--no-png': 0, '--json': 0,
     '--fix': 0, '--fix-in-place': 0, '--in-place': 0, '--fix-aggressive': 0,
@@ -2848,7 +3225,9 @@ CO = {
     '--diff-hide-unchanged': 0,
     '--no-sync-size': 0, '--detach-relative': 0, '--no-pin-dag': 0,
     '--steps': 0, '--steps-dim': 0, '--steps-html': 0, '--no-steps-html': 0,
-    '--steps-pptx': 0, '--scan-render': 0, '--audit-visual': 0,
+    '--steps-pptx': 0, '--steps-apng': 0, '--steps-gif': 0,
+    '--scan-render': 0, '--scan-html': 0, '--audit-visual': 0,
+    '--upgrade-preview': 0, '--upgrade-fix': 0,
 }
 
 _ANIMATE_CHOICES = frozenset({'flow', 'pulse', 'steps'})
@@ -2908,6 +3287,30 @@ def doc_co(args):
                 co[a] = args[i].strip().lower()
             else:
                 co[a] = 'flow'
+        elif spec_kind == 'emit-dsl':
+            if eq_val is not None:
+                co[a] = eq_val or '-'
+            elif i + 1 < len(args) and args[i + 1] == '-':
+                i += 1
+                co[a] = '-'
+            elif i + 1 < len(args) and not _is_cli_flag(args[i + 1]):
+                nxt = args[i + 1]
+                nxt_p = pathlib.Path(nxt)
+                has_more_pos = (i + 2 < len(args) and not _is_cli_flag(args[i + 2]))
+                is_target_path = (
+                    nxt.lower().endswith('.ve')
+                    or nxt_p.is_dir()
+                    or not nxt_p.is_file()
+                    or bool(specs)
+                    or has_more_pos
+                )
+                if is_target_path:
+                    i += 1
+                    co[a] = nxt
+                else:
+                    co[a] = '-'
+            else:
+                co[a] = '-'
         elif spec_kind in ('diff', 'visual-diff', 'visual-diff-dir'):
             if spec_kind == 'visual-diff-dir':
                 pair_hint = '<baseline_dir> <candidate_dir>'

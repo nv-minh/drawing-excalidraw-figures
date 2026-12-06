@@ -1,24 +1,25 @@
 #!/usr/bin/env python3
-"""Draw REAL Excalidraw figures from a short JSON spec file.
+"""Draw REAL Excalidraw figures from a short JSON, YAML, or compact .ve DSL spec file.
 
-    python3 scripts/ve.py <spec.json> [spec2.json ...] [--out DIR] [--col N] [--lib file.excalidrawlib] [--open]
-    python3 scripts/ve.py <spec.json> [--style sketch|clean|blueprint] [--target article|docs|slide|wide]
-    python3 scripts/ve.py <spec.json> [--palette default|warm|slate|ocean|pastel|PATH] [--scale N]
-    python3 scripts/ve.py <spec.json> [--transparent] [--frameless] [--standalone-svg] [--svg-only|--no-png]
-    python3 scripts/ve.py <spec.json> [--validate|--dry-run] [--strict] [--json] [--watch]
-    python3 scripts/ve.py <spec.json> --fix [--fix-in-place|-o PATH] [--fix-aggressive] [--dry-run] [--json]
-    python3 scripts/ve.py <spec.json> --daemon [--daemon-idle-timeout 300] | --daemon-start|--daemon-stop|--daemon-status
-    python3 scripts/ve.py --sync-md <doc.md> [...] [--assets-dir DIR] [--include-mermaid] [--md-format png|svg] [--check] [--dry-run] [--force] [--collapse-source]
-    python3 scripts/ve.py <input> --from mermaid|compose|sql|k8s|gha|prisma|openapi|terraform|auto [--emit-spec PATH|-] [--out DIR] [--dry-run]
+    python3 scripts/ve.py <spec.json|spec.yaml|spec.ve> [...] [--out DIR] [--col N] [--config PATH] [--lib file.excalidrawlib] [--open]
+    python3 scripts/ve.py <spec> [--style sketch|clean|blueprint] [--target article|docs|slide|wide|og]
+    python3 scripts/ve.py <spec> [--palette default|warm|slate|ocean|pastel|PATH] [--scale N]
+    python3 scripts/ve.py <spec> [--transparent] [--frameless] [--standalone-svg] [--interactive] [--svg-only|--no-png]
+    python3 scripts/ve.py <spec> [--validate|--dry-run] [--strict] [--json] [--watch] [--emit-dsl [PATH|-]]
+    python3 scripts/ve.py <spec> --fix [--fix-in-place|-o PATH] [--fix-aggressive] [--dry-run] [--json]
+    python3 scripts/ve.py <spec> --daemon [--daemon-idle-timeout 300] | --daemon-start|--daemon-stop|--daemon-status
+    python3 scripts/ve.py --sync-md <doc.md> [...] [--assets-dir DIR] [--include-mermaid] [--md-format png|svg] [--md-dialect github|obsidian|slidev|marp|docusaurus] [--check] [--dry-run] [--force] [--collapse-source]
+    python3 scripts/ve.py <input> --from mermaid|compose|sql|k8s|gha|prisma|openapi|terraform|otel|excalidraw|drawio|dot|dbml|auto [--emit-spec PATH|-] [--emit-dsl [PATH|-]] [--out DIR] [--dry-run]
     python3 scripts/ve.py --diff <old> <new> [--from FMT] [--diff-hide-unchanged] [--diff-title T] [--emit-spec PATH|-] [--dry-run]
     python3 scripts/ve.py --diff-git <revA..revB:path> [--diff-hide-unchanged] [--emit-spec PATH|-] [--dry-run]
-    python3 scripts/ve.py <spec.json> --sync-layout <file.excalidraw> [--in-place|-o PATH] [--no-sync-size] [--detach-relative] [--dry-run]
-    python3 scripts/ve.py <spec.json> --steps [--steps-dim] [--steps-html|--no-steps-html] [--steps-pptx [--pptx-theme light|dark] [--pptx-aspect 16:9|4:3]] [--animate [flow|pulse|steps]] [--out DIR]
-    python3 scripts/ve.py --scan <repo_dir> [--scan-render] [--scan-max-modules 14] [--scan-diagrams overview,erd] [-o DIR] [--dry-run] [--json]
-    python3 scripts/ve.py --audit-visual <light.png> [dark.png] [--json]   |   <spec.json> --audit-visual [--strict] [--json]
+    python3 scripts/ve.py <spec> --sync-layout <file.excalidraw> [--in-place|-o PATH] [--no-sync-size] [--detach-relative] [--dry-run]
+    python3 scripts/ve.py <spec> --steps [--steps-dim] [--steps-html|--no-steps-html] [--steps-pptx [--pptx-theme light|dark] [--pptx-aspect 16:9|4:3]] [--steps-apng] [--steps-gif] [--anim-delay MS] [--animate [flow|pulse|steps]] [--out DIR]
+    python3 scripts/ve.py --scan <repo_dir> [--scan-render] [--scan-html] [--scan-max-modules 14] [--scan-diagrams overview,erd] [-o DIR] [--dry-run] [--json]
+    python3 scripts/ve.py --upgrade-dir <repo_dir> [--out DIR] [--upgrade-preview] [--upgrade-fix] [--max-preview 20] [--dry-run] [--json]
+    python3 scripts/ve.py --audit-visual <light.png> [dark.png] [--json]   |   <spec> --audit-visual [--strict] [--json]
     python3 scripts/ve.py --visual-diff <baseline.png> <current.png> [-o diff.png] [--visual-tol 8] [--visual-max-diff 0.5] [--json]
     python3 scripts/ve.py --visual-diff-dir <baseline_dir> <candidate_dir> [--out-diff-dir DIR] [--visual-diff-threshold 0.5] [--visual-tol 8] [--json]
-    python3 scripts/ve.py <spec.json> --studio [--port 4321] [--style S] [--palette P] [--open]
+    python3 scripts/ve.py <spec> --studio [--port 4321] [--style S] [--palette P] [--open]
     python3 scripts/ve.py --check            check Python, Node, bundle freshness, Playwright, Chromium
     python3 scripts/ve.py --icons            list the available brand logos and vector icons
     python3 scripts/ve.py --presets          list the 17-domain technical presets for `t: "node"`
@@ -58,7 +59,7 @@ from ve_core import (  # noqa: E402, F401
     _dau, _duong, _engine_icons, _hachure_ro, _khung, _kiem_goc, _load_labels, _mau_nhan,
     _obstacles, _seq_actor_spec, _tach_files, _tag_group, _ten, _tuong_phan, _xuyen,
     apply_ctx_to_module, build_spec, cao_chu, cat, chet, ctx_from_module, default_palette,
-    dich, els0_nhan, file_nhan, lui, m_ai, m_axis, m_badge, m_bar, m_boundary, m_brace, m_bubble,
+    dich, els0_nhan, extract_element_meta, file_nhan, lui, m_ai, m_axis, m_badge, m_bar, m_boundary, m_brace, m_bubble,
     m_bucket, m_bus, m_c4, m_cache, m_card, m_cells, m_check, m_cloud, m_cloudzone, m_cluster,
     m_code, m_cross, m_db, m_doc, m_donut, m_eip, m_end, m_entity, m_flow, m_frame, m_funnel,
     m_gantt, m_gateway, m_grid, m_group, m_icon, m_k8s, m_lake, m_lanes, m_ledger, m_legend,
@@ -66,7 +67,7 @@ from ve_core import (  # noqa: E402, F401
     m_rack, m_repo, m_ring, m_row, m_sankey, m_sequence, m_service, m_span, m_stack, m_start,
     m_state, m_steps, m_sticky, m_swimlane, m_table, m_trace, m_tree, m_uml, m_window,
     m_wireframe, mau, mep, nap, nen,
-    rong_chu, rut_nhan, tam,
+    rong_chu, rut_nhan, tam, validate_link, validate_tooltip,
 )
 from ve_lint import (  # noqa: E402, F401
     DIAGNOSTIC_CODES, DO, PAYLOAD, Diagnostic, _FILL_BY_HEX, _QUY_MO, _QUY_MO_RE, _SO_RE,
