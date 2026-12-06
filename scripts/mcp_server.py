@@ -15,9 +15,11 @@ Exposed MCP tools:
   1. `validate_spec`   — schema + build + static geometric lint (zero Chromium)
   2. `search_presets`  — search all 258 presets (+85 aliases), 194 brand logos, 188 icons, 20 families
   3. `import_source`   — convert Mermaid / Compose / SQL / K8s / GHA / Prisma / OpenAPI / Terraform to spec JSON
-  4. `render_diagram`  — isolated `RenderContext` render via `ve_render.render_spec` (supports SVG `animate`)
+  4. `render_diagram`  — isolated `RenderContext` render via `ve_render.render_spec` (supports `animate` & `audit_visual`)
   5. `autofix_spec`    — iteratively auto-repair geometric lint warnings without Chromium
   6. `diff_diagrams`   — color-coded architecture diff spec, structured summary, and Markdown report
+  7. `scan_repository` — zero-dependency repo-to-architecture Living Architecture Pack generator
+  8. `audit_visual`    — pixel-level Visual QA probe for single PNG or Light/Dark PNG pair
 """
 from __future__ import annotations
 
@@ -41,7 +43,9 @@ import ve_diff as VDIFF  # noqa: E402
 import ve_importers as VI  # noqa: E402
 import ve_lint as _vl  # noqa: E402
 import ve_render as _vr  # noqa: E402
+import ve_scanner as VSCAN  # noqa: E402
 import ve_schema as VS  # noqa: E402
+import ve_visual_qa as VVQA  # noqa: E402
 from ve_core import STYLES, Loi, RenderContext, build_spec  # noqa: E402
 
 SERVER_NAME = 'drawing-excalidraw-figures'
@@ -233,6 +237,11 @@ TOOLS: list[dict] = [
                     'default': True,
                     'description': 'Include the raw SVG string in the JSON response.',
                 },
+                'audit_visual': {
+                    'type': 'boolean',
+                    'default': False,
+                    'description': 'Run pixel-level Visual QA audit on rendered Light/Dark PNGs and include visualAudit in the response.',
+                },
             },
             'required': ['spec'],
         },
@@ -308,6 +317,63 @@ TOOLS: list[dict] = [
                     'description': 'Optional title for the diff diagram and Markdown report.',
                 },
             },
+        },
+    },
+    {
+        'name': 'scan_repository',
+        'description': (
+            'Scan a local code repository (100% pure Python, zero Chromium) to extract tech stack, '
+            'module dependencies, and infra/schema artifacts into a validated Living Architecture Pack '
+            '(overview, module-deps, erd, ci-cd, infra, api) plus an ARCHITECTURE.md index.'
+        ),
+        'inputSchema': {
+            'type': 'object',
+            'properties': {
+                'repo_dir': {
+                    'type': 'string',
+                    'description': 'Path to a local repository directory within allowed scan roots.',
+                },
+                'max_modules': {
+                    'type': 'integer',
+                    'minimum': 2,
+                    'maximum': 40,
+                    'default': 14,
+                    'description': 'Maximum nodes in the module-deps DAG before grouping by package (clamped 2..40).',
+                },
+                'include_diagrams': {
+                    'type': 'array',
+                    'items': {'type': 'string', 'enum': list(VSCAN.VALID_DIAGRAM_SLUGS)},
+                    'description': 'Optional subset of diagram slugs to generate (overview, module-deps, erd, ci-cd, infra, api).',
+                },
+                'include_specs': {
+                    'type': 'boolean',
+                    'default': True,
+                    'description': 'Include full generated diagram spec JSON objects in the response.',
+                },
+            },
+            'required': ['repo_dir'],
+        },
+    },
+    {
+        'name': 'audit_visual',
+        'description': (
+            'Run pixel-level Visual QA audit (edge clipping, whitespace, margin balance, real rendered '
+            'WCAG 2.1 contrast, and 0-100 score) on a single rendered PNG or a Light/Dark PNG pair '
+            '(100% pure Python, zero Pillow/Chromium).'
+        ),
+        'inputSchema': {
+            'type': 'object',
+            'properties': {
+                'light_png': {
+                    'type': 'string',
+                    'description': 'Path to a rendered PNG (or the light-theme PNG when auditing a Light/Dark pair).',
+                },
+                'dark_png': {
+                    'type': 'string',
+                    'description': 'Optional path to the dark-theme PNG to audit as a Light/Dark pair.',
+                },
+            },
+            'required': ['light_png'],
         },
     },
 ]
@@ -553,9 +619,9 @@ def _tool_import_source(args: dict) -> tuple[dict, bool]:
     }, bool(errs)
 
 
-def _mcp_allowed_out_roots() -> tuple[list[pathlib.Path], list[pathlib.Path]]:
-    """Return `(resolved_roots, raw_roots)` permitted for MCP `render_diagram` `out_dir`."""
-    env_roots = os.environ.get('VE_MCP_ALLOWED_OUT_ROOTS', '').strip()
+def _mcp_allowed_roots_from_env(env_var: str) -> tuple[list[pathlib.Path], list[pathlib.Path]]:
+    """Return `(resolved_roots, raw_roots)` permitted by `env_var` (or safe workspace/temp defaults)."""
+    env_roots = os.environ.get(env_var, '').strip()
     raw_candidates: list[pathlib.Path] = []
     if env_roots:
         for entry in env_roots.split(os.pathsep):
@@ -580,6 +646,32 @@ def _mcp_allowed_out_roots() -> tuple[list[pathlib.Path], list[pathlib.Path]]:
             seen.add(r)
             resolved_roots.append(r)
     return resolved_roots, raw_candidates
+
+
+def _mcp_allowed_out_roots() -> tuple[list[pathlib.Path], list[pathlib.Path]]:
+    """Return `(resolved_roots, raw_roots)` permitted for MCP `render_diagram` `out_dir` and `audit_visual`."""
+    return _mcp_allowed_roots_from_env('VE_MCP_ALLOWED_OUT_ROOTS')
+
+
+def _mcp_allowed_scan_roots() -> tuple[list[pathlib.Path], list[pathlib.Path]]:
+    """Return `(resolved_roots, raw_roots)` permitted for MCP `scan_repository` `repo_dir`."""
+    return _mcp_allowed_roots_from_env('VE_MCP_ALLOWED_SCAN_ROOTS')
+
+
+def _mcp_sensitive_home_prefixes() -> list[pathlib.Path]:
+    """Return sensitive credential/key subdirectories under the current user's home directory."""
+    out: list[pathlib.Path] = []
+    try:
+        home = pathlib.Path.home().resolve()
+    except (RuntimeError, OSError):
+        return out
+    for rel in ('.ssh', '.gnupg', '.aws', '.kube', '.docker', '.azure', '.config/gcloud'):
+        cand = home / rel
+        try:
+            out.append(cand.resolve())
+        except OSError:
+            out.append(cand)
+    return out
 
 
 def _is_ancestor_or_equal(cand: pathlib.Path, roots: list[pathlib.Path]) -> bool:
@@ -622,7 +714,11 @@ def _validate_mcp_out_dir(raw_out_dir) -> pathlib.Path:
     expanded = pathlib.Path(raw_out_dir).expanduser()
     raw_abs = expanded if expanded.is_absolute() else (pathlib.Path.cwd() / expanded)
 
-    # Reject direct symlink target immediately (even if pointing inside allowed root)
+    resolved_roots, raw_roots = _mcp_allowed_out_roots()
+    if not resolved_roots:
+        raise ValueError('VE_MCP_ALLOWED_OUT_ROOTS contains no valid directories')
+
+    # Reject direct symlink target unless it is an allowed OS root alias (e.g. macOS `/tmp` -> `/private/tmp`)
     try:
         st_direct = os.lstat(raw_abs)
     except FileNotFoundError:
@@ -630,7 +726,8 @@ def _validate_mcp_out_dir(raw_out_dir) -> pathlib.Path:
     except OSError as exc:
         raise ValueError(f'invalid out_dir {raw_out_dir!r}: {exc}') from exc
     if st_direct is not None and stat.S_ISLNK(st_direct.st_mode):
-        raise ValueError(f'refusing to write outputs to symlink out_dir: {raw_out_dir}')
+        if not _is_ancestor_or_equal(raw_abs, raw_roots):
+            raise ValueError(f'refusing to write outputs to symlink out_dir: {raw_out_dir}')
 
     resolved = raw_abs.resolve()
     if resolved == pathlib.Path('/') or (resolved.drive and resolved == pathlib.Path(resolved.anchor)):
@@ -648,9 +745,6 @@ def _validate_mcp_out_dir(raw_out_dir) -> pathlib.Path:
                 continue
             raise ValueError(f'refusing to write outputs inside restricted system directory: {resolved}')
 
-    resolved_roots, raw_roots = _mcp_allowed_out_roots()
-    if not resolved_roots:
-        raise ValueError('VE_MCP_ALLOWED_OUT_ROOTS contains no valid directories')
     if not any(resolved == root or resolved.is_relative_to(root) for root in resolved_roots):
         raise ValueError(f'out_dir {resolved} is outside allowed MCP output roots')
 
@@ -674,11 +768,170 @@ def _validate_mcp_out_dir(raw_out_dir) -> pathlib.Path:
             except OSError as exc:
                 raise ValueError(f'invalid out_dir component {cur}: {exc}') from exc
             if stat.S_ISLNK(st_cur.st_mode):
-                if cur == raw_abs or not _is_ancestor_or_equal(cur, root_ancestors):
+                if (cur == raw_abs and not _is_ancestor_or_equal(raw_abs, raw_roots)) or not _is_ancestor_or_equal(cur, root_ancestors):
                     raise ValueError(f'refusing to traverse symlink in out_dir: {cur}')
 
     if resolved.exists() and not resolved.is_dir():
         raise ValueError(f'out_dir exists and is not a directory: {resolved}')
+    return resolved
+
+
+def _validate_mcp_scan_dir(raw_repo_dir) -> pathlib.Path:
+    """Validate and confine MCP `scan_repository` `repo_dir` against system paths, secrets, symlinks, and escape."""
+    if not isinstance(raw_repo_dir, str) or not raw_repo_dir.strip():
+        raise ValueError('repo_dir must be a non-empty string path')
+    if '\x00' in raw_repo_dir:
+        raise ValueError('repo_dir contains NUL byte')
+    if _MCP_WIN_FORBIDDEN_RE.match(raw_repo_dir.strip()):
+        raise ValueError(f'refusing to scan restricted system directory: {raw_repo_dir}')
+
+    expanded = pathlib.Path(raw_repo_dir).expanduser()
+    raw_abs = expanded if expanded.is_absolute() else (pathlib.Path.cwd() / expanded)
+
+    resolved_roots, raw_roots = _mcp_allowed_scan_roots()
+    if not resolved_roots:
+        raise ValueError('VE_MCP_ALLOWED_SCAN_ROOTS contains no valid directories')
+
+    try:
+        st_direct = os.lstat(raw_abs)
+    except FileNotFoundError as exc:
+        raise ValueError(f'repo_dir does not exist: {raw_repo_dir}') from exc
+    except OSError as exc:
+        raise ValueError(f'invalid repo_dir {raw_repo_dir!r}: {exc}') from exc
+    if stat.S_ISLNK(st_direct.st_mode):
+        if not _is_ancestor_or_equal(raw_abs, raw_roots):
+            raise ValueError(f'refusing to scan symlink repo_dir: {raw_repo_dir}')
+    elif not stat.S_ISDIR(st_direct.st_mode):
+        raise ValueError(f'repo_dir is not a directory: {raw_repo_dir}')
+
+    resolved = raw_abs.resolve()
+    if resolved == pathlib.Path('/') or (resolved.drive and resolved == pathlib.Path(resolved.anchor)):
+        raise ValueError('refusing to scan filesystem root')
+
+    temp_root = pathlib.Path(tempfile.gettempdir()).resolve()
+    in_system_temp = (
+        temp_root not in (pathlib.Path('/var'), pathlib.Path('/private/var'))
+        and (resolved == temp_root or resolved.is_relative_to(temp_root))
+    )
+    for forbidden in _MCP_FORBIDDEN_OUT_PREFIXES:
+        if resolved == forbidden or resolved.is_relative_to(forbidden):
+            if forbidden in (pathlib.Path('/var'), pathlib.Path('/private/var')) and in_system_temp:
+                continue
+            raise ValueError(f'refusing to scan restricted system directory: {resolved}')
+
+    try:
+        home_resolved = pathlib.Path.home().resolve()
+    except (RuntimeError, OSError):
+        home_resolved = None
+    if home_resolved is not None and (resolved == home_resolved or home_resolved.is_relative_to(resolved)):
+        raise ValueError(f'refusing to scan home directory or ancestor: {resolved}')
+
+    for secret_dir in _mcp_sensitive_home_prefixes():
+        if resolved == secret_dir or resolved.is_relative_to(secret_dir) or secret_dir.is_relative_to(resolved):
+            raise ValueError(f'refusing to scan restricted credential directory or ancestor: {resolved}')
+
+    if not any(resolved == root or resolved.is_relative_to(root) for root in resolved_roots):
+        raise ValueError(f'repo_dir {resolved} is outside allowed MCP scan roots')
+
+    root_ancestors = raw_roots + resolved_roots
+    parts = raw_abs.parts
+    if parts:
+        cur = pathlib.Path(parts[0])
+        for part in parts[1:]:
+            if part == '..':
+                cur = cur.parent
+                continue
+            if part == '.':
+                continue
+            cur = cur / part
+            try:
+                st_cur = os.lstat(cur)
+            except FileNotFoundError:
+                break
+            except OSError as exc:
+                raise ValueError(f'invalid repo_dir component {cur}: {exc}') from exc
+            if stat.S_ISLNK(st_cur.st_mode):
+                if (cur == raw_abs and not _is_ancestor_or_equal(raw_abs, raw_roots)) or not _is_ancestor_or_equal(cur, root_ancestors):
+                    raise ValueError(f'refusing to traverse symlink in repo_dir: {cur}')
+
+    if not resolved.is_dir():
+        raise ValueError(f'repo_dir is not a directory: {resolved}')
+    return resolved
+
+
+def _validate_mcp_png_path(raw_png_path, *, label: str = 'light_png') -> pathlib.Path:
+    """Validate and confine MCP `audit_visual` PNG file paths against non-PNGs, symlinks, and root escape."""
+    if not isinstance(raw_png_path, str) or not raw_png_path.strip():
+        raise ValueError(f'{label} must be a non-empty string path')
+    if '\x00' in raw_png_path:
+        raise ValueError(f'{label} contains NUL byte')
+    if _MCP_WIN_FORBIDDEN_RE.match(raw_png_path.strip()):
+        raise ValueError(f'refusing to read restricted system path for {label}: {raw_png_path}')
+    if pathlib.Path(raw_png_path.strip()).suffix.lower() != '.png':
+        raise ValueError(f'{label} must have a .png file extension: {raw_png_path}')
+
+    expanded = pathlib.Path(raw_png_path).expanduser()
+    raw_abs = expanded if expanded.is_absolute() else (pathlib.Path.cwd() / expanded)
+
+    try:
+        st_direct = os.lstat(raw_abs)
+    except FileNotFoundError as exc:
+        raise ValueError(f'{label} does not exist: {raw_png_path}') from exc
+    except OSError as exc:
+        raise ValueError(f'invalid {label} {raw_png_path!r}: {exc}') from exc
+    if stat.S_ISLNK(st_direct.st_mode):
+        raise ValueError(f'refusing to read symlink {label}: {raw_png_path}')
+    if not stat.S_ISREG(st_direct.st_mode):
+        raise ValueError(f'{label} is not a regular file: {raw_png_path}')
+
+    resolved = raw_abs.resolve()
+    if resolved.suffix.lower() != '.png':
+        raise ValueError(f'{label} must resolve to a .png file: {resolved}')
+
+    temp_root = pathlib.Path(tempfile.gettempdir()).resolve()
+    in_system_temp = (
+        temp_root not in (pathlib.Path('/var'), pathlib.Path('/private/var'))
+        and (resolved == temp_root or resolved.is_relative_to(temp_root))
+    )
+    for forbidden in _MCP_FORBIDDEN_OUT_PREFIXES:
+        if resolved == forbidden or resolved.is_relative_to(forbidden):
+            if forbidden in (pathlib.Path('/var'), pathlib.Path('/private/var')) and in_system_temp:
+                continue
+            raise ValueError(f'refusing to read restricted system path for {label}: {resolved}')
+
+    for secret_dir in _mcp_sensitive_home_prefixes():
+        if resolved == secret_dir or resolved.is_relative_to(secret_dir):
+            raise ValueError(f'refusing to read restricted credential path for {label}: {resolved}')
+
+    resolved_roots, raw_roots = _mcp_allowed_out_roots()
+    if not resolved_roots:
+        raise ValueError('VE_MCP_ALLOWED_OUT_ROOTS contains no valid directories')
+    if not any(resolved == root or resolved.is_relative_to(root) for root in resolved_roots):
+        raise ValueError(f'{label} {resolved} is outside allowed MCP roots')
+
+    root_ancestors = raw_roots + resolved_roots
+    parts = raw_abs.parts
+    if parts:
+        cur = pathlib.Path(parts[0])
+        for part in parts[1:]:
+            if part == '..':
+                cur = cur.parent
+                continue
+            if part == '.':
+                continue
+            cur = cur / part
+            try:
+                st_cur = os.lstat(cur)
+            except FileNotFoundError:
+                break
+            except OSError as exc:
+                raise ValueError(f'invalid {label} component {cur}: {exc}') from exc
+            if stat.S_ISLNK(st_cur.st_mode):
+                if cur == raw_abs or not _is_ancestor_or_equal(cur, root_ancestors):
+                    raise ValueError(f'refusing to traverse symlink in {label}: {cur}')
+
+    if not resolved.is_file():
+        raise ValueError(f'{label} does not exist as a regular file: {resolved}')
     return resolved
 
 
@@ -720,6 +973,7 @@ def _tool_render_diagram(args: dict) -> tuple[dict, bool]:
     standalone = bool(args.get('standalone', False))
     svg_only = bool(args.get('svg_only', False))
     include_svg = bool(args.get('include_svg', True))
+    do_audit_visual = bool(args.get('audit_visual', False))
 
     raw_animate = args.get('animate')
     if raw_animate is not None:
@@ -804,6 +1058,20 @@ def _tool_render_diagram(args: dict) -> tuple[dict, bool]:
                 payload[k] = rec[k]
         if include_svg and rec.get('svg') is not None:
             payload['svg'] = rec['svg']
+        if do_audit_visual and not dry_run and not svg_only:
+            rec_outputs = rec.get('outputs') or {}
+            lp = rec_outputs.get('lightPng')
+            dp = rec_outputs.get('darkPng')
+            if lp and dp and pathlib.Path(lp).is_file() and pathlib.Path(dp).is_file():
+                try:
+                    vqa = VVQA.audit_diagram_pair(lp, dp)
+                    payload['visualAudit'] = vqa
+                    if strict and not vqa.get('ok'):
+                        payload['ok'] = False
+                        for iss in vqa.get('issues') or ():
+                            payload['errors'].append(f'visual QA: {iss}')
+                except (ValueError, OSError) as exc:
+                    payload['warnings'].append(f'visual QA failed: {exc}')
         return payload, False
     finally:
         if tmp_obj is not None:
@@ -930,6 +1198,75 @@ def _tool_diff_diagrams(args: dict) -> tuple[dict, bool]:
     }, False
 
 
+def _tool_scan_repository(args: dict) -> tuple[dict, bool]:
+    if 'repo_dir' not in args:
+        return {'ok': False, 'errors': ['missing required argument: repo_dir']}, True
+    try:
+        safe_repo = _validate_mcp_scan_dir(args['repo_dir'])
+    except ValueError as exc:
+        return {'ok': False, 'errors': [str(exc)]}, True
+
+    raw_max = args.get('max_modules', VSCAN.DEFAULT_MAX_MODULES)
+    if isinstance(raw_max, bool) or not isinstance(raw_max, int):
+        return {'ok': False, 'errors': ['max_modules must be an integer']}, True
+    max_modules = max(2, min(40, raw_max))
+
+    raw_inc = args.get('include_diagrams')
+    include_diagrams = None
+    if raw_inc is not None:
+        if not isinstance(raw_inc, list) or not all(isinstance(x, str) for x in raw_inc):
+            return {'ok': False, 'errors': ['include_diagrams must be an array of diagram slug strings']}, True
+        include_diagrams = raw_inc
+
+    include_specs = bool(args.get('include_specs', True))
+
+    try:
+        res = VSCAN.scan_repository(
+            safe_repo,
+            max_modules=max_modules,
+            include_diagrams=include_diagrams,
+        )
+    except Loi as exc:
+        msg = str(exc)[2:] if str(exc).startswith('✗ ') else str(exc)
+        return {'ok': False, 'errors': [msg]}, True
+    except (Exception, SystemExit) as exc:
+        return {'ok': False, 'errors': [f'{type(exc).__name__}: {exc}']}, True
+
+    return {
+        'ok': True,
+        'inventory': res.inventory.to_dict(),
+        'diagramSlugs': list(res.diagrams.keys()),
+        'sources': dict(res.sources),
+        'diagrams': dict(res.diagrams) if include_specs else {},
+        'markdownIndex': res.format_markdown_index(),
+        'warnings': list(res.warnings),
+        'elapsedMs': round(res.elapsed_ms, 2),
+    }, False
+
+
+def _tool_audit_visual(args: dict) -> tuple[dict, bool]:
+    if 'light_png' not in args:
+        return {'ok': False, 'errors': ['missing required argument: light_png']}, True
+    try:
+        light_path = _validate_mcp_png_path(args['light_png'], label='light_png')
+        dark_path = None
+        if args.get('dark_png') is not None:
+            dark_path = _validate_mcp_png_path(args['dark_png'], label='dark_png')
+    except ValueError as exc:
+        return {'ok': False, 'errors': [str(exc)]}, True
+
+    try:
+        if dark_path is not None:
+            report = VVQA.audit_diagram_pair(light_path, dark_path)
+            return report, False
+        res = VVQA.audit_png(light_path)
+        return res.to_dict(), False
+    except (ValueError, OSError) as exc:
+        return {'ok': False, 'errors': [str(exc)]}, True
+    except (Exception, SystemExit) as exc:
+        return {'ok': False, 'errors': [f'{type(exc).__name__}: {exc}']}, True
+
+
 # ───────────────────────── MCP JSON-RPC Server Core ─────────────────────────
 class MCPServer:
     """Pure-Python JSON-RPC 2.0 MCP protocol handler (testable both in-process and over stdio)."""
@@ -1021,6 +1358,10 @@ class MCPServer:
                         payload, is_err = _tool_autofix_spec(targs)
                     elif tname == 'diff_diagrams':
                         payload, is_err = _tool_diff_diagrams(targs)
+                    elif tname == 'scan_repository':
+                        payload, is_err = _tool_scan_repository(targs)
+                    elif tname == 'audit_visual':
+                        payload, is_err = _tool_audit_visual(targs)
                     else:  # pragma: no cover
                         return self._err(req_id, -32602, f'Unknown tool: {tname!r}')
                 except (Exception, SystemExit) as exc:

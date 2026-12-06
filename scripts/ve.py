@@ -13,7 +13,10 @@
     python3 scripts/ve.py --diff <old> <new> [--from FMT] [--diff-hide-unchanged] [--diff-title T] [--emit-spec PATH|-] [--dry-run]
     python3 scripts/ve.py --diff-git <revA..revB:path> [--diff-hide-unchanged] [--emit-spec PATH|-] [--dry-run]
     python3 scripts/ve.py <spec.json> --sync-layout <file.excalidraw> [--in-place|-o PATH] [--no-sync-size] [--detach-relative] [--dry-run]
-    python3 scripts/ve.py <spec.json> --steps [--steps-dim] [--steps-html|--no-steps-html] [--animate [flow|pulse|steps]] [--out DIR]
+    python3 scripts/ve.py <spec.json> --steps [--steps-dim] [--steps-html|--no-steps-html] [--steps-pptx [--pptx-theme light|dark] [--pptx-aspect 16:9|4:3]] [--animate [flow|pulse|steps]] [--out DIR]
+    python3 scripts/ve.py --scan <repo_dir> [--scan-render] [--scan-max-modules 14] [--scan-diagrams overview,erd] [-o DIR] [--dry-run] [--json]
+    python3 scripts/ve.py --audit-visual <light.png> [dark.png] [--json]   |   <spec.json> --audit-visual [--strict] [--json]
+    python3 scripts/ve.py --visual-diff <baseline.png> <current.png> [-o diff.png] [--visual-tol 8] [--visual-max-diff 0.5] [--json]
     python3 scripts/ve.py <spec.json> --studio [--port 4321] [--style S] [--palette P] [--open]
     python3 scripts/ve.py --check            check Python, Node, bundle freshness, Playwright, Chromium
     python3 scripts/ve.py --icons            list the available brand logos and vector icons

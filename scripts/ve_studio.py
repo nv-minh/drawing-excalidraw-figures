@@ -1,20 +1,27 @@
-"""Zero-dependency Live Preview Studio v2 for `scripts/ve.py --studio`.
+"""Zero-dependency Live Preview Studio v3 for `scripts/ve.py --studio`.
 
 Runs a local `http.server.ThreadingHTTPServer` bound to `127.0.0.1` serving:
-  - `GET /`            Self-contained Studio v2 HTML UI: Light / Dark / Split side-by-side
-                       view mode using exact `engine/theme.py` CSS tokens, style & palette
-                       pickers, synchronized pan/zoom, click-to-jump SVG hit overlay,
-                       direct drag-to-move with live delta badge & undo stack, searchable
-                       preset picker (258 presets + 85 aliases), expandable lint panel,
-                       SVG/Excalidraw/JSON downloads, and live JSON editor with Save.
-  - `GET /api/state`   Current render state snapshot JSON (including `node_map`).
-  - `GET /api/spec`    Current spec JSON.
-  - `GET /api/presets` Search 258 technical presets & 85 aliases (`?q=...&domain=...&limit=...`).
-  - `POST /api/render` Update `style`, `palette`, or ad-hoc `spec` JSON and re-render.
-  - `POST /api/move`   Move/resize a spec element by `(dx, dy)` and return updated JSON + SVG.
-  - `POST /api/save`   Write the current spec back to the launched JSON spec file on disk.
-  - `GET /events`      Server-Sent Events stream pushing version updates on file changes.
-  - `GET /fonts/<f>`   Local repo WOFF2 fonts (`Patrick Hand`, `Nunito`, `IBM Plex Mono`).
+  - `GET /`               Self-contained Studio v3 HTML UI: Light / Dark / Split side-by-side
+                          view mode using exact `engine/theme.py` CSS tokens, style & palette
+                          pickers, synchronized pan/zoom, click-to-jump SVG hit overlay,
+                          direct drag-to-move & corner resize handles (`nw`/`ne`/`sw`/`se`)
+                          with live delta/`W×H` badge & undo stack, Floating Quick Inspector
+                          for live shape properties, 1-click Auto-Fix button with toast,
+                          New from Template / Code Import modal, searchable preset picker
+                          (258 presets + 85 aliases), expandable lint panel, SVG/Excalidraw/JSON
+                          downloads, and live JSON editor with Save.
+  - `GET /api/state`      Current render state snapshot JSON (including `node_map`).
+  - `GET /api/spec`       Current spec JSON.
+  - `GET /api/presets`    Search 258 technical presets & 85 aliases (`?q=...&domain=...&limit=...`).
+  - `GET /api/templates`  List all 35 built-in `examples/*.json` templates or fetch one (`?name=<slug>`).
+  - `POST /api/render`    Update `style`, `palette`, or ad-hoc `spec` JSON and re-render.
+  - `POST /api/move`      Move/resize a spec element by `(dx, dy, w?, h?)` and return updated JSON + SVG.
+  - `POST /api/update_item` Update allowlisted shape properties (`label`, `t`, `sub`, `c`, `fill`, `dashed`, `icon`, `w`, `h`).
+  - `POST /api/autofix`   Run `ve_autofix.autofix_spec` on the active spec and re-render.
+  - `POST /api/import`    Convert Mermaid/Compose/SQL/K8s/GHA/Prisma/OpenAPI/Terraform into live spec.
+  - `POST /api/save`      Write the current spec back to the launched JSON spec file on disk.
+  - `GET /events`         Server-Sent Events stream pushing version updates on file changes.
+  - `GET /fonts/<f>`      Local repo WOFF2 fonts (`Patrick Hand`, `Nunito`, `IBM Plex Mono`).
 
 Playwright's synchronous browser pages are owned by a single dedicated worker thread
 so concurrent HTTP/SSE/watcher threads never violate greenlet thread affinity.
@@ -39,8 +46,10 @@ from http import HTTPStatus
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import parse_qs, urlparse
 
+import ve_autofix as VAF
 import ve_components as VC
 import ve_core as _vc
+import ve_importers as VI
 import ve_lint as _vl
 import ve_render as _vr
 import ve_schema as VS
@@ -247,6 +256,9 @@ def build_node_map(
                 raw_lbl = entry[3]
         label = str(raw_lbl).replace('\n', ' ').strip() or fid
 
+        can_w, can_h = VSYNC._supports_size_update(item)
+        can_resize_w = bool(is_movable and can_w)
+        can_resize_h = bool(is_movable and can_h)
         node_map[fid] = {
             'x': round(bx, 2),
             'y': round(by, 2),
@@ -255,9 +267,18 @@ def build_node_map(
             'svgX': round(bx - origin_x + 16.0, 2),
             'svgY': round(by - origin_y + 16.0, 2),
             'line': int(line_map.get(fid, 0)),
+            't': t,
             'kind': kind,
             'label': label,
+            'sub': str(item.get('sub') or ''),
+            'c': str(item.get('color') or ''),
+            'fill': str(item.get('fill') or ''),
+            'dashed': bool(item.get('dashed', False)),
+            'icon': str(item.get('icon') or item.get('logo') or ''),
             'movable': bool(is_movable),
+            'resizable': bool(can_resize_w or can_resize_h),
+            'resizableW': can_resize_w,
+            'resizableH': can_resize_h,
         }
     return node_map
 
@@ -346,6 +367,315 @@ def search_presets_catalog(query: str = '', *, domain: str = '', limit: int = 40
     }
 
 
+# ───────────────────────── Studio v3 Item Patch, Templates & Import Helpers ─────────────────────────
+_ALLOWED_ITEM_PATCH_KEYS = frozenset({
+    'label', 'text', 't', 'sub', 'c', 'color', 'fill', 'dashed', 'icon', 'w', 'h',
+})
+_VALID_COLOR_TOKENS = frozenset(_vc.MAU.keys()) | frozenset(_vc.LIT.keys()) | {'code-fg'}
+_COLOR_TOKEN_ALIASES: dict[str, str] = {
+    'accent': 'l4',
+    'sec': 'l3',
+}
+_VALID_FILL_TOKENS = frozenset({'soft', 'code', 'ink'}) | frozenset(k[5:] for k in T.FILL_LIGHT) | frozenset(_vc.LIT.keys())
+_VALID_PATCH_SHAPE_TYPES = frozenset({
+    'box', 'ellipse', 'diamond', 'service', 'db', 'cache', 'bucket', 'queue',
+    'gateway', 'lb', 'cloud', 'window', 'doc', 'person', 'monitor', 'ai',
+    'card', 'sticky', 'frame', 'cloudzone', 'text', 'node',
+})
+_ICON_TOKEN_RE = re.compile(r'^[a-zA-Z0-9][a-zA-Z0-9._-]{0,63}$')
+_CTRL_CHAR_RE = re.compile(r'[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]')
+_MAX_IMPORT_SOURCE_BYTES = 2 * 1024 * 1024
+_MIN_ITEM_DIM = 20.0
+_MAX_ITEM_DIM = 2400.0
+_TITLE_LABEL_TYPES = frozenset({'frame', 'cloudzone', 'code'})
+
+
+def _check_safe_string(val, field_name: str, max_len: int) -> str:
+    if not isinstance(val, str):
+        raise ValueError(f'{field_name} must be a string')
+    if len(val) > max_len:
+        raise ValueError(f'{field_name} exceeds maximum length of {max_len} characters')
+    if _CTRL_CHAR_RE.search(val):
+        raise ValueError(f'{field_name} contains disallowed control characters')
+    return val
+
+
+def _validate_item_icon_token(raw_val: str, *, libs: list[str] | None = None) -> str:
+    s = raw_val.strip()
+    if '/' in s or '\\' in s or '..' in s or '\x00' in s or not _ICON_TOKEN_RE.fullmatch(s):
+        raise ValueError(f"Invalid icon token: '{raw_val}'")
+    key = s.lower()
+    logos = VC._nap_logos()
+    logo_pool = set(logos.get('icons', {})) | set(logos.get('aliases', {})) | set(_vc._nap_icon(libs=libs))
+    if key not in logo_pool:
+        raise ValueError(f"Unknown icon token: '{raw_val}'")
+    return key
+
+
+def apply_item_patch(
+    spec: dict,
+    item_id: str,
+    patch: dict,
+    *,
+    libs: list[str] | None = None,
+) -> tuple[dict, list[str]]:
+    """Validate and apply an allowlisted property patch to `item_id` in a deep copy of `spec`.
+
+    Returns `(updated_spec, updated_fields)`. Raises `LookupError` if `item_id` is not found
+    and `ValueError` for disallowed keys, invalid tokens, path traversal, or non-finite dims.
+    """
+    if not isinstance(spec, dict):
+        raise ValueError('spec must be a JSON object')
+    if not isinstance(item_id, str) or not item_id.strip() or len(item_id) > 200:
+        raise ValueError('id must be a non-empty string')
+    if not isinstance(patch, dict) or not patch:
+        raise ValueError('patch must be a non-empty JSON object')
+
+    disallowed = [k for k in patch if k not in _ALLOWED_ITEM_PATCH_KEYS]
+    if disallowed:
+        raise ValueError(f"Disallowed patch key(s): {', '.join(sorted(map(str, disallowed)))}")
+
+    updated_spec = copy.deepcopy(spec)
+    item, _movable = VSYNC.find_spec_item(updated_spec, item_id.strip())
+    if item is None:
+        raise LookupError(f"Unknown item id: '{item_id}'")
+
+    updated_fields: list[str] = []
+
+    # Validate & apply `t` first so subsequent `label` / `w` / `h` rules see the target type
+    if 't' in patch:
+        raw_t = patch['t']
+        if not isinstance(raw_t, str) or raw_t.strip() not in _VALID_PATCH_SHAPE_TYPES:
+            raise ValueError(f"Invalid or unsupported shape type: '{raw_t}'")
+        new_t = raw_t.strip()
+        if item.get('contains') and new_t not in ('frame', 'cloudzone'):
+            raise ValueError("Cannot change type of an auto-fit container with 'contains'")
+        if new_t == 'node' and not item.get('preset'):
+            raise ValueError("Cannot switch type to 'node' without an existing 'preset'")
+        item['t'] = new_t
+        if new_t != 'node':
+            item.pop('preset', None)
+        allowed_for_t = VS.TYPE_KEYS.get(new_t, VS.COMMON_KEYS)
+        if 'kind' in item and 'kind' not in allowed_for_t:
+            item.pop('kind', None)
+        updated_fields.append('t')
+
+    # Label (`label` maps to `name`/`title`/`text` per element type; `text` updates `text` directly)
+    if 'label' in patch:
+        val = patch['label']
+        cur_t = str(item.get('t') or '')
+        if cur_t == 'entity' or ('name' in item and 'text' not in item and 'title' not in item):
+            lbl_key = 'name'
+        elif cur_t in _TITLE_LABEL_TYPES or ('title' in item and 'text' not in item):
+            lbl_key = 'title'
+        else:
+            lbl_key = 'text'
+        if val is None:
+            item.pop(lbl_key, None)
+        else:
+            item[lbl_key] = _check_safe_string(val, 'label', 500)
+        updated_fields.append(lbl_key)
+
+    if 'text' in patch:
+        val = patch['text']
+        if val is None:
+            item.pop('text', None)
+        else:
+            item['text'] = _check_safe_string(val, 'text', 500)
+        if 'text' not in updated_fields:
+            updated_fields.append('text')
+
+    if 'sub' in patch:
+        val = patch['sub']
+        if val is None:
+            item.pop('sub', None)
+        else:
+            s_val = _check_safe_string(val, 'sub', 240)
+            if s_val.strip() == '':
+                item.pop('sub', None)
+            else:
+                item['sub'] = s_val
+        updated_fields.append('sub')
+
+    # Color (`c` or `color`)
+    for ck in ('c', 'color'):
+        if ck not in patch:
+            continue
+        val = patch[ck]
+        if val is None or (isinstance(val, str) and val.strip() == ''):
+            item.pop('color', None)
+        else:
+            if not isinstance(val, str):
+                raise ValueError(f'{ck} must be a string color token')
+            tok = val.strip()
+            norm_tok = _COLOR_TOKEN_ALIASES.get(tok, tok)
+            if norm_tok not in _VALID_COLOR_TOKENS:
+                raise ValueError(f"Invalid color token: '{val}'")
+            item['color'] = norm_tok
+        if 'color' not in updated_fields:
+            updated_fields.append('color')
+
+    # Fill
+    if 'fill' in patch:
+        val = patch['fill']
+        if val is None or (isinstance(val, str) and val.strip() in ('', 'none')):
+            item.pop('fill', None)
+        else:
+            if not isinstance(val, str):
+                raise ValueError('fill must be a string fill token')
+            tok = val.strip()
+            norm_tok = _COLOR_TOKEN_ALIASES.get(tok, tok)
+            if norm_tok not in _VALID_FILL_TOKENS:
+                raise ValueError(f"Invalid fill token: '{val}'")
+            item['fill'] = norm_tok
+        updated_fields.append('fill')
+
+    # Dashed
+    if 'dashed' in patch:
+        val = patch['dashed']
+        if not isinstance(val, bool):
+            raise ValueError('dashed must be a boolean')
+        if val:
+            item['dashed'] = True
+        else:
+            item.pop('dashed', None)
+        updated_fields.append('dashed')
+
+    # Icon (strict allowlisted token, blocks path traversal)
+    if 'icon' in patch:
+        val = patch['icon']
+        if val is None or (isinstance(val, str) and val.strip() == ''):
+            item.pop('icon', None)
+        else:
+            if not isinstance(val, str):
+                raise ValueError('icon must be a string token')
+            item['icon'] = _validate_item_icon_token(val, libs=libs)
+        updated_fields.append('icon')
+
+    # Dimensions (`w`, `h`) — finite positive numbers clamped cleanly into [20, 2400]
+    if 'w' in patch or 'h' in patch:
+        can_w, can_h = VSYNC._supports_size_update(item)
+        if not can_w and not can_h:
+            raise ValueError(f"Item '{item_id}' does not support explicit w/h dimensions")
+        for dk, allowed_dim in (('w', can_w), ('h', can_h)):
+            if dk not in patch:
+                continue
+            raw_d = patch[dk]
+            if isinstance(raw_d, bool) or not isinstance(raw_d, (int, float)):
+                raise ValueError(f'{dk} must be a finite positive number')
+            fval = float(raw_d)
+            if not math.isfinite(fval) or fval <= 0:
+                raise ValueError(f'{dk} must be a finite positive number')
+            if allowed_dim:
+                clamped = max(_MIN_ITEM_DIM, min(_MAX_ITEM_DIM, fval))
+                item[dk] = VSYNC._snap(clamped)
+                updated_fields.append(dk)
+
+    return updated_spec, updated_fields
+
+
+def _examples_template_map() -> dict[str, pathlib.Path]:
+    """Return a strict `slug -> resolved_path` allowlist confined to repo `examples/*.json`."""
+    ex_dir = (ROOT / 'examples').resolve()
+    if not ex_dir.is_dir():
+        return {}
+    out: dict[str, pathlib.Path] = {}
+    for p in sorted(ex_dir.glob('*.json')):
+        try:
+            rp = p.resolve()
+        except OSError:
+            continue
+        if rp.is_file() and rp.parent == ex_dir:
+            out[p.stem] = rp
+    return out
+
+
+def _derive_template_title(slug: str, data: dict) -> str:
+    raw_title = data.get('title')
+    if isinstance(raw_title, str) and raw_title.strip():
+        return raw_title.strip()
+    desc = data.get('_')
+    if isinstance(desc, str) and desc.strip():
+        head = desc.strip().split('\n', 1)[0]
+        if ':' in head:
+            prefix = head.split(':', 1)[0].strip()
+            if 2 <= len(prefix) <= 64:
+                return prefix
+    cleaned = re.sub(r'^\d+[a-z]?-', '', slug).replace('-', ' ').strip()
+    return cleaned.title() if cleaned else slug
+
+
+def list_builtin_templates() -> dict:
+    """List all built-in templates from `examples/*.json` (slug, title, strategy, element count)."""
+    tmap = _examples_template_map()
+    items: list[dict] = []
+    for slug, path in tmap.items():
+        try:
+            data = json.loads(path.read_text(encoding='utf-8'))
+        except (OSError, json.JSONDecodeError):
+            continue
+        if not isinstance(data, dict):
+            continue
+        els = data.get('elements')
+        elem_count = len(els) if isinstance(els, list) else 0
+        raw_desc = str(data.get('_') or '').strip()
+        desc = raw_desc if len(raw_desc) <= 180 else (raw_desc[:177].rstrip() + '...')
+        items.append({
+            'slug': slug,
+            'name': slug,
+            'title': _derive_template_title(slug, data),
+            'strategy': str(data.get('strategy') or 'general'),
+            'description': desc,
+            'elements': elem_count,
+            'elementCount': elem_count,
+            'hasExtends': bool(data.get('extends')),
+        })
+    return {
+        'ok': True,
+        'count': len(items),
+        'templates': items,
+    }
+
+
+def load_builtin_template(slug: str, *, standalone: bool = False) -> dict:
+    """Load and validate one allowlisted template from `examples/*.json` by stem slug."""
+    if not isinstance(slug, str) or not slug.strip():
+        raise ValueError('Template name must be a non-empty string')
+    s = slug.strip()
+    if '/' in s or '\\' in s or '..' in s or '\x00' in s:
+        raise ValueError(f"Invalid template name: '{slug}'")
+    tmap = _examples_template_map()
+    target = tmap.get(s)
+    if target is None:
+        raise LookupError(f"Unknown template: '{s}'")
+
+    raw_text = target.read_text(encoding='utf-8')
+    spec_obj = json.loads(raw_text)
+    if not isinstance(spec_obj, dict):
+        raise ValueError(f"Template '{s}' is not a valid JSON object")
+
+    title = _derive_template_title(s, spec_obj)
+    strategy = str(spec_obj.get('strategy') or 'general')
+
+    if standalone and spec_obj.get('extends'):
+        ex_dir = (ROOT / 'examples').resolve()
+        merged_els = _vc.nap(target, preloaded=spec_obj, root_dir=ex_dir)
+        inline_spec = {k: v for k, v in spec_obj.items() if k not in ('extends', 'remove', 'dimBase')}
+        inline_spec['elements'] = merged_els
+        spec_obj = inline_spec
+        raw_text = json.dumps(spec_obj, ensure_ascii=False, indent=2)
+
+    return {
+        'ok': True,
+        'slug': s,
+        'name': s,
+        'title': title,
+        'strategy': strategy,
+        'spec': spec_obj,
+        'specText': raw_text,
+    }
+
+
 _ALLOWED_LOCAL_HOSTS = frozenset({'127.0.0.1', 'localhost', '::1'})
 
 
@@ -376,7 +706,7 @@ def _is_allowed_local_host(host_val: str | None) -> bool:
     return _extract_host_without_port(host_val) in _ALLOWED_LOCAL_HOSTS
 
 
-def _is_allowed_local_origin(origin_val: str | None) -> bool:
+def _is_allowed_local_origin(origin_val: str | None, server_port: int | None = None) -> bool:
     if origin_val is None:
         return True
     s = origin_val.strip()
@@ -387,7 +717,18 @@ def _is_allowed_local_origin(origin_val: str | None) -> bool:
         return False
     if parsed.username is not None or parsed.password is not None:
         return False
-    return (parsed.hostname or '').lower() in _ALLOWED_LOCAL_HOSTS
+    if (parsed.hostname or '').lower() not in _ALLOWED_LOCAL_HOSTS:
+        return False
+    if server_port is not None:
+        try:
+            eff_port = parsed.port
+        except ValueError:
+            return False
+        if eff_port is None:
+            eff_port = 443 if parsed.scheme == 'https' else 80
+        if eff_port != int(server_port):
+            return False
+    return True
 
 
 def _validate_http_relative_path(raw_val, base_dir: pathlib.Path | None, field_name: str) -> pathlib.Path:
@@ -947,8 +1288,116 @@ class StudioController:
         snap = self.render_now(spec=updated_spec, spec_text=formatted_text)
         snap['spec'] = copy.deepcopy(updated_spec)
         snap['specText'] = formatted_text
-        snap['moved'] = {'id': item_id, 'dx': dx, 'dy': dy}
+        moved_info: dict = {'id': item_id, 'dx': dx, 'dy': dy}
+        if new_w is not None:
+            moved_info['w'] = new_w
+        if new_h is not None:
+            moved_info['h'] = new_h
+        snap['moved'] = moved_info
         return snap
+
+    def update_item(self, item_id: str, patch: dict) -> dict:
+        """Apply an allowlisted property patch to `item_id`, re-render, and return snapshot + JSON."""
+        with self._lock:
+            updated_spec, updated_fields = apply_item_patch(
+                self._spec, item_id, patch, libs=self._libs
+            )
+            formatted_text = json.dumps(updated_spec, ensure_ascii=False, indent=2)
+            self._spec = updated_spec
+            self._spec_text = formatted_text
+
+        snap = self.render_now(spec=updated_spec, spec_text=formatted_text)
+        snap['spec'] = copy.deepcopy(updated_spec)
+        snap['specText'] = formatted_text
+        snap['updated'] = {'id': item_id, 'fields': updated_fields}
+        return snap
+
+    def autofix_current_spec(self, *, aggressive: bool = False, max_rounds: int = 4) -> dict:
+        """Run `ve_autofix.autofix_spec` on the active spec, re-render if changed, and return summary."""
+        eff_rounds = max(1, min(8, int(max_rounds)))
+        with self._lock:
+            cur_spec = copy.deepcopy(self._spec)
+            cur_spec_text = self._spec_text
+            cur_style = self._style
+            cur_pal_dict = copy.deepcopy(self._palette_dict)
+
+        # Ensure any `extends`/`palette`/`source` paths stay strictly confined before autofix reads them
+        _validate_http_spec_paths(cur_spec, self._base_dir)
+
+        try:
+            ctx_built = self._build_ctx(cur_spec, cur_style, cur_pal_dict)
+            res = VAF.autofix_spec(
+                cur_spec,
+                max_rounds=eff_rounds,
+                aggressive=bool(aggressive),
+                ctx=ctx_built,
+                base_dir=self._base_dir,
+            )
+        except (Exception, SystemExit) as exc:
+            msg = str(exc)[2:] if isinstance(exc, Loi) and str(exc).startswith('✗ ') else str(exc)
+            raise ValueError(f'Auto-fix failed: {msg}') from exc
+
+        if res.compile_error:
+            raise ValueError(f'Auto-fix failed: {res.compile_error}')
+
+        if res.changed:
+            formatted_text = json.dumps(res.spec, ensure_ascii=False, indent=2)
+            snap = self.render_now(spec=res.spec, spec_text=formatted_text)
+            out_spec = copy.deepcopy(res.spec)
+        else:
+            formatted_text = cur_spec_text
+            snap = self.get_state()
+            out_spec = cur_spec
+
+        return {
+            'ok': True,
+            'changed': bool(res.changed),
+            'rounds': int(res.rounds),
+            'actions': [a.to_dict() for a in res.actions],
+            'warningsBefore': list(res.warnings_before),
+            'warningsAfter': list(res.warnings_after),
+            'spec': out_spec,
+            'specText': formatted_text,
+            'state': snap,
+        }
+
+    def import_source_spec(self, source: str, *, fmt: str = 'auto', title: str | None = None) -> dict:
+        """Convert external code (`mermaid`, `sql`, `k8s`, ...) into a live Studio spec."""
+        if not isinstance(source, str) or not source.strip():
+            raise ValueError('source must be a non-empty string')
+        if len(source.encode('utf-8')) > _MAX_IMPORT_SOURCE_BYTES:
+            raise OverflowError('Import source exceeds 2 MiB limit')
+        if not isinstance(fmt, str) or not fmt.strip():
+            raise ValueError('format must be a non-empty string')
+        norm_fmt = fmt.strip().lower()
+        if norm_fmt not in VI.SUPPORTED_FORMATS:
+            raise ValueError(
+                f"Unsupported import format '{fmt}'. Use: {', '.join(VI.SUPPORTED_FORMATS)}"
+            )
+        clean_title: str | None = None
+        if title is not None:
+            clean_title = _check_safe_string(title, 'title', 200).strip() or None
+
+        try:
+            detected_fmt = VI.detect_format(source) if norm_fmt == 'auto' else norm_fmt
+            spec_dict = VI.import_source(detected_fmt, source, title=clean_title)
+        except (Exception, SystemExit) as exc:
+            msg = str(exc)[2:] if isinstance(exc, Loi) and str(exc).startswith('✗ ') else str(exc)
+            raise ValueError(f'Import failed: {msg}') from exc
+
+        if not isinstance(spec_dict, dict):
+            raise ValueError('Import produced invalid spec')
+        safe_spec = _validate_http_spec_paths(spec_dict, self._base_dir)
+        assert safe_spec is not None
+        formatted_text = json.dumps(safe_spec, ensure_ascii=False, indent=2)
+        snap = self.render_now(spec=safe_spec, spec_text=formatted_text)
+        return {
+            'ok': True,
+            'detectedFormat': detected_fmt,
+            'spec': copy.deepcopy(safe_spec),
+            'specText': formatted_text,
+            'state': snap,
+        }
 
     def save_spec(self, spec: dict | None = None, *, spec_text: str | None = None) -> dict:
         """Persist the active (or supplied) spec back to the launched JSON spec file."""
@@ -1136,8 +1585,63 @@ button.active{border-color:var(--l4);color:var(--l4);background:var(--fill-l4)}
 .ve-hit:hover{stroke:var(--l4);stroke-width:1.6;stroke-dasharray:4 3;fill:var(--fill-l4);fill-opacity:.18}
 .ve-hit.selected{stroke:var(--l4);stroke-width:2.2;stroke-dasharray:none;fill:var(--fill-l4);fill-opacity:.14}
 .ve-drag-ghost{fill:var(--fill-l4);fill-opacity:.32;stroke:var(--l4);stroke-width:2;stroke-dasharray:5 3;pointer-events:none}
+.ve-resize-handle{fill:var(--card);stroke:var(--l4);stroke-width:1.8;vector-effect:non-scaling-stroke}
+.ve-resize-handle:hover{fill:var(--l4)}
+.ve-resize-handle[data-handle="nw"],.ve-resize-handle[data-handle="se"]{cursor:nwse-resize}
+.ve-resize-handle[data-handle="ne"],.ve-resize-handle[data-handle="sw"]{cursor:nesw-resize}
 .drag-badge{display:none;position:fixed;z-index:50;pointer-events:none;padding:4px 9px;border-radius:7px;background:var(--pre-bg);color:var(--pre-fg);border:1px solid var(--l4);font-family:'IBM Plex Mono',monospace;font-size:12px;box-shadow:0 4px 12px rgba(0,0,0,.22)}
 .drag-badge.show{display:block}
+.badge-cnt{display:inline-flex;align-items:center;justify-content:center;min-width:18px;height:18px;padding:0 5px;margin-left:4px;border-radius:999px;background:var(--warn);color:var(--chip-fg);font-size:11px;font-weight:700;font-family:'IBM Plex Mono',monospace}
+button.has-warns{border-color:var(--warn);background:var(--fill-warn)}
+.inspector{display:none;position:absolute;left:14px;bottom:14px;z-index:18;width:328px;max-width:calc(100% - 28px);background:var(--card);border:1px solid var(--line-strong);border-radius:11px;box-shadow:0 8px 26px var(--shadow);padding:10px 12px;flex-direction:column;gap:8px;font-size:12.5px}
+.inspector.open{display:flex}
+.insp-head{display:flex;align-items:center;gap:6px}
+.insp-id{font-family:'IBM Plex Mono',monospace;font-weight:700;font-size:12.5px;color:var(--ink);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.insp-kind{font-family:'IBM Plex Mono',monospace;font-size:10.5px;padding:1px 6px;border-radius:999px;background:var(--fill-l4);color:var(--l4);border:1px solid var(--line)}
+.insp-row{display:flex;align-items:center;gap:6px}
+.insp-row label{min-width:44px;color:var(--muted);font-size:11.5px;font-weight:600}
+.insp-row input[type="text"],.insp-row input[type="number"]{flex:1;min-width:0;font:inherit;font-size:12.5px;color:var(--ink);background:var(--fill-soft);border:1px solid var(--line);border-radius:6px;padding:4px 7px;outline:none}
+.insp-row input:focus{border-color:var(--l4)}
+.insp-dims{display:flex;align-items:center;gap:5px;flex:1}
+.insp-dims input{width:68px;flex:0 0 68px;font-family:'IBM Plex Mono',monospace}
+.insp-swatches{display:flex;align-items:center;gap:5px;flex-wrap:wrap;flex:1}
+.swatch{width:20px;height:20px;padding:0;border-radius:999px;border:2px solid var(--line);cursor:pointer;position:relative}
+.swatch:hover{transform:scale(1.1)}
+.swatch.active{border-color:var(--ink);box-shadow:0 0 0 2px var(--card),0 0 0 4px var(--l4)}
+.swatch.swatch-clear{background:linear-gradient(135deg,var(--card) 45%,var(--err) 46%,var(--err) 54%,var(--card) 55%)}
+.insp-chk{display:inline-flex;align-items:center;gap:5px;cursor:pointer;color:var(--ink);font-size:12px;margin-left:auto}
+.insp-foot{display:flex;align-items:center;justify-content:flex-end;gap:6px;padding-top:2px}
+.studio-toast{display:none;position:fixed;right:18px;bottom:18px;z-index:60;align-items:center;gap:10px;padding:9px 13px;border-radius:9px;background:var(--pre-bg);color:var(--pre-fg);border:1px solid var(--l4);box-shadow:0 8px 24px rgba(0,0,0,.28);font-size:12.5px;max-width:460px}
+.studio-toast.show{display:flex}
+.studio-toast button{padding:3px 9px;font-size:12px;border-color:var(--l4);background:transparent;color:var(--pre-fg)}
+.studio-toast button:hover{background:var(--l4);color:var(--chip-fg)}
+.modal-backdrop{display:none;position:fixed;inset:0;z-index:70;background:var(--overlay);align-items:center;justify-content:center;padding:20px}
+.modal-backdrop.open{display:flex}
+.modal-dialog{width:min(860px,96vw);max-height:86vh;display:flex;flex-direction:column;background:var(--card);border:1px solid var(--line-strong);border-radius:14px;box-shadow:0 16px 48px rgba(0,0,0,.32);overflow:hidden}
+.modal-head{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:12px 16px;border-bottom:1px solid var(--line)}
+.modal-tabs{display:inline-flex;gap:6px}
+.modal-tabs button{padding:5px 12px;font-weight:600}
+.modal-body{flex:1;min-height:0;overflow:auto;padding:14px 16px;display:flex;flex-direction:column;gap:12px}
+.modal-panel{display:none;flex-direction:column;gap:10px;min-height:0}
+.modal-panel.active{display:flex}
+.tpl-controls{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
+.tpl-controls input[type="search"]{flex:1;min-width:220px;padding:6px 10px;outline:none}
+.tpl-controls input[type="search"]:focus{border-color:var(--l4)}
+.tpl-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(230px,1fr));gap:8px;overflow:auto;max-height:54vh;padding:2px 0}
+.tpl-card{display:flex;flex-direction:column;align-items:flex-start;gap:4px;text-align:left;padding:9px 11px;border-radius:9px;background:var(--fill-soft);border:1px solid var(--line);cursor:pointer}
+.tpl-card:hover{border-color:var(--l4);background:var(--fill-l4)}
+.tpl-top{display:flex;width:100%;align-items:center;justify-content:space-between;gap:6px}
+.tpl-title{font-weight:700;font-size:13px;color:var(--ink)}
+.tpl-strat{font-size:10.5px;font-family:'IBM Plex Mono',monospace;color:var(--l4);background:var(--card);border:1px solid var(--line);border-radius:4px;padding:1px 5px;white-space:nowrap}
+.tpl-slug{font-size:11px;font-family:'IBM Plex Mono',monospace;color:var(--muted)}
+.tpl-desc{font-size:11.5px;color:var(--muted);line-height:1.35;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+.imp-row{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+.imp-row input[type="text"]{flex:1;min-width:180px;font:inherit;font-size:13px;color:var(--ink);background:var(--fill-soft);border:1px solid var(--line);border-radius:7px;padding:5px 9px;outline:none}
+.imp-row input[type="text"]:focus{border-color:var(--l4)}
+.imp-source{width:100%;min-height:260px;resize:vertical;padding:10px 12px;border-radius:8px;border:1px solid var(--line);background:var(--pre-bg);color:var(--pre-fg);font-family:'IBM Plex Mono',monospace;font-size:12.5px;line-height:1.45;outline:none;tab-size:2}
+.imp-source:focus{border-color:var(--l4)}
+.imp-foot{display:flex;align-items:center;justify-content:space-between;gap:10px}
+.imp-err{color:var(--err);font-size:12.5px;flex:1}
 .editor-pane{width:0;overflow:hidden;border-left:0 solid var(--line);background:var(--card);display:flex;flex-direction:column;transition:width .16s ease}
 .editor-pane.open{width:440px;border-left-width:1px}
 .editor-head{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:8px 12px;border-bottom:1px solid var(--line);font-size:13px;font-weight:600}
@@ -1161,10 +1665,12 @@ button.active{border-color:var(--l4);color:var(--l4);background:var(--fill-l4)}
     <label class="ctrl">Palette <select id="sel-palette">__PAL_OPTS__</select></label>
     <span class="sep"></span>
     <button id="btn-lint" class="pill ok" title="Show lint errors and warnings">✓ OK</button>
+    <button id="btn-autofix" title="Auto-fix geometric lint warnings (Shift+click for aggressive)">Auto-Fix<span class="badge-cnt" id="autofix-badge" style="display:none">0</span></button>
     <span class="meta" id="fig-meta"></span>
     <span class="spacer"></span>
+    <button id="btn-new-import" title="Load a built-in template or import Mermaid / SQL / K8s / Compose / Terraform">New / Import</button>
     <button id="btn-presets" title="Search & insert presets (Ctrl/Cmd+K)">+ Preset</button>
-    <button id="btn-undo" title="Undo last move or insert (Ctrl/Cmd+Z)" disabled>Undo</button>
+    <button id="btn-undo" title="Undo last edit, move, resize, or auto-fix (Ctrl/Cmd+Z)" disabled>Undo</button>
     <span class="sep"></span>
     <button id="btn-zout" title="Zoom out">−</button>
     <button id="btn-zfit" title="Fit to viewport">Fit</button>
@@ -1205,6 +1711,50 @@ button.active{border-color:var(--l4);color:var(--l4);background:var(--fill-l4)}
           </div>
         </div>
       </div>
+
+      <section class="inspector" id="quick-inspector" aria-label="Shape Quick Inspector">
+        <div class="insp-head">
+          <span class="insp-id" id="insp-id"></span>
+          <span class="insp-kind" id="insp-kind"></span>
+          <span class="spacer"></span>
+          <button type="button" id="insp-close" title="Close Inspector (Esc)">✕</button>
+        </div>
+        <div class="insp-row">
+          <label for="insp-label">Label</label>
+          <input type="text" id="insp-label" placeholder="Shape label" autocomplete="off">
+        </div>
+        <div class="insp-row">
+          <label for="insp-sub">Sub</label>
+          <input type="text" id="insp-sub" placeholder="Subtitle (optional)" autocomplete="off">
+        </div>
+        <div class="insp-row">
+          <label>Color</label>
+          <div class="insp-swatches" id="insp-colors" role="group" aria-label="Shape color swatches">
+            <button type="button" class="swatch" data-color="node" title="node" style="background:var(--node)"></button>
+            <button type="button" class="swatch" data-color="accent" title="accent (l4)" style="background:var(--l4)"></button>
+            <button type="button" class="swatch" data-color="warn" title="warn" style="background:var(--warn)"></button>
+            <button type="button" class="swatch" data-color="err" title="err" style="background:var(--err)"></button>
+            <button type="button" class="swatch" data-color="sec" title="sec (l3)" style="background:var(--l3)"></button>
+            <button type="button" class="swatch" data-color="muted" title="muted" style="background:var(--muted)"></button>
+            <button type="button" class="swatch" data-color="ink" title="ink" style="background:var(--ink)"></button>
+            <button type="button" class="swatch swatch-clear" data-color="" title="Default color"></button>
+          </div>
+        </div>
+        <div class="insp-row">
+          <label for="insp-w">Size</label>
+          <div class="insp-dims">
+            <input type="number" id="insp-w" min="20" max="2400" step="4" aria-label="Width">
+            <span class="meta">×</span>
+            <input type="number" id="insp-h" min="20" max="2400" step="4" aria-label="Height">
+          </div>
+          <label class="insp-chk"><input type="checkbox" id="insp-dashed"> Dashed</label>
+        </div>
+        <div class="insp-foot">
+          <span class="meta" id="insp-status"></span>
+          <span class="spacer"></span>
+          <button type="button" id="insp-apply" class="active">Apply</button>
+        </div>
+      </section>
     </div>
     <aside class="editor-pane" id="editor-pane">
       <div class="editor-head">
@@ -1222,6 +1772,56 @@ button.active{border-color:var(--l4);color:var(--l4);background:var(--fill-l4)}
   </main>
 </div>
 <div class="drag-badge" id="drag-badge"></div>
+<div class="studio-toast" id="studio-toast" role="status" aria-live="polite">
+  <span id="toast-msg"></span>
+  <button type="button" id="toast-undo" style="display:none">Undo</button>
+</div>
+<div class="modal-backdrop" id="new-import-modal" role="dialog" aria-modal="true" aria-label="New from Template or Import Code">
+  <div class="modal-dialog">
+    <div class="modal-head">
+      <div class="modal-tabs" role="tablist">
+        <button type="button" id="tab-templates" class="active" role="tab" aria-selected="true">Templates (35)</button>
+        <button type="button" id="tab-import" role="tab" aria-selected="false">Import Code</button>
+      </div>
+      <button type="button" id="btn-close-modal" title="Close modal (Esc)">✕</button>
+    </div>
+    <div class="modal-body">
+      <div class="modal-panel active" id="panel-templates" role="tabpanel">
+        <div class="tpl-controls">
+          <input type="search" id="tpl-search" placeholder="Search 35 templates by title, slug, or strategy..." autocomplete="off">
+          <select id="tpl-strategy" aria-label="Filter by strategy">
+            <option value="">All strategies</option>
+          </select>
+          <span class="meta" id="tpl-meta">35 templates</span>
+        </div>
+        <div class="tpl-grid" id="tpl-grid"></div>
+      </div>
+      <div class="modal-panel" id="panel-import" role="tabpanel">
+        <div class="imp-row">
+          <label class="ctrl">Format
+            <select id="imp-format">
+              <option value="auto">Auto-detect</option>
+              <option value="mermaid">Mermaid</option>
+              <option value="compose">Docker Compose</option>
+              <option value="sql">SQL DDL</option>
+              <option value="k8s">Kubernetes YAML</option>
+              <option value="gha">GitHub Actions</option>
+              <option value="prisma">Prisma Schema</option>
+              <option value="openapi">OpenAPI / Swagger</option>
+              <option value="terraform">Terraform HCL / JSON</option>
+            </select>
+          </label>
+          <input type="text" id="imp-title" placeholder="Optional diagram title" autocomplete="off">
+        </div>
+        <textarea id="imp-source" class="imp-source" spellcheck="false" placeholder="Paste Mermaid flowchart/sequence, Docker Compose YAML, SQL DDL, Kubernetes YAML, GitHub Actions, Prisma schema, OpenAPI, or Terraform..."></textarea>
+        <div class="imp-foot">
+          <span class="imp-err" id="imp-err"></span>
+          <button type="button" id="btn-run-import" class="active">Convert &amp; Preview</button>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
 <script>
 (() => {
   const SVG_NS = 'http://www.w3.org/2000/svg';
@@ -1264,10 +1864,59 @@ button.active{border-color:var(--l4);color:var(--l4);background:var(--fill-l4)}
   const editorLoc = $('editor-loc');
   const btnSave = $('btn-save-spec');
   const dragBadge = $('drag-badge');
+  const btnAutofix = $('btn-autofix');
+  const autofixBadge = $('autofix-badge');
+  const btnNewImport = $('btn-new-import');
+  const inspector = $('quick-inspector');
+  const inspId = $('insp-id');
+  const inspKind = $('insp-kind');
+  const inspLabel = $('insp-label');
+  const inspSub = $('insp-sub');
+  const inspW = $('insp-w');
+  const inspH = $('insp-h');
+  const inspDashed = $('insp-dashed');
+  const inspStatus = $('insp-status');
+  const inspColors = $('insp-colors');
+  const toastEl = $('studio-toast');
+  const toastMsg = $('toast-msg');
+  const toastUndo = $('toast-undo');
+  const newImportModal = $('new-import-modal');
+  const tabTemplates = $('tab-templates');
+  const tabImport = $('tab-import');
+  const panelTemplates = $('panel-templates');
+  const panelImport = $('panel-import');
+  const tplSearch = $('tpl-search');
+  const tplStrategy = $('tpl-strategy');
+  const tplGrid = $('tpl-grid');
+  const tplMeta = $('tpl-meta');
+  const impFormat = $('imp-format');
+  const impTitle = $('imp-title');
+  const impSource = $('imp-source');
+  const impErr = $('imp-err');
+  const btnRunImport = $('btn-run-import');
+  let toastTimer = null;
+  let cachedTemplates = null;
 
   function setStatus(msg, isOk) {
     editorErr.textContent = msg || '';
     editorErr.className = 'editor-err' + (isOk ? ' ok-msg' : '');
+  }
+
+  function showToast(msg, canUndo) {
+    clearTimeout(toastTimer);
+    toastMsg.textContent = msg || '';
+    toastUndo.style.display = (canUndo && undoStack.length > 0) ? 'inline-block' : 'none';
+    toastEl.classList.add('show');
+    toastTimer = setTimeout(() => {
+      toastEl.classList.remove('show');
+    }, 4500);
+  }
+
+  function isEditableFocused() {
+    const el = document.activeElement;
+    if (!el) return false;
+    const tag = (el.tagName || '').toUpperCase();
+    return tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || el.isContentEditable;
   }
 
   function pushUndo() {
@@ -1319,14 +1968,33 @@ button.active{border-color:var(--l4);color:var(--l4);background:var(--fill-l4)}
     'marker', 'marker-start', 'marker-mid', 'marker-end', 'style',
   ]);
 
-  function isSafeSvgHref(val) {
-    const cleaned = String(val || '').replace(/[\u0000-\u001f\u007f]+/g, '').trim();
+  const SAFE_RASTER_DATA_RE = /^data:image\/(png|jpeg|jpg|gif|webp);base64,[a-z0-9+/=\s]+$/i;
+  const SAFE_SVG_DATA_RE = /^data:image\/svg\+xml;base64,([a-z0-9+/=\s]+)$/i;
+
+  function isSafeSvgHref(tagName, attrVal) {
+    const tag = String(tagName || '').toLowerCase().replace(/^.*:/, '');
+    const cleaned = String(attrVal || '').replace(/[\u0000-\u001f\u007f]+/g, '').trim();
     const low = cleaned.toLowerCase();
     if (!low) return true;
     if (low.startsWith('javascript:') || low.startsWith('vbscript:') || low.startsWith('data:text/html')) {
       return false;
     }
-    return cleaned.startsWith('#') || low.startsWith('data:image/');
+    if (cleaned.startsWith('#')) return true;
+    if (tag !== 'image') return false;
+    if (SAFE_RASTER_DATA_RE.test(cleaned)) return true;
+    const mSvg = SAFE_SVG_DATA_RE.exec(cleaned);
+    if (mSvg) {
+      try {
+        const decoded = atob(mSvg[1].replace(/\s+/g, ''));
+        if (/<(?:script|foreignObject|iframe|object|embed|handler)\b|javascript:|vbscript:|\bon[a-z]+\s*=/i.test(decoded)) {
+          return false;
+        }
+        return true;
+      } catch (_) {
+        return false;
+      }
+    }
+    return false;
   }
 
   function parseSafeSvg(svgStr) {
@@ -1339,6 +2007,7 @@ button.active{border-color:var(--l4);color:var(--l4);background:var(--fill-l4)}
     rootEl.querySelectorAll(UNSAFE_SVG_TAGS).forEach(n => n.remove());
     const nodes = [rootEl, ...rootEl.querySelectorAll('*')];
     for (const n of nodes) {
+      const nodeTag = n.localName || n.tagName || '';
       for (const attr of Array.from(n.attributes)) {
         const lname = attr.name.toLowerCase();
         if (lname.startsWith('on')) {
@@ -1347,7 +2016,7 @@ button.active{border-color:var(--l4);color:var(--l4);background:var(--fill-l4)}
           continue;
         }
         if (lname === 'href' || lname === 'xlink:href' || lname === 'src' || lname.endsWith(':href')) {
-          if (!isSafeSvgHref(attr.value)) {
+          if (!isSafeSvgHref(nodeTag, attr.value)) {
             if (attr.namespaceURI) n.removeAttributeNS(attr.namespaceURI, attr.localName);
             else n.removeAttribute(attr.name);
           }
@@ -1404,11 +2073,61 @@ button.active{border-color:var(--l4);color:var(--l4);background:var(--fill-l4)}
     return 0;
   }
 
+  function openInspector(itemId, info) {
+    if (!itemId || !info) {
+      closeInspector(false);
+      return;
+    }
+    inspId.textContent = itemId;
+    inspKind.textContent = info.kind || info.t || 'shape';
+    inspLabel.value = info.label || '';
+    inspSub.value = info.sub || '';
+    const canResize = info.resizable !== false && info.movable !== false;
+    const canResizeW = typeof info.resizableW === 'boolean' ? info.resizableW : canResize;
+    const canResizeH = typeof info.resizableH === 'boolean' ? info.resizableH : canResize;
+    inspW.value = Math.round(info.w || 0) || '';
+    inspH.value = Math.round(info.h || 0) || '';
+    inspW.disabled = !canResizeW;
+    inspW.readOnly = !canResizeW;
+    inspH.disabled = !canResizeH;
+    inspH.readOnly = !canResizeH;
+    inspDashed.checked = !!info.dashed;
+    inspStatus.textContent = '';
+    const curC = String(info.c || '');
+    inspColors.querySelectorAll('.swatch').forEach(sw => {
+      const sc = sw.getAttribute('data-color') || '';
+      const active = (sc === curC)
+        || (sc === 'accent' && curC === 'l4')
+        || (sc === 'sec' && curC === 'l3');
+      sw.classList.toggle('active', active);
+    });
+    inspector.classList.add('open');
+  }
+
+  function closeInspector(clearSel) {
+    inspector.classList.remove('open');
+    if (clearSel) {
+      selectedId = null;
+      document.querySelectorAll('.ve-hit').forEach(el => el.classList.remove('selected'));
+      document.querySelectorAll('.ve-resize-handle').forEach(el => el.remove());
+    }
+  }
+
+  function refreshSelectionOverlays() {
+    document.querySelectorAll('.ve-hit').forEach(el => {
+      el.classList.toggle('selected', el.getAttribute('data-ve-id') === selectedId);
+    });
+    for (const h of [host, hostDark]) {
+      const svg = h.querySelector('svg');
+      const layer = svg && svg.querySelector('g.ve-hit-layer');
+      if (svg && layer) renderResizeHandles(layer, svg);
+    }
+  }
+
   function jumpToItemInEditor(itemId, info) {
     selectedId = itemId;
-    document.querySelectorAll('.ve-hit').forEach(el => {
-      el.classList.toggle('selected', el.getAttribute('data-ve-id') === itemId);
-    });
+    refreshSelectionOverlays();
+    openInspector(itemId, info || (state && state.node_map && state.node_map[itemId]));
     if (!editorPane.classList.contains('open')) {
       editorPane.classList.add('open');
       $('btn-editor').classList.add('active');
@@ -1432,6 +2151,134 @@ button.active{border-color:var(--l4);color:var(--l4);background:var(--fill-l4)}
       editorLoc.textContent = `${itemId} · line ${idx + 1}`;
     } else {
       editorLoc.textContent = `${itemId}`;
+    }
+  }
+
+  function clampDim(val, minV, maxV) {
+    return Math.max(minV, Math.min(maxV, val));
+  }
+
+  function renderResizeHandles(g, svg) {
+    g.querySelectorAll('.ve-resize-handle').forEach(el => el.remove());
+    if (!selectedId || !state || !state.node_map) return;
+    const info = state.node_map[selectedId];
+    if (!info || info.movable === false || info.resizable === false) return;
+    const canResizeW = typeof info.resizableW === 'boolean' ? info.resizableW : true;
+    const canResizeH = typeof info.resizableH === 'boolean' ? info.resizableH : true;
+    if (!canResizeW && !canResizeH) return;
+
+    const id = selectedId;
+    const rx = typeof info.svgX === 'number' ? info.svgX : info.x;
+    const ry = typeof info.svgY === 'number' ? info.svgY : info.y;
+    const rw = Math.max(info.w || 40, 12);
+    const rh = Math.max(info.h || 28, 12);
+    const hs = 9;
+    const corners = [
+      {key: 'nw', cx: rx, cy: ry},
+      {key: 'ne', cx: rx + rw, cy: ry},
+      {key: 'sw', cx: rx, cy: ry + rh},
+      {key: 'se', cx: rx + rw, cy: ry + rh},
+    ];
+
+    for (const c of corners) {
+      const hRect = document.createElementNS(SVG_NS, 'rect');
+      hRect.setAttribute('class', 've-resize-handle');
+      hRect.setAttribute('data-handle', c.key);
+      hRect.setAttribute('data-ve-id', id);
+      hRect.setAttribute('x', String(c.cx - hs / 2));
+      hRect.setAttribute('y', String(c.cy - hs / 2));
+      hRect.setAttribute('width', String(hs));
+      hRect.setAttribute('height', String(hs));
+      hRect.setAttribute('rx', '2');
+
+      hRect.addEventListener('pointerdown', ev => {
+        if (ev.button !== 0) return;
+        ev.preventDefault();
+        ev.stopPropagation();
+        hRect.setPointerCapture(ev.pointerId);
+        const startX = ev.clientX;
+        const startY = ev.clientY;
+        const MIN_W = 40;
+        const MIN_H = 28;
+        const MAX_DIM = 2400;
+        let resizing = false;
+        let ghost = null;
+        let lastDx = 0;
+        let lastDy = 0;
+        let lastW = Math.round(rw);
+        let lastH = Math.round(rh);
+
+        const onMove = mv => {
+          const dist = Math.hypot(mv.clientX - startX, mv.clientY - startY);
+          if (!resizing && dist < 3) return;
+          resizing = true;
+          const d = svgPointDelta(svg, startX, startY, mv.clientX, mv.clientY);
+          const snap = mv.shiftKey ? 8 : 1;
+          let nextW = rw;
+          let nextH = rh;
+          let dx = 0;
+          let dy = 0;
+          if (canResizeW) {
+            if (c.key.includes('e')) {
+              nextW = clampDim(Math.round((rw + d.dx) / snap) * snap, MIN_W, MAX_DIM);
+            } else if (c.key.includes('w')) {
+              nextW = clampDim(Math.round((rw - d.dx) / snap) * snap, MIN_W, MAX_DIM);
+              dx = Math.round(rw - nextW);
+            }
+          }
+          if (canResizeH) {
+            if (c.key.includes('s')) {
+              nextH = clampDim(Math.round((rh + d.dy) / snap) * snap, MIN_H, MAX_DIM);
+            } else if (c.key.includes('n')) {
+              nextH = clampDim(Math.round((rh - d.dy) / snap) * snap, MIN_H, MAX_DIM);
+              dy = Math.round(rh - nextH);
+            }
+          }
+          lastDx = dx;
+          lastDy = dy;
+          lastW = Math.round(nextW);
+          lastH = Math.round(nextH);
+
+          if (!ghost) {
+            ghost = document.createElementNS(SVG_NS, 'rect');
+            ghost.setAttribute('class', 've-drag-ghost ve-resize-ghost');
+            ghost.setAttribute('rx', '5');
+            g.appendChild(ghost);
+          }
+          ghost.setAttribute('x', String(rx + lastDx));
+          ghost.setAttribute('y', String(ry + lastDy));
+          ghost.setAttribute('width', String(lastW));
+          ghost.setAttribute('height', String(lastH));
+
+          const gridTxt = mv.shiftKey ? ' [8px]' : '';
+          dragBadge.textContent = `${id} · ${lastW}×${lastH}${gridTxt}`;
+          dragBadge.style.left = `${mv.clientX + 14}px`;
+          dragBadge.style.top = `${mv.clientY + 14}px`;
+          dragBadge.classList.add('show');
+        };
+
+        const cleanup = () => {
+          hRect.removeEventListener('pointermove', onMove);
+          hRect.removeEventListener('pointerup', onUp);
+          hRect.removeEventListener('pointercancel', onCancel);
+          if (ghost) ghost.remove();
+          dragBadge.classList.remove('show');
+        };
+
+        const onCancel = () => cleanup();
+
+        const onUp = async () => {
+          cleanup();
+          if (!resizing || (Math.abs(lastW - rw) < 1 && Math.abs(lastH - rh) < 1)) return;
+          await postMove(id, lastDx, lastDy, canResizeW ? lastW : undefined, canResizeH ? lastH : undefined);
+        };
+
+        hRect.addEventListener('pointermove', onMove);
+        hRect.addEventListener('pointerup', onUp);
+        hRect.addEventListener('pointercancel', onCancel);
+      });
+
+      g.appendChild(hRect);
     }
   }
 
@@ -1556,6 +2403,7 @@ button.active{border-color:var(--l4);color:var(--l4);background:var(--fill-l4)}
 
       g.appendChild(r);
     }
+    renderResizeHandles(g, svg);
     svg.appendChild(g);
   }
 
@@ -1602,6 +2450,19 @@ button.active{border-color:var(--l4);color:var(--l4);background:var(--fill-l4)}
     } else {
       btnLint.className = 'pill ok';
       btnLint.textContent = '✓ OK';
+    }
+    if (btnAutofix && autofixBadge) {
+      const wCnt = warns.length;
+      autofixBadge.textContent = String(wCnt);
+      autofixBadge.style.display = wCnt > 0 ? 'inline-flex' : 'none';
+      btnAutofix.classList.toggle('has-warns', wCnt > 0);
+    }
+    if (selectedId && s.node_map && s.node_map[selectedId]) {
+      if (inspector.classList.contains('open')) {
+        openInspector(selectedId, s.node_map[selectedId]);
+      }
+    } else if (selectedId && (!s.node_map || !s.node_map[selectedId])) {
+      closeInspector(true);
     }
     const dim = s.width ? `${Math.round(s.width)}×${Math.round(s.height)}` : '';
     const txt = s.smallestText ? ` · min ${s.smallestText}px` : '';
@@ -1656,13 +2517,16 @@ button.active{border-color:var(--l4);color:var(--l4);background:var(--fill-l4)}
     return true;
   }
 
-  async function postMove(itemId, dx, dy) {
+  async function postMove(itemId, dx, dy, newW, newH) {
     pushUndo();
     setStatus('');
+    const reqBody = {id: itemId, dx, dy};
+    if (typeof newW === 'number' && Number.isFinite(newW)) reqBody.w = newW;
+    if (typeof newH === 'number' && Number.isFinite(newH)) reqBody.h = newH;
     const r = await fetch('/api/move', {
       method: 'POST',
       headers: {'Content-Type': 'application/json'},
-      body: JSON.stringify({id: itemId, dx, dy}),
+      body: JSON.stringify(reqBody),
     });
     const data = await r.json();
     if (!r.ok) {
@@ -1677,6 +2541,257 @@ button.active{border-color:var(--l4);color:var(--l4);background:var(--fill-l4)}
     renderState(data);
     const info = (data.node_map && data.node_map[itemId]) || {};
     editorLoc.textContent = `${itemId}` + (info.line ? ` · line ${info.line}` : '');
+    if (inspector.classList.contains('open')) openInspector(itemId, info);
+  }
+
+  async function postUpdateItem(itemId, patch) {
+    if (!itemId || !patch || !Object.keys(patch).length) return false;
+    pushUndo();
+    setStatus('');
+    inspStatus.textContent = 'Updating...';
+    const r = await fetch('/api/update_item', {
+      method: 'POST',
+      headers: {'Content-Type': 'application/json'},
+      body: JSON.stringify({id: itemId, patch}),
+    });
+    const data = await r.json();
+    if (!r.ok) {
+      undoStack.pop();
+      btnUndo.disabled = undoStack.length === 0;
+      const errMsg = (data.errors || ['Update failed']).join('; ');
+      inspStatus.textContent = errMsg;
+      setStatus(errMsg, false);
+      return false;
+    }
+    if (data.spec) specObj = data.spec;
+    if (data.specText) specEditor.value = data.specText;
+    selectedId = itemId;
+    renderState(data);
+    const info = (data.node_map && data.node_map[itemId]) || {};
+    openInspector(itemId, info);
+    inspStatus.textContent = '✓ Saved';
+    setStatus(`✓ Updated ${itemId}`, true);
+    return true;
+  }
+
+  function applyInspectorForm() {
+    if (!selectedId || !state || !state.node_map) return;
+    const info = state.node_map[selectedId];
+    if (!info) return;
+    const patch = {
+      label: inspLabel.value,
+      sub: inspSub.value,
+      dashed: !!inspDashed.checked,
+    };
+    if (!inspW.disabled && inspW.value !== '') {
+      const wVal = Number(inspW.value);
+      if (Number.isFinite(wVal) && wVal > 0) patch.w = wVal;
+    }
+    if (!inspH.disabled && inspH.value !== '') {
+      const hVal = Number(inspH.value);
+      if (Number.isFinite(hVal) && hVal > 0) patch.h = hVal;
+    }
+    postUpdateItem(selectedId, patch);
+  }
+
+  async function runAutofix(aggressive) {
+    if (!specObj) await fetchSpec();
+    pushUndo();
+    btnAutofix.disabled = true;
+    setStatus('');
+    try {
+      const r = await fetch('/api/autofix', {
+        method: 'POST',
+        headers: {'Content-Type': 'application/json'},
+        body: JSON.stringify({aggressive: !!aggressive}),
+      });
+      const data = await r.json();
+      if (!r.ok) {
+        undoStack.pop();
+        btnUndo.disabled = undoStack.length === 0;
+        const msg = (data.errors || ['Auto-fix failed']).join('; ');
+        setStatus(msg, false);
+        showToast(`✗ ${msg}`, false);
+        return;
+      }
+      if (!data.changed) {
+        undoStack.pop();
+        btnUndo.disabled = undoStack.length === 0;
+        const rem = (data.warningsAfter || []).length;
+        showToast(`• Auto-Fix: no changes needed (${rem} warning${rem === 1 ? '' : 's'})`, false);
+        return;
+      }
+      if (data.spec) specObj = data.spec;
+      if (data.specText) specEditor.value = data.specText;
+      if (data.state) renderState(data.state);
+      const nAct = (data.actions || []).length;
+      const wb = (data.warningsBefore || []).length;
+      const wa = (data.warningsAfter || []).length;
+      setStatus(`✓ Auto-Fix applied ${nAct} fix${nAct === 1 ? '' : 'es'}`, true);
+      showToast(`✓ Applied ${nAct} fix${nAct === 1 ? '' : 'es'} (${wb} → ${wa} warnings)`, true);
+    } finally {
+      btnAutofix.disabled = false;
+    }
+  }
+
+  function switchModalTab(tab) {
+    const isTpl = tab === 'templates';
+    tabTemplates.classList.toggle('active', isTpl);
+    tabTemplates.setAttribute('aria-selected', isTpl ? 'true' : 'false');
+    tabImport.classList.toggle('active', !isTpl);
+    tabImport.setAttribute('aria-selected', !isTpl ? 'true' : 'false');
+    panelTemplates.classList.toggle('active', isTpl);
+    panelImport.classList.toggle('active', !isTpl);
+    if (isTpl) {
+      setTimeout(() => tplSearch.focus(), 20);
+    } else {
+      setTimeout(() => impSource.focus(), 20);
+    }
+  }
+
+  function renderTemplatesGrid() {
+    const all = cachedTemplates || [];
+    const q = (tplSearch.value || '').trim().toLowerCase();
+    const strat = tplStrategy.value || '';
+    const filtered = all.filter(t => {
+      if (strat && t.strategy !== strat) return false;
+      if (!q) return true;
+      const hay = `${t.slug} ${t.title} ${t.strategy} ${t.description || ''}`.toLowerCase();
+      return hay.includes(q);
+    });
+    tplMeta.textContent = `${filtered.length} of ${all.length} templates`;
+    tplGrid.replaceChildren();
+    for (const t of filtered) {
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = 'tpl-card';
+      btn.setAttribute('data-tpl-slug', t.slug);
+
+      const top = document.createElement('span');
+      top.className = 'tpl-top';
+      const titleEl = document.createElement('span');
+      titleEl.className = 'tpl-title';
+      titleEl.textContent = t.title;
+      const stratEl = document.createElement('span');
+      stratEl.className = 'tpl-strat';
+      stratEl.textContent = t.strategy;
+      top.appendChild(titleEl);
+      top.appendChild(stratEl);
+
+      const slugEl = document.createElement('span');
+      slugEl.className = 'tpl-slug';
+      slugEl.textContent = `${t.slug} · ${t.elementCount} el${t.elementCount === 1 ? '' : 's'}`;
+
+      const descEl = document.createElement('span');
+      descEl.className = 'tpl-desc';
+      descEl.textContent = t.description || '';
+
+      btn.appendChild(top);
+      btn.appendChild(slugEl);
+      if (t.description) btn.appendChild(descEl);
+      btn.addEventListener('click', () => loadTemplateIntoCanvas(t.slug));
+      tplGrid.appendChild(btn);
+    }
+  }
+
+  async function loadTemplatesList() {
+    if (!cachedTemplates) {
+      const r = await fetch('/api/templates');
+      if (!r.ok) return;
+      const data = await r.json();
+      cachedTemplates = data.templates || [];
+      tabTemplates.textContent = `Templates (${cachedTemplates.length})`;
+      const strats = Array.from(new Set(cachedTemplates.map(t => t.strategy))).sort();
+      tplStrategy.replaceChildren();
+      const optAll = document.createElement('option');
+      optAll.value = '';
+      optAll.textContent = 'All strategies';
+      tplStrategy.appendChild(optAll);
+      for (const s of strats) {
+        const opt = document.createElement('option');
+        opt.value = s;
+        opt.textContent = s;
+        tplStrategy.appendChild(opt);
+      }
+    }
+    renderTemplatesGrid();
+  }
+
+  async function loadTemplateIntoCanvas(slug) {
+    if (!specObj) await fetchSpec();
+    pushUndo();
+    const r = await fetch(`/api/templates?name=${encodeURIComponent(slug)}&standalone=1`);
+    const data = await r.json();
+    if (!r.ok || !data.spec) {
+      undoStack.pop();
+      btnUndo.disabled = undoStack.length === 0;
+      setStatus((data.errors || ['Failed to load template']).join('; '), false);
+      return;
+    }
+    specObj = data.spec;
+    specEditor.value = data.specText || JSON.stringify(data.spec, null, 2);
+    closeInspector(true);
+    const ok = await postRender({spec: data.spec, specText: specEditor.value});
+    if (ok) {
+      closeNewImportModal();
+      requestAnimationFrame(fitZoom);
+      setStatus(`✓ Loaded template ${slug}`, true);
+      showToast(`✓ Loaded template "${data.title || slug}"`, true);
+    } else {
+      undoStack.pop();
+      btnUndo.disabled = undoStack.length === 0;
+    }
+  }
+
+  async function runCodeImport() {
+    const src = impSource.value || '';
+    if (!src.trim()) {
+      impErr.textContent = 'Paste Mermaid, SQL, Docker Compose, Kubernetes, Prisma, OpenAPI, or Terraform code first.';
+      return;
+    }
+    if (!specObj) await fetchSpec();
+    pushUndo();
+    impErr.textContent = '';
+    btnRunImport.disabled = true;
+    try {
+      const body = {format: impFormat.value || 'auto', source: src};
+      if (impTitle.value.trim()) body.title = impTitle.value.trim();
+      const r = await fetch('/api/import', {
+        method: 'POST',
+        headers: {'Content-Type': 'application/json'},
+        body: JSON.stringify(body),
+      });
+      const data = await r.json();
+      if (!r.ok) {
+        undoStack.pop();
+        btnUndo.disabled = undoStack.length === 0;
+        impErr.textContent = (data.errors || ['Import failed']).join('; ');
+        return;
+      }
+      if (data.spec) specObj = data.spec;
+      if (data.specText) specEditor.value = data.specText;
+      closeInspector(true);
+      if (data.state) renderState(data.state);
+      closeNewImportModal();
+      requestAnimationFrame(fitZoom);
+      setStatus(`✓ Imported ${data.detectedFormat}`, true);
+      showToast(`✓ Imported ${data.detectedFormat} diagram`, true);
+    } finally {
+      btnRunImport.disabled = false;
+    }
+  }
+
+  function openNewImportModal(initialTab) {
+    impErr.textContent = '';
+    newImportModal.classList.add('open');
+    btnNewImport.classList.add('active');
+    switchModalTab(initialTab || 'templates');
+    loadTemplatesList();
+  }
+
+  function closeNewImportModal() {
+    newImportModal.classList.remove('open');
+    btnNewImport.classList.remove('active');
   }
 
   async function postSave() {
@@ -1756,10 +2871,12 @@ button.active{border-color:var(--l4);color:var(--l4);background:var(--fill-l4)}
 
     const uid = nextUniqueId(p.name);
     const elem = Object.assign({}, p.snippet, {id: uid});
-    const layoutMode = typeof specObj.layout === 'string'
-      ? specObj.layout
-      : (specObj.layout && specObj.layout.mode);
-    const isDag = layoutMode === 'dag-lr' || layoutMode === 'dag-tb';
+    const layoutMode = String(
+      typeof specObj.layout === 'string'
+        ? specObj.layout
+        : (specObj.layout && typeof specObj.layout === 'object' ? (specObj.layout.mode || 'dag-lr') : '')
+    ).trim().toLowerCase();
+    const isDag = layoutMode === 'dag-lr' || layoutMode === 'dag-tb' || layoutMode === 'dag-auto';
     if (!isDag) {
       const nodes = Object.values((state && state.node_map) || {});
       let nx = 40;
@@ -1825,6 +2942,62 @@ button.active{border-color:var(--l4);color:var(--l4);background:var(--fill-l4)}
   selStyle.addEventListener('change', () => postRender({style: selStyle.value}));
   selPalette.addEventListener('change', () => postRender({palette: selPalette.value}));
   btnLint.addEventListener('click', () => lintDrawer.classList.toggle('open'));
+  btnAutofix.addEventListener('click', ev => runAutofix(ev.shiftKey));
+  btnNewImport.addEventListener('click', () => openNewImportModal('templates'));
+  $('btn-close-modal').addEventListener('click', closeNewImportModal);
+  newImportModal.addEventListener('click', ev => {
+    if (ev.target === newImportModal) closeNewImportModal();
+  });
+  tabTemplates.addEventListener('click', () => switchModalTab('templates'));
+  tabImport.addEventListener('click', () => switchModalTab('import'));
+  tplSearch.addEventListener('input', renderTemplatesGrid);
+  tplStrategy.addEventListener('change', renderTemplatesGrid);
+  btnRunImport.addEventListener('click', runCodeImport);
+  toastUndo.addEventListener('click', () => {
+    toastEl.classList.remove('show');
+    undoLast();
+  });
+  $('insp-close').addEventListener('click', () => closeInspector(true));
+  $('insp-apply').addEventListener('click', applyInspectorForm);
+  inspDashed.addEventListener('change', () => {
+    if (selectedId) postUpdateItem(selectedId, {dashed: !!inspDashed.checked});
+  });
+  for (const [dimKey, dimInp] of [['w', inspW], ['h', inspH]]) {
+    dimInp.addEventListener('change', () => {
+      if (!selectedId || dimInp.disabled) return;
+      const v = Number(dimInp.value);
+      if (Number.isFinite(v) && v > 0) {
+        const p = {};
+        p[dimKey] = v;
+        postUpdateItem(selectedId, p);
+      }
+    });
+  }
+  inspColors.querySelectorAll('.swatch').forEach(sw => {
+    sw.addEventListener('click', () => {
+      if (!selectedId) return;
+      const col = sw.getAttribute('data-color') || '';
+      postUpdateItem(selectedId, {c: col});
+    });
+  });
+  for (const inp of [inspLabel, inspSub, inspW, inspH]) {
+    inp.addEventListener('keydown', ev => {
+      if (ev.key === 'Enter') {
+        ev.preventDefault();
+        applyInspectorForm();
+      } else if (ev.key === 'Escape') {
+        ev.preventDefault();
+        closeInspector(true);
+      }
+    });
+  }
+  for (const stWrap of [stage, stageDark]) {
+    stWrap.addEventListener('pointerdown', ev => {
+      if (ev.target === stWrap || ev.target.classList.contains('canvas-card')) {
+        closeInspector(true);
+      }
+    });
+  }
   btnPresets.addEventListener('click', () => togglePresets());
   $('btn-close-presets').addEventListener('click', () => togglePresets(false));
   presetSearch.addEventListener('input', () => {
@@ -1862,9 +3035,15 @@ button.active{border-color:var(--l4);color:var(--l4);background:var(--fill-l4)}
     if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') {
       e.preventDefault();
       togglePresets();
-    } else if (e.key === 'Escape' && presetDrawer.classList.contains('open')) {
-      togglePresets(false);
-    } else if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'z' && !e.shiftKey && document.activeElement !== specEditor && document.activeElement !== presetSearch) {
+    } else if (e.key === 'Escape') {
+      if (newImportModal.classList.contains('open')) {
+        closeNewImportModal();
+      } else if (presetDrawer.classList.contains('open')) {
+        togglePresets(false);
+      } else if (inspector.classList.contains('open')) {
+        closeInspector(true);
+      }
+    } else if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'z' && !e.shiftKey && !isEditableFocused()) {
       if (undoStack.length) {
         e.preventDefault();
         undoLast();
@@ -1899,7 +3078,7 @@ button.active{border-color:var(--l4);color:var(--l4);background:var(--fill-l4)}
 
 
 def render_studio_html(title: str = 'Excalidraw Studio') -> str:
-    """Return the self-contained Live Preview Studio v2 HTML application."""
+    """Return the self-contained Live Preview Studio v3 HTML application."""
     tokens_css = _theme_tokens_css()
     fonts_css = _studio_fonts_css()
     palettes = list(VS.PALETTES.keys())
@@ -1955,13 +3134,15 @@ class _StudioHandler(BaseHTTPRequestHandler):
         return True
 
     def _check_origin_csrf(self) -> bool:
+        srv_addr = getattr(self.server, 'server_address', None)
+        srv_port = int(srv_addr[1]) if (isinstance(srv_addr, tuple) and len(srv_addr) >= 2) else None
         origin = self.headers.get('Origin')
-        if not _is_allowed_local_origin(origin):
+        if not _is_allowed_local_origin(origin, server_port=srv_port):
             self.close_connection = True
             self._send_json(HTTPStatus.FORBIDDEN, {'ok': False, 'errors': ['Forbidden Origin header']})
             return False
         referer = self.headers.get('Referer')
-        if referer is not None and not _is_allowed_local_origin(referer):
+        if referer is not None and not _is_allowed_local_origin(referer, server_port=srv_port):
             self.close_connection = True
             self._send_json(HTTPStatus.FORBIDDEN, {'ok': False, 'errors': ['Forbidden Referer header']})
             return False
@@ -2049,6 +3230,29 @@ class _StudioHandler(BaseHTTPRequestHandler):
             self._send_json(HTTPStatus.OK, search_presets_catalog(q, domain=dom, limit=lim))
             return
 
+        if path == '/api/templates':
+            qs = parse_qs(parsed_url.query, keep_blank_values=True)
+            raw_names = qs.get('name')
+            if raw_names is not None:
+                slug = raw_names[0]
+                standalone_raw = (qs.get('standalone') or ['0'])[0].strip().lower()
+                standalone = standalone_raw in ('1', 'true', 'yes')
+                try:
+                    res = load_builtin_template(slug, standalone=standalone)
+                except ValueError as exc:
+                    self._send_json(HTTPStatus.BAD_REQUEST, {'ok': False, 'errors': [str(exc)]})
+                    return
+                except LookupError as exc:
+                    self._send_json(HTTPStatus.NOT_FOUND, {'ok': False, 'errors': [str(exc)]})
+                    return
+                except (OSError, json.JSONDecodeError, Loi) as exc:
+                    self._send_json(HTTPStatus.BAD_REQUEST, {'ok': False, 'errors': [str(exc)]})
+                    return
+                self._send_json(HTTPStatus.OK, res)
+                return
+            self._send_json(HTTPStatus.OK, list_builtin_templates())
+            return
+
         if path == '/events':
             self.send_response(HTTPStatus.OK)
             self.send_header('Content-Type', 'text/event-stream; charset=utf-8')
@@ -2107,7 +3311,10 @@ class _StudioHandler(BaseHTTPRequestHandler):
             return
         ctrl: StudioController = self.server.controller  # type: ignore[attr-defined]
         path = urlparse(self.path).path
-        if path not in ('/api/render', '/api/move', '/api/save'):
+        if path not in (
+            '/api/render', '/api/move', '/api/save',
+            '/api/update_item', '/api/autofix', '/api/import',
+        ):
             self.close_connection = True
             self._send_json(HTTPStatus.NOT_FOUND, {'ok': False, 'errors': [f'Not found: {path}']})
             return
@@ -2176,6 +3383,11 @@ class _StudioHandler(BaseHTTPRequestHandler):
             except (TypeError, ValueError):
                 self._send_json(HTTPStatus.BAD_REQUEST, {'ok': False, 'errors': ['w and h must be finite numbers']})
                 return
+            if (eff_w is not None and (not math.isfinite(eff_w) or eff_w < 4.0 or eff_w > 4000.0)) or (
+                eff_h is not None and (not math.isfinite(eff_h) or eff_h < 4.0 or eff_h > 4000.0)
+            ):
+                self._send_json(HTTPStatus.BAD_REQUEST, {'ok': False, 'errors': ['w and h must be finite numbers in [4, 4000]']})
+                return
 
             try:
                 snap = ctrl.move_node(item_id.strip(), dx, dy, new_w=eff_w, new_h=eff_h)
@@ -2186,6 +3398,67 @@ class _StudioHandler(BaseHTTPRequestHandler):
                 self._send_json(HTTPStatus.BAD_REQUEST, {'ok': False, 'errors': [str(exc)]})
                 return
             self._send_json(HTTPStatus.OK, snap)
+            return
+
+        if path == '/api/update_item':
+            item_id = payload.get('id')
+            patch = payload.get('patch')
+            if not isinstance(item_id, str) or not item_id.strip():
+                self._send_json(HTTPStatus.BAD_REQUEST, {'ok': False, 'errors': ['id must be a non-empty string']})
+                return
+            if not isinstance(patch, dict) or not patch:
+                self._send_json(HTTPStatus.BAD_REQUEST, {'ok': False, 'errors': ['patch must be a non-empty JSON object']})
+                return
+            try:
+                snap = ctrl.update_item(item_id.strip(), patch)
+            except LookupError as exc:
+                self._send_json(HTTPStatus.NOT_FOUND, {'ok': False, 'errors': [str(exc)]})
+                return
+            except ValueError as exc:
+                self._send_json(HTTPStatus.BAD_REQUEST, {'ok': False, 'errors': [str(exc)]})
+                return
+            self._send_json(HTTPStatus.OK, snap)
+            return
+
+        if path == '/api/autofix':
+            raw_agg = payload.get('aggressive', False)
+            if not isinstance(raw_agg, bool):
+                self._send_json(HTTPStatus.BAD_REQUEST, {'ok': False, 'errors': ['aggressive must be a boolean']})
+                return
+            raw_rounds = payload.get('maxRounds', payload.get('max_rounds', 4))
+            if isinstance(raw_rounds, bool) or not isinstance(raw_rounds, int):
+                self._send_json(HTTPStatus.BAD_REQUEST, {'ok': False, 'errors': ['maxRounds must be an integer']})
+                return
+            try:
+                res = ctrl.autofix_current_spec(aggressive=raw_agg, max_rounds=raw_rounds)
+            except ValueError as exc:
+                self._send_json(HTTPStatus.BAD_REQUEST, {'ok': False, 'errors': [str(exc)]})
+                return
+            self._send_json(HTTPStatus.OK, res)
+            return
+
+        if path == '/api/import':
+            source = payload.get('source')
+            fmt = payload.get('format', 'auto')
+            title = payload.get('title')
+            if not isinstance(source, str) or not source.strip():
+                self._send_json(HTTPStatus.BAD_REQUEST, {'ok': False, 'errors': ['source must be a non-empty string']})
+                return
+            if not isinstance(fmt, str) or not fmt.strip():
+                self._send_json(HTTPStatus.BAD_REQUEST, {'ok': False, 'errors': ['format must be a non-empty string']})
+                return
+            if title is not None and not isinstance(title, str):
+                self._send_json(HTTPStatus.BAD_REQUEST, {'ok': False, 'errors': ['title must be a string']})
+                return
+            try:
+                res = ctrl.import_source_spec(source, fmt=fmt, title=title)
+            except OverflowError as exc:
+                self._send_json(HTTPStatus.REQUEST_ENTITY_TOO_LARGE, {'ok': False, 'errors': [str(exc)]})
+                return
+            except ValueError as exc:
+                self._send_json(HTTPStatus.BAD_REQUEST, {'ok': False, 'errors': [str(exc)]})
+                return
+            self._send_json(HTTPStatus.OK, res)
             return
 
         if path == '/api/save':

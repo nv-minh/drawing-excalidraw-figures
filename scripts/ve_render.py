@@ -110,12 +110,44 @@ def _launch(p):
               f'    {sys.executable} -m playwright install chromium')
 
 
-def _phuc_vu(pg):
-    """Serve repo files (Excalidraw bundle, fonts, tokens) via route interception (no local HTTP port)."""
+_BUNDLE_ROUTE_PATHS = frozenset({
+    '/.cache/exca.bundle.js',
+    '/.cache/ve.bundle.js',
+    '/ve_cli/_bundles/exca.bundle.js',
+    '/ve_cli/_bundles/ve.bundle.js',
+})
+
+
+def _phuc_vu(pg, *, bundle_dir=None):
+    """Serve repo files (Excalidraw bundle, fonts, tokens) via route interception (no local HTTP port).
+
+    Bundle requests (`/.cache/{ve,exca}.bundle.js` and `/ve_cli/_bundles/{ve,exca}.bundle.js`)
+    are resolved from `bundle_dir` (or `eng.resolve_bundle_dir()` when omitted) BEFORE falling
+    back to `ROOT`, enabling external `VE_BUNDLE_DIR` and XDG user-cache directories seamlessly.
+    """
     goc = ROOT.resolve()
+    if bundle_dir is not None:
+        eff_bundle_dir = pathlib.Path(bundle_dir).expanduser().resolve()
+    else:
+        eff_bundle_dir = None
+        try:
+            eng = _engine()
+            if hasattr(eng, 'resolve_bundle_dir'):
+                eff_bundle_dir = pathlib.Path(eng.resolve_bundle_dir()).expanduser().resolve()
+        except Exception:
+            eff_bundle_dir = None
+        if eff_bundle_dir is None:
+            env_dir = os.environ.get('VE_BUNDLE_DIR', '').strip()
+            eff_bundle_dir = pathlib.Path(env_dir).expanduser().resolve() if env_dir else (goc / '.cache').resolve()
 
     def tra(route):
-        f = (goc / unquote(urlparse(route.request.url).path).lstrip('/')).resolve()
+        url_path = unquote(urlparse(route.request.url).path)
+        if url_path in _BUNDLE_ROUTE_PATHS:
+            cand = eff_bundle_dir / pathlib.Path(url_path).name
+            if cand.is_file():
+                route.fulfill(body=cand.read_bytes(), content_type='text/javascript')
+                return
+        f = (goc / url_path.lstrip('/')).resolve()
         if f.is_file() and goc in f.parents:
             kieu = mimetypes.guess_type(f.name)[0] or 'application/octet-stream'
             if f.suffix in ('.js', '.mjs'):
@@ -383,6 +415,60 @@ def mo(paths):
 
 
 # ───────────────────────── environment check ─────────────────────────
+def _resolve_check_bundles(eng=None):
+    """Return `(using_prebuilt, slim_bundle, full_bundle)` for `ve.py --check`.
+
+    Treats an existing `ve.bundle.js` under explicit `VE_BUNDLE_DIR` or packaged
+    `ve_cli/_bundles` as prebuilt so `ve --check` passes without Node.js.
+    """
+    env_raw = os.environ.get('VE_BUNDLE_DIR', '').strip()
+    env_dir = pathlib.Path(env_raw).expanduser().resolve() if env_raw else None
+
+    if eng is not None:
+        if hasattr(eng, '_active_bundle_paths'):
+            _bdir, full_b, slim_b = eng._active_bundle_paths()
+        elif hasattr(eng, 'resolve_bundle_dir'):
+            bdir = pathlib.Path(eng.resolve_bundle_dir())
+            slim_b = bdir / 've.bundle.js'
+            full_b = bdir / 'exca.bundle.js'
+        else:
+            slim_b = pathlib.Path(getattr(eng, 'VE_BUNDLE', ROOT / '.cache' / 've.bundle.js'))
+            full_b = pathlib.Path(getattr(eng, 'BUNDLE', ROOT / '.cache' / 'exca.bundle.js'))
+        is_pkg_fn = getattr(eng, '_is_packaged_bundle', None)
+        if callable(is_pkg_fn):
+            is_pkg = bool(is_pkg_fn(slim_b) and slim_b.is_file())
+        else:
+            is_pkg = slim_b.parent.name == '_bundles' and slim_b.parent.parent.name == 've_cli' and slim_b.is_file()
+        is_env = False
+        if env_dir is not None and slim_b.is_file():
+            try:
+                is_env = slim_b.resolve().parent == env_dir
+            except OSError:
+                is_env = False
+        return (is_pkg or is_env), slim_b, full_b
+
+    if env_dir is not None:
+        slim_b = env_dir / 've.bundle.js'
+        full_b = env_dir / 'exca.bundle.js'
+        return slim_b.is_file(), slim_b, full_b
+
+    pkg_dir = None
+    try:
+        import ve_cli as _ve_cli
+        resolver = getattr(_ve_cli, 'resolve_packaged_bundle_dir', None)
+        if callable(resolver):
+            pkg_dir = resolver()
+    except Exception:
+        pkg_dir = None
+    if pkg_dir is not None and (pathlib.Path(pkg_dir) / 've.bundle.js').is_file():
+        pdir = pathlib.Path(pkg_dir).resolve()
+        return True, pdir / 've.bundle.js', pdir / 'exca.bundle.js'
+    direct_pkg = ROOT / 've_cli' / '_bundles'
+    if (direct_pkg / 've.bundle.js').is_file():
+        return True, direct_pkg / 've.bundle.js', direct_pkg / 'exca.bundle.js'
+    return False, ROOT / '.cache' / 've.bundle.js', ROOT / '.cache' / 'exca.bundle.js'
+
+
 def kiem_tra(*, engine_fn=None):
     """`ve.py --check`: verify Python, Node, fonts/tokens, Playwright, bundle freshness, and Chromium."""
     tot = True
@@ -394,6 +480,19 @@ def kiem_tra(*, engine_fn=None):
 
     dong(sys.version_info >= (3, 11), f'Python {sys.version.split()[0]} at {sys.executable} (3.11+)',
          'install Python 3.11 or newer')
+
+    pw_ver = None
+    eng = None
+    try:
+        from importlib.metadata import version
+        import playwright  # noqa: F401
+        pw_ver = version('playwright')
+        eng = (engine_fn or _engine)()
+    except ImportError:
+        pw_ver = None
+
+    using_packaged, slim_bundle, full_bundle = _resolve_check_bundles(eng)
+
     node_ok, node_ver = False, 'not found'
     try:
         nr = subprocess.run(['node', '--version'], capture_output=True, text=True, timeout=5)
@@ -404,27 +503,36 @@ def kiem_tra(*, engine_fn=None):
                 node_ok = (int(m_nv.group(1)), int(m_nv.group(2))) >= (20, 11)
     except OSError:
         pass
-    dong(node_ok, f'Node.js {node_ver} (>= 20.11)', 'install Node.js 20.11 or newer')
+    if node_ok:
+        dong(True, f'Node.js {node_ver} (>= 20.11)')
+    elif using_packaged:
+        dong(True, f'Node.js {node_ver} (optional: prebuilt bundle in {slim_bundle.parent})')
+    else:
+        dong(False, f'Node.js {node_ver} (>= 20.11)', 'install Node.js 20.11 or newer')
+
     for f, ten in ((ROOT / 'assets' / 'fonts' / 'fonts.css', 'fonts'), (ROOT / 'dist' / 'assets' / 'tokens.css', 'color tokens')):
         dong(f.exists(), f'{ten}: {f}', 'these ship with the repo: clone it again or `git checkout -- .`')
-    try:
-        from importlib.metadata import version
-        import playwright  # noqa: F401
-        dong(True, f'Playwright {version("playwright")}')
-    except ImportError:
-        dong((ROOT / '.cache' / 've.bundle.js').exists(), f"Excalidraw slim bundle: {ROOT / '.cache' / 've.bundle.js'}",
+
+    if pw_ver is None:
+        dong(slim_bundle.exists(), f'Excalidraw slim bundle: {slim_bundle}',
              'build it once with `npm install && npm run bundle`')
         dong(False, 'Playwright is not installed for this Python', INSTALL)
         return 1
-    eng = (engine_fn or _engine)()
-    ve_fresh = not eng._bundle_stale(eng.VE_BUNDLE)
-    if not eng.VE_BUNDLE.exists():
-        dong(False, f'Excalidraw slim bundle missing: {eng.VE_BUNDLE}', 'build it once with `npm install && npm run bundle`')
+
+    dong(True, f'Playwright {pw_ver}')
+    ve_fresh = not eng._bundle_stale(slim_bundle)
+    if not slim_bundle.exists():
+        dong(False, f'Excalidraw slim bundle missing: {slim_bundle}', 'build it once with `npm install && npm run bundle`')
     else:
-        dong(ve_fresh, f'Excalidraw slim bundle (fresh): {eng.VE_BUNDLE}' if ve_fresh else f'Excalidraw slim bundle is stale: {eng.VE_BUNDLE}',
+        dong(ve_fresh, f'Excalidraw slim bundle (fresh): {slim_bundle}' if ve_fresh else f'Excalidraw slim bundle is stale: {slim_bundle}',
              'rebuild with `npm run bundle`')
-    dong(eng.BUNDLE.exists(), f'Excalidraw full bundle: {eng.BUNDLE}',
-         'build it once with `npm install && npm run bundle`')
+    if full_bundle.exists():
+        dong(True, f'Excalidraw full bundle: {full_bundle}')
+    elif using_packaged:
+        print(f'• Excalidraw full bundle not bundled (slim-only wheel; ve uses {slim_bundle.name})')
+    else:
+        dong(False, f'Excalidraw full bundle: {full_bundle}',
+             'build it once with `npm install && npm run bundle`')
     from playwright.sync_api import sync_playwright
     try:
         with sync_playwright() as p:
@@ -815,11 +923,20 @@ def _mtimes(paths):
 
 
 def _init_browser_pages(bctx, base, eng, loi, *, cot: int = COT):
-    """Initialize persistent `exca_pg` (loads VE_PAGE once) and `preview_pg` (loads XEM_SHELL + 4 fonts once)."""
-    _phuc_vu(bctx)
+    """Initialize persistent `exca_pg` (loads active bundle page once) and `preview_pg` (loads XEM_SHELL + 4 fonts once)."""
+    if hasattr(eng, '_active_bundle_paths'):
+        bdir, _full_b, slim_b = eng._active_bundle_paths()
+    else:
+        slim_b = pathlib.Path(getattr(eng, 'VE_BUNDLE', ROOT / '.cache' / 've.bundle.js'))
+        bdir = slim_b.parent
+    _phuc_vu(bctx, bundle_dir=bdir)
     exca_pg = bctx.new_page()
     exca_pg.on('pageerror', lambda e: loi.append(str(e)))
-    ve_html = eng.VE_PAGE if eng.VE_BUNDLE.exists() else eng.PAGE
+    bundle_name = 've.bundle.js' if slim_b.is_file() else 'exca.bundle.js'
+    if hasattr(eng, '_make_bundle_page'):
+        ve_html = eng._make_bundle_page(bundle_name, bundle_dir=bdir)
+    else:
+        ve_html = eng.VE_PAGE if slim_b.is_file() else eng.PAGE
     exca_pg.route('**/__ve.html', lambda r: r.fulfill(body=ve_html, content_type='text/html'))
     exca_pg.goto(base + '/__ve.html')
     exca_pg.wait_for_function('window.__ready === true', timeout=90000)
@@ -843,10 +960,223 @@ def _init_browser_pages(bctx, base, eng, loi, *, cot: int = COT):
     return exca_pg, preview_pg
 
 
+def _run_post_render_visual_audit(
+    light_png: str | pathlib.Path | None,
+    dark_png: str | pathlib.Path | None,
+    *,
+    svg_only: bool,
+    strict: bool,
+    json_record: dict | None,
+    stream,
+) -> bool:
+    """Run pixel-level Visual QA audit on rendered Light/Dark PNGs.
+
+    Attaches `visualAudit` to `json_record` when present (or prints a concise summary to `stream`).
+    Returns False only when `strict=True` and the visual audit reports blocking issues.
+    """
+    if (
+        svg_only
+        or not light_png
+        or not dark_png
+        or not pathlib.Path(light_png).is_file()
+        or not pathlib.Path(dark_png).is_file()
+    ):
+        if json_record is None:
+            print('  • visual QA skipped: PNG outputs not available (--svg-only)', file=stream)
+        return True
+
+    import ve_visual_qa as _vvqa
+
+    try:
+        vqa = _vvqa.audit_diagram_pair(light_png, dark_png)
+    except (ValueError, OSError) as exc:
+        msg = f'visual QA failed: {exc}'
+        if json_record is not None:
+            json_record.setdefault('warnings', []).append(msg)
+        else:
+            print(f'  • {msg}', file=stream)
+        return not strict
+
+    if json_record is not None:
+        json_record['visualAudit'] = vqa
+        if strict and not vqa.get('ok'):
+            json_record['ok'] = False
+            errs_list = json_record.setdefault('errors', [])
+            for iss in vqa.get('issues') or ():
+                entry = f'visual QA: {iss}'
+                if entry not in errs_list:
+                    errs_list.append(entry)
+    else:
+        mark = '✓' if vqa.get('ok') else '✗'
+        print(f"  {mark} visual QA: {vqa.get('summary', '')}", file=stream)
+        for iss in vqa.get('issues') or ():
+            print(f'    ✗ {iss}', file=stream)
+        for warn in vqa.get('warnings') or ():
+            print(f'    • {warn}', file=stream)
+
+    return not (strict and not vqa.get('ok'))
+
+
+def _handle_scan_cli(co, scale, svg_only, dry_run, strict, json_mode, engine_fn=None):
+    """Handle `ve.py --scan <repo_dir>`."""
+    import ve_scanner as _vscan
+
+    repo_dir = co['--scan']
+    max_modules = _vscan.DEFAULT_MAX_MODULES
+    if co.get('--scan-max-modules') is not None:
+        raw_mm = str(co['--scan-max-modules']).strip()
+        if not raw_mm.isdigit() or int(raw_mm) < 2:
+            chet(f"--scan-max-modules takes an integer >= 2, got '{co['--scan-max-modules']}'")
+        max_modules = int(raw_mm)
+
+    include_diagrams = co.get('--scan-diagrams')
+    scan_render = bool(co.get('--scan-render'))
+    out_raw = co.get('--out')
+    if scan_render and not out_raw and not dry_run:
+        chet('--scan-render requires --out / -o <dir>')
+
+    try:
+        scan_res = _vscan.scan_repository(
+            repo_dir,
+            max_modules=max_modules,
+            include_diagrams=include_diagrams,
+        )
+    except (ValueError, FileNotFoundError, NotADirectoryError, OSError) as exc:
+        chet(str(exc))
+
+    if dry_run or not out_raw:
+        if json_mode:
+            payload = {
+                'ok': True,
+                'dryRun': bool(dry_run),
+                **scan_res.to_dict(include_specs=True),
+            }
+            print(json.dumps(payload, ensure_ascii=False, indent=2))
+        else:
+            print(_vscan.format_scan_summary(scan_res))
+            if dry_run:
+                print('  → dry-run: no files written')
+        return 0
+
+    try:
+        pack_res = _vscan.write_scan_pack(
+            scan_res,
+            out_raw,
+            render=scan_render,
+            style=co.get('--style'),
+            palette=co.get('--palette'),
+            svg_only=svg_only,
+            strict=strict,
+            scale=scale,
+            target=co.get('--target'),
+            engine_fn=engine_fn,
+        )
+    except (Loi, ValueError, OSError) as exc:
+        msg = str(exc)[2:] if isinstance(exc, Loi) and str(exc).startswith('✗ ') else str(exc)
+        chet(msg)
+
+    ok_pack = bool(pack_res.get('ok'))
+    if json_mode:
+        payload = {
+            'ok': ok_pack,
+            'dryRun': False,
+            **scan_res.to_dict(include_specs=True),
+            'pack': pack_res,
+        }
+        print(json.dumps(payload, ensure_ascii=False, indent=2))
+    else:
+        print(_vscan.format_scan_summary(scan_res, pack_result=pack_res))
+        for e in pack_res.get('errors') or ():
+            print(f'  ✗ {e}')
+    return 0 if ok_pack else 1
+
+
+def _handle_standalone_audit_visual_cli(specs, json_mode):
+    """Handle standalone `ve.py --audit-visual <light.png> [dark.png]`."""
+    import ve_visual_qa as _vvqa
+
+    if not specs or len(specs) > 2 or not all(str(p).lower().endswith('.png') for p in specs):
+        chet('--audit-visual standalone mode takes 1 or 2 PNG paths: ve.py --audit-visual <light.png> [dark.png]')
+    for p in specs:
+        if not pathlib.Path(p).is_file():
+            chet(f'PNG file not found: {p}')
+    try:
+        if len(specs) == 1:
+            res = _vvqa.audit_png(specs[0])
+            is_ok = bool(res.ok)
+        else:
+            res = _vvqa.audit_diagram_pair(specs[0], specs[1])
+            is_ok = bool(res.get('ok'))
+    except (ValueError, OSError) as exc:
+        chet(f'visual audit failed: {exc}')
+
+    print(_vvqa.format_visual_audit(res, as_json=json_mode))
+    return 0 if is_ok else 1
+
+
+def _handle_visual_diff_cli(co, specs, json_mode):
+    """Handle `ve.py --visual-diff <baseline.png> <current.png>`."""
+    import ve_visual_qa as _vvqa
+
+    vdiff_opt = co.get('--visual-diff')
+    if isinstance(vdiff_opt, list) and len(vdiff_opt) == 2:
+        base_arg, curr_arg = vdiff_opt
+    elif vdiff_opt is True and len(specs) == 2:
+        base_arg, curr_arg = specs[0], specs[1]
+    else:
+        chet('--visual-diff requires two PNG file paths: ve.py --visual-diff <baseline.png> <current.png>')
+
+    for p in (base_arg, curr_arg):
+        if not pathlib.Path(p).is_file():
+            chet(f'PNG file not found: {p}')
+
+    visual_tol = 8
+    if co.get('--visual-tol') is not None:
+        raw_tol = str(co['--visual-tol']).strip()
+        if not raw_tol.isdigit():
+            chet(f"--visual-tol takes a non-negative integer, got '{co['--visual-tol']}'")
+        visual_tol = int(raw_tol)
+
+    visual_max_diff = 0.5
+    if co.get('--visual-max-diff') is not None:
+        try:
+            visual_max_diff = float(co['--visual-max-diff'])
+        except ValueError:
+            chet(f"--visual-max-diff takes a non-negative number, got '{co['--visual-max-diff']}'")
+        if not math.isfinite(visual_max_diff) or visual_max_diff < 0.0:
+            chet(f"--visual-max-diff must be a finite number >= 0, got '{co['--visual-max-diff']}'")
+
+    out_diff_path = None
+    if co.get('--out'):
+        raw_out = str(co['--out'])
+        op = pathlib.Path(raw_out).resolve()
+        if op.is_dir() or raw_out.endswith(('/', os.sep)):
+            op.mkdir(parents=True, exist_ok=True)
+            base_stem = pathlib.Path(base_arg).stem
+            curr_stem = pathlib.Path(curr_arg).stem
+            out_diff_path = op / f'{base_stem}-vs-{curr_stem}-diff.png'
+        else:
+            out_diff_path = op
+    try:
+        res = _vvqa.visual_diff_png(
+            base_arg,
+            curr_arg,
+            out_diff_path=out_diff_path,
+            channel_tol=visual_tol,
+            max_diff_pct=visual_max_diff,
+        )
+    except (ValueError, OSError) as exc:
+        chet(f'visual diff failed: {exc}')
+
+    print(_vvqa.format_visual_diff(res, as_json=json_mode))
+    return 0 if res.passed else 1
+
+
 def _render_via_daemon_batch(jobs_targets, co, cli_col, cli_pal, lang, scale, svg_only,
                              strict, json_mode, eff_libs, imported_specs,
                              idle_timeout, sock_path, cli_animate, out_stream=None,
-                             diff_result=None, diff_title=None, emit_to_stdout: bool = False):
+                             diff_result=None, diff_title=None, emit_to_stdout: bool = False,
+                             audit_visual: bool = False):
     """Attempt rendering all prepared jobs through the warm Playwright daemon.
 
     Returns `(handled: bool, exit_code: int)`. If daemon connection fails and `not strict`,
@@ -988,6 +1318,16 @@ def _render_via_daemon_batch(jobs_targets, co, cli_col, cli_pal, lang, scale, sv
             if diff_result is not None:
                 rec_out['diffSummary'] = diff_result.summary.to_dict()
                 rec_out['markdown'] = diff_result.summary.format_markdown(diff_title)
+            if audit_visual:
+                vqa_ok = _run_post_render_visual_audit(
+                    outputs.get('lightPng'),
+                    outputs.get('darkPng'),
+                    svg_only=job_ctx.svg_only,
+                    strict=strict,
+                    json_record=rec_out,
+                    stream=stream,
+                )
+                all_ok = all_ok and vqa_ok
             json_records.append(rec_out)
         else:
             ms_val = resp.get('elapsed_ms')
@@ -1012,6 +1352,16 @@ def _render_via_daemon_batch(jobs_targets, co, cli_col, cli_pal, lang, scale, sv
                     print(f"          {outputs['darkPng']}", file=stream)
             if diff_result is not None:
                 print(f'  • diff: {diff_result.summary.headline()}', file=stream)
+            if audit_visual:
+                vqa_ok = _run_post_render_visual_audit(
+                    outputs.get('lightPng'),
+                    outputs.get('darkPng'),
+                    svg_only=job_ctx.svg_only,
+                    strict=strict,
+                    json_record=None,
+                    stream=stream,
+                )
+                all_ok = all_ok and vqa_ok
 
     if co.get('--page') and len(jobs_targets) > 1 and hinh:
         f = pathlib.Path(co['--page']).resolve()
@@ -1226,6 +1576,15 @@ def _handle_steps_cli(targets_list, imported_specs, co, cli_col, cli_pal, lang, 
     dim_future = bool(co.get('--steps-dim'))
     html_deck = not bool(co.get('--no-steps-html'))
     standalone = bool(co.get('--standalone-svg'))
+    pptx_enabled = bool(co.get('--steps-pptx'))
+    pptx_theme = str(co.get('--pptx-theme') or 'light').strip().lower()
+    pptx_aspect = str(co.get('--pptx-aspect') or '16:9').strip()
+    if pptx_theme not in ('light', 'dark'):
+        chet(f"--pptx-theme '{pptx_theme}' is not valid. Use: light dark")
+    if pptx_aspect not in ('16:9', '4:3'):
+        chet(f"--pptx-aspect '{pptx_aspect}' is not valid. Use: 16:9 4:3")
+    if pptx_enabled and svg_only:
+        chet('--steps-pptx requires PNG screenshots and cannot be combined with --svg-only / --no-png')
     all_ok = True
     json_records = []
     open_paths = []
@@ -1326,9 +1685,13 @@ def _handle_steps_cli(targets_list, imported_specs, co, cli_col, cli_pal, lang, 
                 'stepCount': len(step_specs),
                 'dimFuture': dim_future,
                 'htmlDeck': html_deck,
+                'pptx': None,
                 'animate': eff_anim,
                 'steps': step_rows,
             }
+            if pptx_enabled:
+                rec['pptxTheme'] = pptx_theme
+                rec['pptxAspect'] = pptx_aspect
             json_records.append(rec)
             if not json_mode:
                 icon = '✓' if spec_ok else '✗'
@@ -1340,30 +1703,39 @@ def _handle_steps_cli(targets_list, imported_specs, co, cli_col, cli_pal, lang, 
                     for w_msg in row['warnings']:
                         print(f'    • {w_msg}', file=stream)
         else:
-            res = _vstory.render_steps(
-                spec_dict,
-                out,
-                name=ten,
-                ctx=job_ctx,
-                dim_future=dim_future,
-                html_deck=html_deck,
-                animate=eff_anim,
-                svg_only=svg_only,
-                standalone=standalone,
-                strict=strict,
-                base_dir=src.parent,
-                lang=lang,
-                quiet=True,
-                engine_fn=engine_fn,
-            )
+            try:
+                res = _vstory.render_steps(
+                    spec_dict,
+                    out,
+                    name=ten,
+                    ctx=job_ctx,
+                    dim_future=dim_future,
+                    html_deck=html_deck,
+                    pptx=pptx_enabled,
+                    pptx_theme=pptx_theme,
+                    pptx_aspect=pptx_aspect,
+                    animate=eff_anim,
+                    svg_only=svg_only,
+                    standalone=standalone,
+                    strict=strict,
+                    base_dir=src.parent,
+                    lang=lang,
+                    quiet=True,
+                    engine_fn=engine_fn,
+                )
+            except (Loi, ValueError) as exc:
+                msg = str(exc)[2:] if isinstance(exc, Loi) and str(exc).startswith('✗ ') else str(exc)
+                chet(msg)
             all_ok = all_ok and bool(res.get('ok'))
             if res.get('html_deck'):
                 open_paths.append(pathlib.Path(res['html_deck']))
+            if res.get('pptx'):
+                open_paths.append(pathlib.Path(res['pptx']))
             compact_steps = [
                 {k: v for k, v in sr.items() if k != 'svg'}
                 for sr in res.get('steps', [])
             ]
-            json_records.append({
+            step_rec = {
                 'spec': str(src),
                 'name': ten,
                 'ok': bool(res.get('ok')),
@@ -1371,10 +1743,14 @@ def _handle_steps_cli(targets_list, imported_specs, co, cli_col, cli_pal, lang, 
                 'outDir': res.get('out_dir'),
                 'stepCount': res.get('step_count', 0),
                 'htmlDeck': res.get('html_deck'),
+                'pptx': res.get('pptx'),
                 'animate': eff_anim,
                 'steps': compact_steps,
                 'outputs': res.get('outputs'),
-            })
+            }
+            if res.get('pptx_error'):
+                step_rec['pptxError'] = res['pptx_error']
+            json_records.append(step_rec)
             if not json_mode:
                 icon = '✓' if res.get('ok') else '✗'
                 print(f"{icon} {ten}: {res.get('step_count', 0)} steps rendered -> {res.get('out_dir')}", file=stream)
@@ -1384,8 +1760,12 @@ def _handle_steps_cli(targets_list, imported_specs, co, cli_col, cli_pal, lang, 
                         print(f'    ✗ {e_msg}', file=stream)
                     for w_msg in sr.get('warnings', []):
                         print(f'    • {w_msg}', file=stream)
+                if res.get('pptx_error'):
+                    print(f"  ✗ {res['pptx_error']}", file=stream)
                 if res.get('html_deck'):
                     print(f"  → DECK: {res['html_deck']}", file=stream)
+                if res.get('pptx'):
+                    print(f"  → PPTX: {res['pptx']}", file=stream)
 
     if json_mode:
         payload = json_records[0] if len(json_records) == 1 else json_records
@@ -1553,6 +1933,19 @@ def chay(co, specs, *, ctx: RenderContext | None = None, engine_fn=None, legacy_
     if co.get('--check'):
         return kiem_tra(engine_fn=engine_fn)
 
+    # ── Repo-to-Architecture Scanner (--scan REPO_DIR) ──
+    if co.get('--scan') is not None:
+        return _handle_scan_cli(co, scale, svg_only, dry_run, strict, json_mode, engine_fn=engine_fn)
+
+    # ── Pixel-Level Visual Regression Diff (--visual-diff BASELINE CURRENT) ──
+    if co.get('--visual-diff'):
+        return _handle_visual_diff_cli(co, specs, json_mode)
+
+    # ── Standalone Pixel-Level Visual QA Probe (--audit-visual light.png [dark.png]) ──
+    audit_visual = bool(co.get('--audit-visual'))
+    if audit_visual and specs and any(str(p).lower().endswith('.png') for p in specs):
+        return _handle_standalone_audit_visual_cli(specs, json_mode)
+
     # ── Architecture Diff (--diff OLD NEW or --diff-git ...) ──
     diff_opt = co.get('--diff')
     diff_git_opt = co.get('--diff-git')
@@ -1635,7 +2028,7 @@ def chay(co, specs, *, ctx: RenderContext | None = None, engine_fn=None, legacy_
         imported_specs[v_src] = diff_result.spec
         targets_list = [(v_src, out_dir, stem)]
         # If --emit-spec - was requested without explicit render output flags, validate only so stdout stays pure JSON
-        if emit_to_stdout and not ra and not co.get('--page') and not co.get('--open') and not co.get('--steps'):
+        if emit_to_stdout and not ra and not co.get('--page') and not co.get('--open') and not co.get('--steps') and not co.get('--steps-pptx'):
             dry_run = True
     else:
         if not specs:
@@ -1708,7 +2101,7 @@ def chay(co, specs, *, ctx: RenderContext | None = None, engine_fn=None, legacy_
                 if emit_to_stdout:
                     out_obj = emitted_payloads[0][1] if len(emitted_payloads) == 1 else [p[1] for p in emitted_payloads]
                     print(json.dumps(out_obj, ensure_ascii=False, indent=2))
-                    if not ra and not co.get('--page') and not co.get('--open') and not watch_mode and not co.get('--steps'):
+                    if not ra and not co.get('--page') and not co.get('--open') and not watch_mode and not co.get('--steps') and not co.get('--steps-pptx'):
                         dry_run = True
                 else:
                     ep = pathlib.Path(emit_spec).resolve()
@@ -1726,8 +2119,8 @@ def chay(co, specs, *, ctx: RenderContext | None = None, engine_fn=None, legacy_
 
     schema_mod = legacy_mod if legacy_mod is not None else _vc
 
-    # ── Progressive Storytelling Slides (--steps) ──
-    if co.get('--steps'):
+    # ── Progressive Storytelling Slides (--steps / --steps-pptx) ──
+    if co.get('--steps') or co.get('--steps-pptx'):
         return _handle_steps_cli(
             targets_list, imported_specs, co, cli_col, cli_pal, lang, scale,
             svg_only, dry_run, strict, json_mode, eff_libs, ctx,
@@ -1782,6 +2175,7 @@ def chay(co, specs, *, ctx: RenderContext | None = None, engine_fn=None, legacy_
                 daemon_sock, cli_animate, out_stream=status_stream,
                 diff_result=diff_result, diff_title=diff_title,
                 emit_to_stdout=emit_to_stdout,
+                audit_visual=audit_visual,
             )
             if handled:
                 return rc
@@ -1852,6 +2246,15 @@ def chay(co, specs, *, ctx: RenderContext | None = None, engine_fn=None, legacy_
                         ve(exca_pg, base, ten, job['els'], out, job['strat'], job['nguon'], job['them_nhac'],
                            preview_pg=preview_pg, strict=strict, precomputed=job['precomputed'],
                            ctx=job['ctx'], engine_fn=engine_fn, animate=eff_anim, stream=status_stream)
+                        if audit_visual:
+                            _run_post_render_visual_audit(
+                                out / f'{ten}-light.png',
+                                out / f'{ten}-dark.png',
+                                svg_only=job['ctx'].svg_only,
+                                strict=strict,
+                                json_record=None,
+                                stream=status_stream,
+                            )
                     except Loi as e:
                         print(f'✗ {ten}: {str(e)[2:]}', file=status_stream)
                     except Exception as e:
@@ -1893,6 +2296,16 @@ def chay(co, specs, *, ctx: RenderContext | None = None, engine_fn=None, legacy_
                             json_records[-1]['markdown'] = diff_result.summary.format_markdown(diff_title)
                     elif diff_result is not None:
                         print(f'  • diff: {diff_result.summary.headline()}', file=status_stream)
+                    if audit_visual:
+                        vqa_ok = _run_post_render_visual_audit(
+                            out / f'{ten}-light.png',
+                            out / f'{ten}-dark.png',
+                            svg_only=job_ctx.svg_only,
+                            strict=strict,
+                            json_record=json_records[-1] if (json_records is not None and json_records) else None,
+                            stream=status_stream,
+                        )
+                        good = good and vqa_ok
                     ok = good and ok
                     hinh.append((ten, svg, w, job['cap']))
                     if not job_ctx.svg_only:
@@ -2123,10 +2536,14 @@ CO = {
     '--daemon-idle-timeout': 1, '--daemon-socket': 1,
     '--assets-dir': 1, '--md-format': 1,
     '--diff-title': 1, '--sync-layout': 1, '--fix-rounds': 1, '--animate-mode': 1,
+    '--scan': 1, '--scan-max-modules': 1, '--scan-diagrams': 1,
+    '--pptx-theme': 1, '--pptx-aspect': 1,
+    '--visual-tol': 1, '--visual-max-diff': 1,
     # Multi-value / optional-value options
     '--diff': 'diff',
     '--diff-git': 'diff-git',
     '--animate': 'animate',
+    '--visual-diff': 'visual-diff',
     # Boolean flags
     '--icons': 0, '--presets': 0, '--check': 0, '--open': 0,
     '--transparent': 0, '--frameless': 0, '--standalone-svg': 0,
@@ -2138,6 +2555,7 @@ CO = {
     '--diff-hide-unchanged': 0,
     '--no-sync-size': 0, '--detach-relative': 0, '--no-pin-dag': 0,
     '--steps': 0, '--steps-dim': 0, '--steps-html': 0, '--no-steps-html': 0,
+    '--steps-pptx': 0, '--scan-render': 0, '--audit-visual': 0,
 }
 
 _ANIMATE_CHOICES = frozenset({'flow', 'pulse', 'steps'})
@@ -2197,9 +2615,10 @@ def doc_co(args):
                 co[a] = args[i].strip().lower()
             else:
                 co[a] = 'flow'
-        elif spec_kind == 'diff':
+        elif spec_kind in ('diff', 'visual-diff'):
+            pair_hint = '<baseline.png> <current.png>' if spec_kind == 'visual-diff' else '<old> <new>'
             if eq_val is not None:
-                chet('--diff takes two paths: --diff <old> <new>')
+                chet(f'{a} takes two paths: {a} {pair_hint}')
             if (
                 i + 2 < len(args)
                 and not _is_cli_flag(args[i + 1])
@@ -2208,7 +2627,7 @@ def doc_co(args):
                 co[a] = [args[i + 1], args[i + 2]]
                 i += 2
             elif i + 1 < len(args) and not _is_cli_flag(args[i + 1]):
-                chet('--diff needs two file paths: --diff <old> <new>')
+                chet(f'{a} needs two file paths: {a} {pair_hint}')
             else:
                 co[a] = True
         elif spec_kind == 'diff-git':
