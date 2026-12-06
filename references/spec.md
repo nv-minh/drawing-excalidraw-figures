@@ -28,9 +28,10 @@ Contents: [Skeleton and Top-Level Keys](#skeleton-and-top-level-keys) · [Common
 - **Coordinates:** Excalidraw units, origin top-left (`x` right, `y` down). `x, y` is top-left on every element except `plot` (bottom-left). Draw order follows `elements` order.
 - **`$schema`:** Optional `"../assets/spec.schema.json"` enables editor autocomplete and typo checks across all 258 presets, 194 brand logos, 188 icons, 20 shape families, zones, styles, and palettes.
 - **`strategy`:** Optional content strategy (`process-flow` `interaction` `incident` `vulnerability` `architecture` `mechanism` `data-model` `decision` `concept` `knowledge-summary` `note` `life-problem` `idea`). See `references/strategies.md`.
-- **`layout`:** Optional Sugiyama layered auto-layout: `"manual"` (default), `"dag-lr"` (left-to-right), `"dag-tb"` (top-to-bottom), `"dag-auto"` (simulates `dag-lr`, `dag-tb`, and serpentine folding against the target column width to maximize readability scale), or config object `{"mode":"dag-lr"|"dag-tb"|"dag-auto","rankGap":90,"nodeGap":44,"pad":24,"align":"center"|"start"|"end","labelAwareGap":true}`. Lets nodes omit `x, y` while auto-breaking cycles, expanding per-boundary gaps for long edge labels (`labelAwareGap`, default `true`), minimizing edge crossings, and sizing `contains` zones; explicit `x, y` pins a node and `dx`/`dy` nudges it.
+- **`layout`:** Optional auto-layout: `"manual"` (default), `"dag-lr"` (left-to-right), `"dag-tb"` (top-to-bottom), `"dag-auto"` (simulates `dag-lr`, `dag-tb`, and serpentine folding against the target column width with compound cluster-aware zone packing to eliminate overlapping `contains` zones), `"radial"` (concentric BFS rings around explicit `center` or highest-degree hub), `"grid"` (balanced rows/columns with uniform cell sizing), or config object `{"mode":"dag-lr"|"dag-tb"|"dag-auto"|"radial"|"grid","rankGap":90,"nodeGap":44,"pad":24,"align":"center"|"start"|"end","labelAwareGap":true,"center":"hub","radius":220,"ringGap":160,"startAngle":-90,"cols":3,"gapX":60,"gapY":50}`. Lets nodes omit `x, y`; explicit `x, y` pins a node and `dx`/`dy` nudges it.
 - **`style`:** `"sketch"` (default, Patrick Hand + `rough: 1`), `"clean"` (`rough: 0` + Nunito + auto 10px elbow corners), or `"blueprint"` (`rough: 0` + sharp schematic rects + 4px corners).
-- **`target`:** `"article"` (default `666px` col, max `888×900`), `"docs"` (`1040px`, max `1280×960`), `"slide"` (`1180px`, max `1280×680`), `"wide"` (`1200px`, max `1440×960`).
+- **`target`:** `"article"` (default `666px` col, max `888×900`), `"docs"` (`1040px`, max `1280×960`), `"slide"` (`1180px`, max `1280×680`), `"wide"` (`1200px`, max `1440×960`), `"og"` (`1200×630` social share card).
+- **Multi-format specs & project config:** `ve.py` reads `.json`, `.yaml`/`.yml`, and compact `.ve` Architecture DSL files natively (`--emit-dsl [PATH|-]` converts any spec or import into `.ve` DSL). Place a `ve.config.json` or `.verc.json` in your repo root (or pass `--config PATH`) for default `style`, `palette`, `target`, `scale`, `standaloneSvg`, `transparent`, `frameless`, `mdDialect`, `auditVisual`, `strict`, `outDir`, `lang`, and `brand`.
 - **`palette`:** `"default"`, `"warm"`, `"slate"`, `"ocean"`, `"pastel"`, or path to a custom WCAG-checked palette JSON file.
 - **`iconStyle`:** `"brand"` (default, offline colored SVG logos on dark-safe `lit-light` pills, fallback to vector), `"vector"` (recolored monochrome Excalidraw strokes), or `"none"` (silhouette only).
 - **Connectors & export flags:** `elbow: true` / `corner: N` (round 90° turns), `autoRoute: true` (steers `from`/`to` arrows around obstacles), `autoSpread: true` (default on; spreads multiple unpinned arrows on one edge), `jumps: true` (6px bridge arcs at arrow crossings), `transparent: true`, `frameless: true`, `standaloneSvg: true`.
@@ -53,6 +54,8 @@ Contents: [Skeleton and Top-Level Keys](#skeleton-and-top-level-keys) · [Common
 | `iconPos` / `iconSize` | `tr` `tl` `br` `bl` `top-right` `top-left` `bottom-right` `bottom-left` `top` `left` `badge` · number | Controls badge placement and size |
 | `tag` / `tags` | `"PRIMARY"` or `[{"text":"×3","color":"l4","pos":"tl"}]` | Status/metric pills auto-positioned clear of icons and grouped in `.excalidraw` |
 | `step` | integer `≥ 1` or `[1, 3]` | Progressive `--steps` reveal order on any element/arrow (arrows also draw numbered badge; `sequence` keeps numeric px row spacing) |
+| `link` | `https://...`, `#fragment`, or relative path (`<= 2048` chars) | Safe clickable SVG `<a>` link (`target="_blank" rel="noopener noreferrer"`) validated via `is_safe_svg_href` and propagated to `.excalidraw` |
+| `tooltip` | plain text string (`<= 500` chars) | Native SVG `<title>` + floating hover card in `--interactive` HTML Explorer (`customData.veTooltip` in `.excalidraw`) |
 
 ## Primitives and Connectors
 
@@ -72,7 +75,7 @@ Optional: `text` (`\n` line breaks), `textColor`, `sharp` (`box` only), `align` 
 | `from` `to` | Target IDs (endpoints clip accurately to box/ellipse/diamond borders; `from == to` draws top-right self-loop) |
 | `fromSide` `toSide` | Pin edge: `top` `right` `bottom` `left` |
 | `fromAt` `toAt` | `0..1` along edge (default `0.5`). Always pair with `fromSide`/`toSide` |
-| `route` `shift` `clearance` | `hv` `vh` `hvh` `vhv` · U-detours `u-top` `u-bottom` `u-left` `u-right` (`clearance` default `36`) · obstacle-avoiding `auto` |
+| `route` `shift` `clearance` | `hv` `vh` `hvh` `vhv`, U-detours `u-top` `u-bottom` `u-left` `u-right` (`clearance` default `36`), obstacle-avoiding `auto` (with A* fallback), or explicit Orthogonal A* `astar` (Hanan grid + corridor separation) |
 | `elbow` `corner` | `elbow: true` (`corner: 10`) rounds 90° orthogonal bends with tangent arcs |
 | `bend` | Curve offset in units (use identical `bend` on opposite pair arrows) |
 | `step` `stepColor` `stepAt` | Circular numbered step badge on the edge (`① ②`) |
@@ -198,7 +201,7 @@ All components accept `id x y w h text sub color fill textColor icon/logo iconSt
 
 ## Layout and Reuse
 
-- **Auto-DAG layout:** Set top-level `"layout": "dag-auto"`, `"dag-lr"`, or `"dag-tb"` (or dict `{"mode","rankGap","nodeGap","pad","align","labelAwareGap"}`) to lay out all nodes automatically from `arrow`/`pair`/`fanout`/`fanin` edges without coordinates, with DFS cycle breaking, crossing minimization, label-aware inter-layer gaps (`labelAwareGap`, default `true`), automatic LR/TB/serpentine selection (`dag-auto`), zone spacing, and back-edge routing. Explicit `x, y` pins specific nodes; `dx`/`dy` nudges auto-placed nodes.
+- **Auto-layout (`dag-auto`, `dag-lr`, `dag-tb`, `radial`, `grid`):** Set top-level `"layout"` to `"dag-auto"`, `"dag-lr"`, `"dag-tb"`, `"radial"`, or `"grid"` (or config dict `{"mode","rankGap","nodeGap","pad","align","labelAwareGap","center","radius","ringGap","startAngle","cols","gapX","gapY"}`) to lay out all nodes automatically without coordinates, with DFS cycle breaking, crossing minimization, label-aware inter-layer gaps (`labelAwareGap`), compound cluster-aware zone packing (zero overlapping `contains` zones), concentric BFS `radial` rings, balanced `grid` columns, and back-edge routing. Explicit `x, y` pins specific nodes; `dx`/`dy` nudges auto-placed nodes.
 
 - **Relative placement:** Any element can specify horizontal (`rightOf` / `leftOf`) AND/OR vertical (`below` / `above`) anchors simultaneously! Also supports `gap`, `gapX`, `gapY`, `relGap`, `alignX`/`alignY`/`alignLeft`/`alignRight`/`alignTop`/`alignBottom`, `centerX`/`centerY` (list of IDs), and `dx`/`dy`. `below` clears bottom labels on semantic shapes; auto-fit `frame(contains=[...])` resolves topologically so elements can anchor relative to a frame and outer frames always draw underneath inner frames.
 - **`row` / `col`:** `{"t":"row","x":0,"y":110,"gap":50,"elements":[...]}` — auto-measures child macros and registers all child IDs for `frame(contains=...)` and `boundary(between=...)`.
@@ -224,19 +227,22 @@ python3 scripts/ve.py a.json --daemon [--daemon-idle-timeout 300]  # sub-second 
 python3 scripts/ve.py a.json --watch                  # keep Chromium warm & auto-rebuild on save
 python3 scripts/ve.py a.json --studio --port 4321     # Live Preview Studio v3 (drag/resize, floating inspector, 1-click Auto-Fix, templates/import)
 python3 scripts/ve.py a.json --sync-layout a.excalidraw [--in-place | -o out.json] [--no-sync-size] [--detach-relative]
-python3 scripts/ve.py --scan REPO_DIR [-o DIR] [--scan-render] [--scan-max-modules 14] [--scan-diagrams overview,erd] [--dry-run] [--json]
-python3 scripts/ve.py --sync-md docs/*.md [--assets-dir DIR] [--include-mermaid] [--md-format png|svg] [--collapse-source] [--check] [--force]
-python3 scripts/ve.py deploy.yaml --from k8s --out DIR             # 8 importers: mermaid|compose|sql|k8s|gha|prisma|openapi|terraform|auto
-python3 scripts/ve.py schema.prisma --from prisma --emit-spec -    # emit validated spec JSON to stdout (or file path)
+python3 scripts/ve.py --scan REPO_DIR [-o DIR] [--scan-render] [--scan-html] [--scan-max-modules 14] [--scan-diagrams overview,erd] [--dry-run] [--json]
+python3 scripts/ve.py --upgrade-dir REPO_DIR [-o DIR] [--upgrade-preview] [--upgrade-fix] [--max-preview 20] [--dry-run] [--strict] [--json]
+python3 scripts/ve.py --sync-md docs/*.md [--assets-dir DIR] [--include-mermaid] [--md-format png|svg] [--md-dialect github|obsidian|slidev|marp|docusaurus] [--collapse-source] [--check] [--force]
+python3 scripts/ve.py arch.ve --config ve.config.json --interactive --out DIR  # .ve/.yaml/.json + offline Interactive HTML Explorer
+python3 scripts/ve.py a.json --emit-dsl [out.ve | -]                           # emit compact .ve Architecture DSL
+python3 scripts/ve.py deploy.yaml --from k8s --out DIR                         # 13+1 importers: mermaid|compose|sql|k8s|gha|prisma|openapi|terraform|otel|excalidraw|drawio|dot|dbml|auto
+python3 scripts/ve.py schema.prisma --from prisma --emit-spec -                # emit validated spec JSON to stdout (or file path)
 python3 scripts/ve.py --diff old.json new.json [--diff-hide-unchanged] [--diff-title "T"] [--emit-spec - | --out DIR]
 python3 scripts/ve.py --diff-git main..HEAD:docker-compose.yml [--diff-hide-unchanged] [--out DIR]
-python3 scripts/ve.py a.json --steps [--steps-dim] [--no-steps-html] [--steps-pptx [--pptx-theme light|dark] [--pptx-aspect 16:9|4:3]] [--animate flow|pulse|steps] [--out DIR]
-python3 scripts/ve.py a.json --animate [flow|pulse|steps]          # inject token-safe CSS animation into rendered SVG
-python3 scripts/ve.py a.json --audit-visual [--strict] [--json]    # post-render pixel-level Visual QA audit (works with --daemon too)
-python3 scripts/ve.py --audit-visual light.png [dark.png] [--json] # standalone pixel-level PNG QA probe (exits 1 on blocking issues)
+python3 scripts/ve.py a.json --steps [--steps-dim] [--no-steps-html] [--steps-pptx [--pptx-theme light|dark] [--pptx-aspect 16:9|4:3]] [--steps-apng] [--steps-gif] [--anim-delay 1200] [--animate flow|pulse|steps] [--out DIR]
+python3 scripts/ve.py a.json --animate [flow|pulse|steps]                      # inject token-safe CSS animation into rendered SVG
+python3 scripts/ve.py a.json --audit-visual [--strict] [--json]                # post-render pixel-level Visual QA audit (works with --daemon too)
+python3 scripts/ve.py --audit-visual light.png [dark.png] [--json]             # standalone pixel-level PNG QA probe (exits 1 on blocking issues)
 python3 scripts/ve.py --visual-diff base.png curr.png [-o diff.png] [--visual-tol 8] [--visual-max-diff 0.5] [--json]
 python3 scripts/ve.py --visual-diff-dir base_dir/ cand_dir/ [--out-diff-dir diff_dir/] [--visual-diff-threshold 0.5] [--visual-tol 8] [--json]
-python3 scripts/ve.py a.json --style clean --target slide --palette ocean --scale 2 --transparent
+python3 scripts/ve.py a.json --style clean --target og --palette ocean --scale 2 --transparent
 python3 scripts/ve.py a.json --standalone-svg --svg-only   # scoped light/dark SVG, skip PNG screenshots
 python3 scripts/ve.py a.json --json                   # machine-readable JSON output + diagnostics
 python3 scripts/ve.py a.json b.json --page deck.pdf --title "T" --caption "C"
