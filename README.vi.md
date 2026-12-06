@@ -140,40 +140,50 @@ Model không đa phương tiện vẫn vẽ được, chỉ cần bạn tự m�
 Chạy `python3 scripts/ve.py spec.json` là ra bốn file.
 Cú pháp đầy đủ của mọi phần tử: `references/spec.md`.
 
-Vài tiện ích đi kèm:
+Vài tiện ích đi kèm (gom theo từng luồng việc; xem [Hướng dẫn đầy đủ tính năng](#hướng-dẫn-đầy-đủ-tính-năng) bên dưới để tra bảng và câu lệnh mẫu):
 
 ```bash
+# Tra cứu preset & tài nguyên offline
 python3 scripts/ve.py --presets                              # xem 258 preset kỹ thuật qua 17 miền
 python3 scripts/ve.py --icons                                # xem 194 logo công nghệ SVG + 188 icon nét vẽ tay
-python3 scripts/ve.py spec.json --dry-run --strict           # kiểm tra schema + hình học tức thì (<0.2s, không mở Chromium)
-python3 scripts/ve.py spec.json --fix --dry-run              # xem trước các chỉnh sửa tự động (đè hộp, tràn chữ, kẹt nhãn)
-python3 scripts/ve.py spec.json --fix --fix-in-place         # áp dụng tự sửa hình học trực tiếp lên file spec
-python3 scripts/ve.py --daemon-start && python3 scripts/ve.py spec.json --daemon   # daemon Chromium ấm render siêu nhanh
+
+# Viết spec (.json / .yaml / .ve), kiểm lỗi & Auto-Fix v2
+python3 scripts/ve.py arch.ve --config ve.config.json --out /tmp/fig --open
+python3 scripts/ve.py spec.json --emit-dsl arch.ve           # xuất .ve Architecture DSL 1:1 gọn nhẹ
+python3 scripts/ve.py spec.json --dry-run --strict           # kiểm schema + hình học tức thì (<0.2s, không mở Chromium)
+python3 scripts/ve.py spec.json --fix --dry-run              # xem trước các chỉnh sửa tự động Auto-Fix v2
+python3 scripts/ve.py spec.json --fix --fix-in-place         # áp dụng Auto-Fix v2 trực tiếp lên file spec
+
+# Warm Chromium daemon, Live Studio v3 & đồng bộ layout hai chiều
+python3 scripts/ve.py --daemon-start && python3 scripts/ve.py spec.json --daemon
 python3 scripts/ve.py spec.json --watch                      # giữ Chromium ấm & tự render lại mỗi khi lưu file
-python3 scripts/ve.py spec.json --studio --port 4321         # Live Preview Studio v3 (kéo thả/đổi cỡ, inspector nổi, Auto-Fix 1 chạm, mẫu/import)
-python3 scripts/ve.py spec.json --sync-layout spec.excalidraw --in-place           # đồng bộ tọa độ kéo tay trên Excalidraw về spec
-python3 scripts/ve.py --scan . -o docs/arch --scan-render --scan-html  # Living Architecture Pack + Interactive HTML Explorer đa góc nhìn
-python3 scripts/ve.py --upgrade-dir . -o /tmp/upgrade --json           # phân loại sơ đồ repo (Nhóm A/B/C/D) + báo cáo chi phí JSON/MD/HTML
-python3 scripts/ve.py --sync-md README.md docs/*.md --md-dialect github --assets-dir docs/img --check  # 5 chuẩn: github|obsidian|slidev|marp|docusaurus
-python3 scripts/ve.py arch.ve --config ve.config.json --interactive --out /tmp/fig  # .ve/.yaml/.json + Interactive HTML Explorer bấm xem
-python3 scripts/ve.py spec.json --emit-dsl arch.ve                     # xuất .ve Architecture DSL 1:1 gọn nhẹ
-python3 scripts/ve.py spec.json --open                                 # render xong mở luôn hai PNG
-python3 scripts/ve.py spec.json --audit-visual --strict                # kiểm định pixel Visual QA (cắt mép, lề, tương phản WCAG thực tế)
-python3 scripts/ve.py --visual-diff base.png curr.png -o diff.png      # so sánh hồi quy pixel PNG (mã thoát CI 0/1)
-python3 scripts/ve.py --visual-diff-dir base/ cand/ --out-diff-dir diff/ --json    # so sánh hồi quy hàng loạt cả thư mục PNG + báo cáo JSON/MD
-python3 scripts/ve.py spec.json --style clean --target og --palette ocean --scale 2 --transparent
-python3 scripts/ve.py spec.json --style blueprint --frameless --standalone-svg --svg-only --json
-python3 scripts/ve.py deploy.yaml --from k8s --out /tmp/fig  # 13+1 bộ nhập: mermaid|compose|sql|k8s|gha|prisma|openapi|terraform|otel|excalidraw|drawio|dot|dbml|auto
-python3 scripts/ve.py schema.prisma --from prisma --emit-spec -        # xuất thẳng spec JSON chuẩn ra stdout
-python3 scripts/ve.py --diff v1.json v2.json --out /tmp/diff           # sơ đồ so sánh kiến trúc tô màu thêm/xoá/sửa
+python3 scripts/ve.py spec.json --studio --port 4321         # Live Preview Studio v3 (kéo/đổi cỡ, inspector, Auto-Fix)
+python3 scripts/ve.py spec.json --sync-layout spec.excalidraw --in-place
+
+# Bộ nhập (13 định dạng + auto), Quét Repo, Diff & Nâng cấp hàng loạt
+python3 scripts/ve.py deploy.yaml --from auto --out /tmp/fig # mermaid|compose|sql|k8s|gha|prisma|openapi|terraform|otel|excalidraw|drawio|dot|dbml|auto
+python3 scripts/ve.py schema.prisma --from prisma --emit-spec -
+python3 scripts/ve.py --scan . -o docs/arch --scan-render --scan-html
+python3 scripts/ve.py --diff v1.json v2.json --out /tmp/diff
 python3 scripts/ve.py --diff-git main..HEAD:docker-compose.yml --diff-hide-unchanged --out /tmp/diff
+python3 scripts/ve.py --upgrade-dir . -o /tmp/upgrade --json # phân loại sơ đồ repo (Nhóm A/B/C/D) + báo cáo JSON/MD/HTML
+
+# Phong cách, khổ đích, Explorer tương tác, kể chuyện, ảnh động & đồng bộ Markdown
+python3 scripts/ve.py spec.json --style clean --target og --palette ocean --scale 2 --transparent
+python3 scripts/ve.py spec.json --style blueprint --frameless --standalone-svg --interactive --svg-only --json
 python3 scripts/ve.py spec.json --steps --steps-dim --steps-pptx --steps-apng --steps-gif --anim-delay 1000 --animate flow --out /tmp/deck
-ve-mcp                                                       # Warm Multimodal MCP v3 server (10 công cụ, Resources, Prompts; configs/mcp/)
+python3 scripts/ve.py --sync-md README.md docs/*.md --md-dialect github --assets-dir docs/img --check
+
+# Pixel Visual QA, trang nhiều hình, đa ngôn ngữ & MCP server
+python3 scripts/ve.py spec.json --audit-visual --strict
+python3 scripts/ve.py --visual-diff base.png curr.png -o diff.png
+python3 scripts/ve.py --visual-diff-dir base/ cand/ --out-diff-dir diff/ --json
 python3 scripts/ve.py a.json b.json --page bai.html \
     --title "Base64 cho người mới" --caption "Hai hình đọc liền nhau"   # nhiều hình một trang, .pdf cũng được
 python3 scripts/ve.py spec.json --extract-labels en          # tách nhãn ra spec.en.labels.json để dịch
 python3 scripts/ve.py spec.json --lang en                    # render bản tiếng Anh (spec-en-light.png...), spec giữ nguyên
 python3 scripts/ve.py spec.json --source bai.md              # liệt kê số trong hình mà bài gốc không có
+ve-mcp                                                       # Warm Multimodal MCP v3 server (10 công cụ, 5 tài nguyên, 3 prompt)
 ```
 
 Thêm `"$schema": "../assets/spec.schema.json"` vào spec để editor tự gợi ý và báo typo trên toàn bộ 258 preset, 194 logo, 188 icon, 20 nhóm hình, zone, style và palette. Mã Python có thể gọi trực tiếp `ve.RenderContext`, `ve.build_spec(spec, ctx=...)`, và `ve.render_spec(spec, out_dir, ctx=...)` hoàn toàn độc lập không đụng biến toàn cục.
@@ -230,14 +240,188 @@ Mỗi template là một spec JSON chạy được có sẵn `"strategy"` và nh
 </tr>
 </table>
 
-### Bố cục tự động (`dag-auto`, `radial`, `grid`), Định tuyến A* vuông góc, `.ve` DSL, 13+1 Bộ nhập, Explorer tương tác, APNG/GIF thuần Python & Warm Multimodal MCP v3
+## Hướng dẫn đầy đủ tính năng
 
-- **Bố cục tự động (`dag-auto`, `dag-lr`, `dag-tb`, `radial`, `grid`), Định tuyến A* vuông góc & Auto-Fix v2:** Chỉ cần liệt kê node, cạnh và vùng `contains` mà không cần ghi tọa độ; đóng gói Sugiyama theo cụm vùng giúp khung `contains` không bao giờ đè nhau, còn `radial` (vòng BFS đồng tâm) và `grid` (lưới hàng/cột đều) xử lý gọn sơ đồ hướng tâm và danh mục. `route: "astar"` (và tự động dự phòng A* trong `route: "auto"`) dẫn đường vuông góc trên lưới Hanan kèm tách hành lang `SegmentTracker`, `ve_lint.py` trả `Diagnostic` có cấu trúc cho `--fix` v2 và `ve_metrics.py` tính điểm chất lượng sơ đồ thuần stdlib (`quality_score` 0-100).
-- **`.ve` Architecture DSL gọn nhẹ, YAML gốc, Cấu hình dự án & Công cụ nâng cấp hàng loạt:** Viết sơ đồ bằng JSON, `.yaml`/`.yml` hoặc `.ve` DSL 1:1 (`--emit-dsl`), dùng chung cấu hình dự án qua `ve.config.json`/`.verc.json` (`--config`), và chạy `--upgrade-dir <repo>` để phân loại sơ đồ hiện có vào Nhóm A/B/C/D kèm ước tính chi phí token, tự vá lỗi, kiểm thử ảnh xem trước và xuất báo cáo JSON/Markdown/HTML.
-- **83 loại phần tử, Khối `code` neo từng dòng & 13+1 Bộ nhập thông minh (9 loại Mermaid):** Bao gồm `c4`, `k8s`, `cloudzone`, `uml`, `state`, `swimlane`, `legend`, `brace`, `sticky`, `bubble`, `gantt`, `mindmap`, `bar`, `donut`, `matrix`, `funnel`, `trace`, `sankey`, `wireframe` và khối `code` thông minh (`lineNumbers`, `startLine`, `highlight`, `diff`, neo `<id>.line.<N>`) — kết hợp 13 bộ nhập thuần Python cộng `auto` (`--from mermaid|compose|sql|k8s|gha|prisma|openapi|terraform|otel|excalidraw|drawio|dot|dbml|auto`, trong đó Mermaid hỗ trợ đủ flowchart, sequence, ER, state, class, gantt, mindmap, pie và timeline).
-- **Trình khám phá SVG tương tác (`--interactive` / `--scan-html`), Quét Repo, 5 chuẩn Markdown & GitHub Action:** Gắn siêu liên kết `link` an toàn và `tooltip` lên mọi phần tử, xuất trang Interactive HTML Explorer một file chạy offline (pan/zoom, tìm nhanh node, đổi Sáng/Tối + 5 bảng màu WCAG, thẻ tooltip nổi, tab chuyển góc nhìn `--scan --scan-html`, CSP nghiêm ngặt), đồng bộ Markdown cho `github`, `obsidian`, `slidev`, `marp`, `docusaurus` (`--md-dialect`), và chạy PR diff / kiểm trôi tài liệu qua [`action.yml`](docs/github-action.md).
-- **Xuất PPTX gốc (`--steps-pptx`), APNG/GIF89a thuần Python (`--steps-apng`/`--steps-gif`), Thẻ OG & Live Studio v3:** Đóng gói các bước `--steps` thành file `.pptx` chuẩn ECMA-376 không phụ thuộc ngoài, ảnh động `.apng` chuẩn W3C, `.gif` CompuServe, bộ slide HTML hoặc SVG động CSS (`--animate flow|pulse|steps`), dựng thẻ chia sẻ mạng xã hội `1200x630` với `--target og`, hoặc chỉnh trực quan trong Live Studio v3 (`--studio`).
-- **Kiểm định Pixel Visual QA (`--audit-visual`), So sánh hàng loạt (`--visual-diff-dir`), Wheel Zero-Node & Warm Multimodal MCP v3:** Bộ kiểm định PNG thuần Python soát cắt mép, khoảng trắng, cân bằng lề và tương phản WCAG 2.1 thực tế độc lập hoặc sau khi render, chặn hồi quy bằng `--visual-diff` / `--visual-diff-dir`, phát hành wheel Zero-Node dựng sẵn bundle (`.github/workflows/release.yml`), và mở **10 công cụ MCP** qua `ve-mcp` (gồm `import_source` 14 định dạng, `render_diagram` chạy warm daemon trả ảnh PNG `include_images`, `get_template`, `polish_and_render`, Resources & Prompts; mẫu tại [`configs/mcp/`](configs/mcp/README.md)).
+Toàn bộ tính năng v5 dưới đây đều được viết bằng Python 3.11+ stdlib thuần trên nền bundle Excalidraw cục bộ, đối chiếu trực tiếp với cờ CLI và JSON Schema thực tế.
+
+### Định dạng viết spec & Cấu hình dự án
+
+| Định dạng / Cấu hình | Phần mở rộng | Khả năng chính |
+| --- | --- | --- |
+| **JSON + JSON Schema** | `.json` | Spec khai báo chuẩn có tự động gợi ý và báo typo qua `"$schema": "../assets/spec.schema.json"` trên đủ **83** loại phần tử, **258** preset, **194** logo thương hiệu và **188** icon. |
+| **YAML gốc** | `.yaml`, `.yml` | Trình đọc YAML thuần Python (`ve_yaml.py`, không cần PyYAML) dùng chung hoàn toàn schema với JSON. |
+| **`.ve` Architecture DSL gọn nhẹ** | `.ve` | Ngôn ngữ DSL 1:1 biên dịch xuôi/ngược (`ve_dsl.py`) gồm chỉ thị đầu file, khối `zone`/`frame` lồng nhau, preset ngữ nghĩa và cổng chặn mã màu hex; xuất ngược từ mọi spec bằng `--emit-dsl [PATH\|-]`. |
+| **Cấu hình cấp dự án** | `ve.config.json`, `.verc.json` | Tự động tìm ngược lên thư mục gốc repo (ghi đè bằng `--config PATH`, bỏ qua bằng `--no-config`) để dùng chung `style`, `palette`, `target`, `scale`, `standaloneSvg`, `transparent`, `frameless`, `mdDialect`, `auditVisual`, `strict`, `outDir`, `lang` và `brand`. |
+
+Ví dụ `.ve` Architecture DSL gọn 8 dòng (hợp lệ tuyệt đối và chuyển đổi hai chiều 1:1 với `--emit-dsl`):
+
+```text
+title "Order API"
+layout dag-auto
+style clean
+zone vpc[aws-vpc] "Production VPC" {
+  api[nestjs, replicas=3]: "Order API"
+  pg[postgres]: "Orders DB"
+}
+api -> pg: "SQL" {color: l4}
+```
+
+```bash
+python3 scripts/ve.py arch.ve --out /tmp/fig                 # render trực tiếp file .ve, .yaml hoặc .json
+python3 scripts/ve.py spec.json --emit-dsl arch.ve           # chuyển bất kỳ spec JSON/YAML nào sang .ve DSL gọn
+```
+
+Cấu hình mặc định toàn dự án trong `ve.config.json` (hoặc `.verc.json`):
+
+```json
+{
+  "style": "clean",
+  "palette": "ocean",
+  "target": "docs",
+  "scale": 2,
+  "standaloneSvg": true,
+  "mdDialect": "github",
+  "auditVisual": true,
+  "outDir": "docs/images",
+  "brand": { "name": "Acme Engineering", "accent": "l4" }
+}
+```
+
+### Bộ bố cục, Định tuyến thông minh & 83 loại phần tử
+
+**Các chế độ bố cục (`"layout"` trong spec):** bỏ trống tọa độ để `ve_autolayout.py` tự sắp xếp node, vùng chứa và đường nối; hoặc kết hợp tọa độ thủ công (`manual`) cùng định vị tương đối (`rightOf`, `below`, `leftOf`, `above`, `centerX`, `centerY`, `alignLeft`/`alignRight`/`alignTop`/`alignBottom`).
+
+| Chế độ bố cục | Phù hợp cho | Tùy chọn & Hành vi chính |
+| --- | --- | --- |
+| `dag-auto` | Đa số sơ đồ kiến trúc & pipeline | Mô phỏng cả `dag-lr` lẫn `dag-tb` (kèm gập serpentine cho chuỗi dài) theo khổ `--target` để tối ưu cỡ chữ đọc rõ nhất; hỗ trợ `labelAwareGap`. |
+| `dag-lr` | Luồng dữ liệu / request trái-sang-phải | Bố cục Sugiyama phân tầng có phá chu trình tất định, giảm cắt chéo barycenter và `rankGap`/`nodeGap`/`align`. |
+| `dag-tb` | Kiến trúc phân lớp dọc, bài viết cột hẹp | Bố cục Sugiyama từ trên xuống tối ưu cho cột đọc 666px. |
+| `radial` | Mô hình hub-and-spoke, event mesh, hình sao | Vòng tròn BFS đồng tâm xoay quanh node `center` chỉ định hoặc hub nhiều kết nối nhất (`radius`, `ringGap`, `startAngle`). |
+| `grid` | Danh mục dịch vụ & bảng thành phần | Cột rộng đều và hàng cao đều (`cols`, `gapX`, `gapY`). |
+| Cụm vùng lồng nhau + định vị tương đối | Nhiều VPC, K8s namespace, ranh giới C4 | `frame`, `cloudzone`, `k8s`, `state` và `c4` dùng `contains: [...]` được đóng gói Sugiyama theo cụm từ dưới lên nên khung tự ôm không bao giờ đè nhau; tinh chỉnh từng node với `rightOf`, `below`, `centerY` và gắn `tag` gọn trên thanh tiêu đề `entity`/`table`. |
+
+**Định tuyến thông minh & đường nối (`ve_connectors.py` + `ve_routing.py`):**
+
+| Tính năng định tuyến / đường nối | Cú pháp / Thuộc tính | Tác dụng |
+| --- | --- | --- |
+| **Định tuyến A* vuông góc tránh vật cản** | `route: "astar"` | Thuật toán A* trên lưới nhìn thấy Hanan thưa kèm phạt góc gập 90 độ, tránh cắt nhau và tách hành lang song song `SegmentTracker` để dây không xuyên hộp hay chồng khít lên nhau. |
+| **Định tuyến tự động & vuông góc** | `route: "auto"`, `hv`, `vh`, `hvh`, `vhv` | Tự chọn đường né vật cản và tự động chuyển sang A* trên đồ thị dày đặc. |
+| **Bo góc vuông & đường vòng U-turn** | `elbow: true`, `corner`, `u-top` / `u-bottom` / `u-left` / `u-right` | Các đoạn thẳng nối nhau bằng cung bo tròn sắc gọn cùng đường vòng chữ U né hộp chắn. |
+| **Macro đa đường nối** | `fanout`, `fanin`, `pair`, `double: true` | Bus chia nhánh 1-sang-N (`fanout`), bus gom N-về-1 (`fanin`), cặp mũi tên request/response song song (`pair`) và đường nét đôi (`double`). |
+| **Tự giãn cổng, cầu nhảy & thẻ nhãn** | `autoSpread`, `jumps: true`, `step`, `protocol`, `pill` | Tự phân bố đều cổng khi nhiều mũi tên bám cùng cạnh hộp, vẽ cung nhảy tại điểm cắt và gắn số bước tròn hoặc thẻ giao thức. |
+| **Ràng buộc Excalidraw v2 gốc** | Tự động khi xuất `.excalidraw` | Gom nhóm `groupIds`, neo hai chiều `startBinding`/`endBinding`/`boundElements`, seed tất định và thẻ `customData.veId` để kéo thả trên excalidraw.com luôn khớp liền mạch. |
+
+**Tổng quan đủ 83 loại phần tử** (mọi phần tử đều hỗ trợ thêm siêu liên kết `link` và chú giải nổi `tooltip`):
+
+| Nhóm | Số lượng | Các loại phần tử (`"t"`) |
+| --- | --- | --- |
+| **Hình khối cơ bản** | 13 | `box`, `card`, `ellipse`, `diamond`, `person`, `doc`, `lb`, `text`, `icon`, `image`, `start`, `end`, `raw` |
+| **20 nhóm hình kỹ thuật + `node`** | 21 | `node` (**258** preset qua 17 miền, **194** logo SVG thương hiệu, **188** icon), cùng 20 loại gọi trực tiếp: `window`, `gateway`, `service`, `stack`, `db`, `cache`, `bucket`, `queue`, `pipe`, `cloud`, `monitor`, `ai`, `rack`, `net`, `eip`, `repo`, `lake`, `ledger`, `cluster`, `bus` |
+| **Đường nối & Macro** | 5 | `arrow`, `line`, `pair`, `fanout`, `fanin` |
+| **Khung chứa, Vùng & Bố cục** | 10 | `frame`, `cloudzone`, `k8s`, `c4`, `boundary`, `group`, `row`, `col`, `grid`, `anchor` |
+| **Khối `code` thông minh, Dữ liệu & Định lượng** | 14 | `code` (`lineNumbers`, `startLine`, `highlight`, `diff`, neo từng dòng `<id>.line.<N>`), `cells`, `table`, `entity`, `axis`, `span`, `plot`, `bar`, `donut`, `ring`, `matrix`, `funnel`, `trace`, `sankey` |
+| **Sơ đồ có cấu trúc & Mô hình mở rộng** | 12 | `sequence` (actor theo vai trò + thanh activation), `swimlane` (ngang & dọc), `lanes`, `state` (lồng nhau), `uml` (3 ngăn), `flow`, `steps`, `tree`, `gantt`, `mindmap`, `wireframe` (mockup UI + neo vùng con), `legend` |
+| **Chú thích & Điểm nhấn** | 8 | `note`, `callout` (phễu phóng to), `badge`, `brace`, `sticky`, `bubble`, `check`, `cross` |
+
+### 13+1 Bộ nhập không phụ thuộc ngoài & 9 loại Mermaid
+
+Chuyển đổi trực tiếp sơ đồ, schema, IaC hoặc telemetry sẵn có sang spec chuẩn hóa token với `--from <format>` (100% Python stdlib, chống XXE XML, giới hạn 4 MiB). Dùng `--from auto` để tự nhận diện cả **13** định dạng, `--emit-spec <path|->` để xuất JSON hoặc `--emit-dsl <path|->` để xuất `.ve` DSL.
+
+| Nhóm | Định dạng `--from` | Nguồn đầu vào & Ánh xạ đầu ra |
+| --- | --- | --- |
+| **Bộ Mermaid (9 loại)** | `mermaid` | `flowchart`/`graph`, `sequenceDiagram`, `erDiagram`, `stateDiagram-v2`, `classDiagram`, `gantt`, `mindmap`, `pie` và `timeline` ánh xạ trực tiếp sang khối gốc (`dag-auto`, `sequence`, `entity`, `state`, `uml`, `gantt`, `mindmap`, `donut`, `steps`). |
+| **Hạ tầng & Mã nguồn (7)** | `compose` | Docker Compose YAML (`services`, `depends_on`, networks, volumes) -> preset ngữ nghĩa (`postgres`, `redis`, `nginx`, ...) + vùng chứa. |
+| | `sql` | SQL DDL (`CREATE TABLE`, `PRIMARY KEY`, `FOREIGN KEY`) -> sơ đồ ERD `entity` kiểu chân chim. |
+| | `k8s` | Kubernetes YAML (Deployment, Service, Ingress, ConfigMap, StatefulSet, Namespace) -> sơ đồ `k8s` + `cloudzone`. |
+| | `gha` | GitHub Actions workflow (`on`, `jobs`, `needs`, `steps`) -> luồng pipeline CI/CD nhiều tầng. |
+| | `prisma` | Prisma `schema.prisma` (model, relation, enum) -> sơ đồ ERD `entity` chân chim. |
+| | `openapi` | OpenAPI 3.x / Swagger 2.0 JSON hoặc YAML -> bản đồ API endpoint & service. |
+| | `terraform` | Terraform `.tf` HCL hoặc `terraform show -json` -> khung `cloudzone` theo hãng cloud + đồ thị tài nguyên. |
+| **Telemetry & Sơ đồ (5)** | `otel` | OpenTelemetry OTLP JSON, Jaeger JSON hoặc mảng span phẳng -> biểu đồ thác nước `trace` có tô nổi lỗi. |
+| | `excalidraw` | Cảnh `.excalidraw` JSON sẵn có -> biên dịch ngược sang spec `ve` sạch, tự quy đổi mã màu hex về token gần nhất. |
+| | `drawio` | Draw.io / diagrams.net XML (`<mxfile>` / `<mxGraphModel>`, dạng thường hoặc nén deflate) -> spec `ve` chuẩn token. |
+| | `dot` | Graphviz DOT (`digraph`/`graph`, `subgraph cluster_*`) -> spec cụm vùng `dag-auto`. |
+| | `dbml` | DBML (`Table`, `Ref`, `Enum`, `TableGroup`) -> sơ đồ ERD `entity` chân chim. |
+| **Tự nhận diện (+1)** | `auto` | Tự phân tích nội dung file và chọn đúng 1 trong **13** bộ nhập ở trên. |
+
+```bash
+python3 scripts/ve.py diagram.mmd --from auto --out /tmp/fig             # tự nhận diện 1 trong 13 định dạng
+python3 scripts/ve.py trace.json --from otel --emit-spec trace.spec.json # OTLP/Jaeger JSON -> spec trace waterfall
+python3 scripts/ve.py schema.prisma --from prisma --emit-spec -          # xuất spec JSON chuẩn ra stdout
+python3 scripts/ve.py legacy.excalidraw --from excalidraw --emit-dsl -   # biên dịch ngược sang .ve DSL gọn nhẹ
+```
+
+### Xuất bản, Trình khám phá tương tác, Kể chuyện & Xuất ảnh động
+
+| Khả năng | Cờ CLI | Chi tiết |
+| --- | --- | --- |
+| **Chủ đề, Phong cách & 5 Bảng màu WCAG** | `--style sketch\|clean\|blueprint`, `--palette default\|warm\|slate\|ocean\|pastel\|<file.json>`, `--standalone-svg` | Xuất SVG & PNG Sáng/Tối theo token; `--standalone-svg` khoanh vùng biến trong `svg[data-ve-fig]` kèm `@media (prefers-color-scheme: dark)` để nhúng trên GitHub/Notion không làm bẩn `:root`. |
+| **Khổ đích & Tinh chỉnh xuất bản** | `--target article\|docs\|slide\|wide\|og`, `--scale 2`, `--transparent`, `--frameless`, `--svg-only`, `--page out.html\|out.pdf` | Khổ cột linh hoạt (`article` 666px, `docs` 1040px, `slide` 1180x680, `wide` 1200px, `og` thẻ chia sẻ mạng xã hội `1200x630`), PNG Retina `@2x`, nền trong suốt RGBA và trang HTML/PDF gộp nhiều hình. |
+| **SVG tương tác & HTML Explorer offline** | `link` / `tooltip` trên phần tử, `--interactive`, `--scan-html` | Gắn thẻ `<a target="_blank" rel="noopener noreferrer">` và `<title>` an toàn vào SVG (`T.audit(svg) == []`), đồng thời xuất trang HTML Architecture Explorer một file chạy offline có pan/zoom, tìm nhanh node, chuyển Sáng/Tối + 5 bảng màu, thẻ tooltip nổi, tab đa góc nhìn `--scan-html` và CSP nghiêm ngặt. |
+| **Kể chuyện từng bước & Xuất PPTX** | `--steps`, `--steps-dim`, `--steps-html` / `--no-steps-html`, `--steps-pptx`, `--pptx-theme light\|dark`, `--pptx-aspect 16:9\|4:3` | Mở dần kiến trúc phức tạp từng khung dưới dạng bộ slide HTML tương tác hoặc file PowerPoint `.pptx` chuẩn ECMA-376 không phụ thuộc ngoài. |
+| **APNG / GIF89a thuần Python & SVG động CSS** | `--steps-apng`, `--steps-gif`, `--anim-delay <ms>`, `--anim-theme light\|dark`, `--animate flow\|pulse\|steps` | Bộ mã hóa `.apng` W3C RGBA và `.gif` CompuServe thuần stdlib không cần Pillow/ffmpeg (`ve_anim_export.py`), cùng SVG động CSS theo token màu. |
+| **Đồng bộ Markdown (5 chuẩn)** | `--sync-md <files>`, `--md-dialect github\|obsidian\|slidev\|marp\|docusaurus`, `--md-format png\|svg`, `--include-mermaid`, `--assets-dir`, `--collapse-source`, `--check` | Chỉ render lại các khối `excalidraw`/`ve` (và tùy chọn Mermaid) bị thay đổi rồi cập nhật thẻ `<!-- ve:begin -->`/`<!-- ve:end -->` theo đúng cú pháp: GitHub `<picture>`, Obsidian `![[...]]`, Slidev UnoCSS `<img>`, Marp `![w:900 center]` hoặc Docusaurus `<ThemedImage>`. |
+
+```bash
+python3 scripts/ve.py spec.json --style clean --target og --palette ocean --scale 2 --transparent
+python3 scripts/ve.py spec.json --standalone-svg --interactive --out /tmp/explorer
+python3 scripts/ve.py spec.json --steps --steps-dim --steps-pptx --steps-apng --steps-gif --anim-delay 1000 --animate flow --out /tmp/deck
+python3 scripts/ve.py --sync-md docs/*.md --md-dialect docusaurus --assets-dir docs/img --check
+```
+
+### Tự động hoá, Nâng cấp, Pixel Visual QA & Live Studio v3
+
+| Khả năng | CLI / File | Chi tiết |
+| --- | --- | --- |
+| **Quét Repo thành kiến trúc sống** | `--scan <repo>`, `--scan-render`, `--scan-html`, `--scan-diagrams`, `--scan-max-modules` | Bộ phân tích mã nguồn thuần Python sinh trọn gói Living Architecture Pack (`overview`, `module-deps`, `erd`, `ci-cd`, `infra`, `api`), `ARCHITECTURE.md` và tùy chọn HTML Explorer đa tab offline. |
+| **So sánh Kiến trúc / Git Diff & GitHub Action** | `--diff <old> <new>`, `--diff-git <revA..revB:path>`, `--diff-hide-unchanged`, [`action.yml`](docs/github-action.md) | Sơ đồ so sánh tô màu thêm/xóa/sửa giữa hai file hoặc hai commit git; composite GitHub Action tái sử dụng (`mode: pr-diff \| docs-check \| both`) tự bình luận diff kiến trúc trên PR và chặn trôi tài liệu Markdown trong CI. |
+| **Đánh giá nâng cấp hàng loạt & Chi phí** | `--upgrade-dir <repo>`, `--upgrade-preview`, `--upgrade-fix`, `--max-preview`, `--out`, `--json` | Phân loại toàn bộ sơ đồ trong repo thành **Nhóm A** (render sạch, 0 token AI), **Nhóm B** (cảnh báo tự sửa tất định bằng `--upgrade-fix`), **Nhóm C** (ứng viên nâng cấp lên khối v5) và **Nhóm D** (lỗi schema/biên dịch), xuất báo cáo JSON, Markdown và HTML CSP kèm ước tính chi phí token. |
+| **Lint `Diagnostic`, Telemetry & Auto-Fix v2** | `ve_lint.py`, `ve_metrics.py`, `--fix`, `--fix-in-place`, `--fix-aggressive`, `--fix-rounds`, `--dry-run`, `--strict` | Phát ra bản ghi `Diagnostic` có cấu trúc cho Auto-Fix v2 sửa tất định, đi kèm telemetry chất lượng sơ đồ thuần stdlib `ve_metrics.py` (`quality_score` 0-100, số giao cắt, chồng lấn, tỷ lệ khung). |
+| **Pixel Visual QA & Cổng hồi quy CI** | `--audit-visual`, `--visual-diff`, `--visual-diff-dir`, `--visual-tol`, `--visual-max-diff`, `--visual-diff-threshold` | Bộ soi PNG thuần Python ở cấp pixel (`ve_visual_qa.py`) kiểm tra cắt mép, khoảng trắng/cân bằng lề và tương phản WCAG 2.1 thực tế (thang 0-100); so sánh hồi quy từng ảnh hoặc cả thư mục gắn trực tiếp vào CI Visual QA Gate (`@1x`/`@2x`). |
+| **Warm Daemon, Studio v3 & Đồng bộ Layout** | `--daemon-start` / `--daemon`, `--watch`, `--studio --port 4321`, `--sync-layout <file.excalidraw> --in-place` | Daemon Chromium ấm giúp render dưới 1 giây; Live Preview Studio v3 hỗ trợ xem Sáng/Tối/Chia đôi, kéo thả & đổi kích thước góc kèm undo, Quick Inspector nổi, Auto-Fix 1 chạm và hộp thoại mẫu/import; `--sync-layout` ghi ngược chỉnh sửa kéo tay trên Excalidraw về spec JSON. |
+| **Đóng gói Wheel Zero-Node & `pipx`** | `pyproject.toml`, `scripts/build_wheel_bundle.py`, `.github/workflows/release.yml` | Cung cấp lệnh toàn cục `ve` và `ve-mcp` qua `pipx` / `uv tool` / `pip`, kèm quy trình đóng gói wheel Zero-Node dựng sẵn bundle để người dùng cuối không cần cài Node.js. |
+
+```bash
+python3 scripts/ve.py --scan . -o docs/arch --scan-render --scan-html
+python3 scripts/ve.py --upgrade-dir . -o /tmp/upgrade --upgrade-preview --json
+python3 scripts/ve.py spec.json --audit-visual --strict && python3 scripts/ve.py --visual-diff-dir base/ cand/ --out-diff-dir diff/ --json
+python3 scripts/ve.py --daemon-start && python3 scripts/ve.py spec.json --studio --port 4321
+```
+
+### Warm Multimodal MCP v3 (`ve-mcp`)
+
+Chạy `ve-mcp` (hoặc `python3 scripts/mcp_server.py`) qua stdio JSON-RPC 2.0 (tự nhận diện cả NDJSON lẫn framing LSP `Content-Length`). Lệnh render mặc định chạy qua warm Chromium daemon (`use_daemon: true`, tự dự phòng render trực tiếp khi lỗi transport; đặt `VE_MCP_NO_DAEMON=1` để tắt hẳn daemon), hỗ trợ trả khối ảnh PNG base64 đa phương tiện (`include_images`, `image_themes`, `max_image_bytes`), dịch nhãn (`lang`, `labels`) và khoanh vùng bảo mật thư mục (`VE_MCP_ALLOWED_OUT_ROOTS`, `VE_MCP_ALLOWED_SCAN_ROOTS`). Mẫu cấu hình sẵn cho Claude Desktop, Cursor, Antigravity và VS Code nằm tại [`configs/mcp/README.md`](configs/mcp/README.md).
+
+**Công cụ MCP (10):**
+
+| Công cụ | Chức năng |
+| --- | --- |
+| `validate_spec` | Kiểm schema nghiêm ngặt, biên dịch macro/auto-layout và lint hình học thuần Python (không mở Chromium). |
+| `search_presets` | Tra cứu đủ **258** preset ngữ nghĩa, **194** logo SVG thương hiệu offline, **188** icon và **20** nhóm hình khối. |
+| `import_source` | Chuyển đổi bất kỳ định dạng nào trong **13** nguồn (`mermaid`, `compose`, `sql`, `k8s`, `gha`, `prisma`, `openapi`, `terraform`, `otel`, `excalidraw`, `drawio`, `dot`, `dbml` hoặc `auto`) sang spec JSON hợp lệ. |
+| `render_diagram` | Render qua warm daemon (có dự phòng trực tiếp) ra `.excalidraw`, `.svg` chuẩn token (standalone/animated), PNG Sáng/Tối, tùy chọn trả ảnh base64 `include_images`, `lang`/`labels` và `audit_visual`. |
+| `autofix_spec` | Tự động vá lặp các cảnh báo hình học (hộp chật, chồng đè, kẹt nhãn) không cần Chromium. |
+| `diff_diagrams` | So sánh hai spec hoặc hai nguồn kiến trúc thành sơ đồ diff tô màu, tóm tắt cấu trúc và báo cáo Markdown. |
+| `scan_repository` | Quét repo thuần Python tạo Living Architecture Pack (`overview`, `module-deps`, `erd`, `ci-cd`, `infra`, `api`) và `ARCHITECTURE.md`. |
+| `audit_visual` | Kiểm định Visual QA cấp pixel thuần Python (cắt mép, khoảng trắng, cân bằng lề, tương phản WCAG 2.1, điểm 0-100) trên một PNG hoặc cặp Sáng/Tối. |
+| `get_template` | Liệt kê hoặc lấy động bất kỳ template nào trong **45** mẫu ở `examples/*.json` theo tên gốc, tên file, số thứ tự hoặc từ khóa. |
+| `polish_and_render` | Quy trình tự hoàn thiện một lệnh: kiểm lỗi, tự vá lặp, render qua warm daemon (`lang`/`labels`), soi Visual QA Sáng/Tối và đính kèm khối ảnh PNG `include_images`. |
+
+**Tài nguyên MCP (5) & Prompt (3):**
+
+| URI Tài nguyên | MIME Type | Mô tả |
+| --- | --- | --- |
+| `ve://templates` | `application/json` | Danh mục động toàn bộ **45** template có sẵn trong `examples/*.json`. |
+| `ve://templates/{stem}` | `application/json` | Toàn bộ spec JSON của một template theo tên gốc (ví dụ `ve://templates/31-cloud-vpc-zones`). |
+| `ve://strategies` | `text/markdown` | Hướng dẫn 13 chiến lược trực quan và mẫu chọn loại hình. |
+| `ve://schema` | `application/schema+json` | JSON Schema chuẩn (`assets/spec.schema.json`) cho spec sơ đồ. |
+| `ve://cheatsheet` | `text/markdown` | Bản tóm tắt quy trình vẽ, ma trận template và checklist trước khi render. |
+
+| Prompt | Tham số | Mô tả |
+| --- | --- | --- |
+| `draw-figure` | `topic` (bắt buộc), `style`, `layout` | Lên kế hoạch, viết spec, tự sửa lỗi và render hình Excalidraw hoàn chỉnh. |
+| `fresh-eyes-review` | `topic`, `spec_path` | Chạy đánh giá "mắt lạ" về cấu trúc và thị giác Sáng/Tối cho một hình. |
+| `architecture-diff` | `base_ref`, `head_ref`, `source_path` | So sánh hai trạng thái kiến trúc thành sơ đồ diff tô màu và tóm tắt Markdown. |
 
 ## Mười ba chiến lược, mỗi loại một hình mẫu
 
