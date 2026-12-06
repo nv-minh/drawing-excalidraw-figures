@@ -1,33 +1,16 @@
-"""Zero-dependency smart importers converting Mermaid, Docker Compose, SQL DDL,
+"""Zero-dependency smart importers converting Mermaid (flowchart, sequence, ER,
+state, class, gantt, mindmap, pie, timeline), Docker Compose, SQL DDL,
 Kubernetes YAML, GitHub Actions workflows, Prisma schemas, OpenAPI/Swagger specs,
-and Terraform (HCL or `show -json`) into idiomatic, schema-valid Excalidraw diagram specs.
+Terraform (HCL or `show -json`), OpenTelemetry/Jaeger traces, Excalidraw scenes,
+Draw.io XML, Graphviz DOT, and DBML into idiomatic, schema-valid Excalidraw specs.
 
-Supported inputs:
-  - Mermaid flowcharts (`flowchart LR|RL|TB|TD|BT` / `graph ...`) with shapes,
-    chained edges, labels, nested subgraphs -> auto-fit frames, and semantic presets.
-  - Mermaid sequence diagrams (`sequenceDiagram`) -> native `sequence` macro with
-    typed actors, activations, notes, and alt/loop/opt/par fragments.
-  - Docker Compose (`docker-compose.yml` / `compose.yaml`) -> semantic technology
-    presets inferred from `image:` and service names, port tags, `depends_on` arrows,
-    and custom network frames.
-  - SQL DDL (`CREATE TABLE`, `ALTER TABLE ... FOREIGN KEY`) across Postgres/MySQL/SQLite
-    -> `entity` macros with PK/FK/UQ flags and crow's-foot relationship arrows.
-  - Kubernetes / Helm YAML (`k8s`) -> `k8s` macros, namespace `cloudzone`s, and inferred
-    Ingress -> Service -> Workload -> PVC/ConfigMap/Secret + HPA edges.
-  - GitHub Actions (`gha`) -> trigger(s) -> job DAG with runner/matrix/environment tags
-    and dashed artifact flow arrows.
-  - Prisma schema (`prisma`) -> `entity` ERD with PK/FK/UQ indicators, enums, and
-    1:1 / 1:N / implicit M:N crow's-foot arrows.
-  - OpenAPI 3.x / Swagger 2.0 (`openapi`, JSON or YAML) -> Client -> API GW (+ Auth) ->
-    Tag endpoint cards -> Data Schema entities.
-  - Terraform (`terraform`, `.tf` HCL or `terraform show -json`) -> cloud presets,
-    VPC/Subnet `cloudzone` nesting, and inferred dependency edges.
-
-100% Python 3 stdlib — no PyYAML, sqlparse, hcl2, or third-party parsers.
+100% Python 3 stdlib -- no PyYAML, sqlparse, hcl2, or third-party parsers.
 """
 from __future__ import annotations
 
+import datetime as _dt
 import json
+import math
 import pathlib
 import re
 from collections import OrderedDict
@@ -36,6 +19,13 @@ import ve_components as VC
 import ve_core as _vc
 import ve_yaml as _vy
 from ve_yaml import MAX_INPUT_BYTES, MAX_YAML_DEPTH
+from ve_importers_diagrams import (
+    import_dbml,
+    import_dot,
+    import_drawio,
+    import_excalidraw,
+    import_otel,
+)
 from ve_importers_infra import (
     import_gha,
     import_k8s,
@@ -55,6 +45,7 @@ def _check_input_size(text: str, label: str = 'Input') -> None:
 VALID_IMPORT_FORMATS = (
     'mermaid', 'compose', 'sql',
     'k8s', 'gha', 'prisma', 'openapi', 'terraform',
+    'otel', 'excalidraw', 'drawio', 'dot', 'dbml',
     'auto',
 )
 SUPPORTED_FORMATS = VALID_IMPORT_FORMATS
@@ -84,6 +75,22 @@ _FORMAT_ALIASES = {
     'terraform': 'terraform',
     'tf': 'terraform',
     'hcl': 'terraform',
+    'otel': 'otel',
+    'opentelemetry': 'otel',
+    'otlp': 'otel',
+    'jaeger': 'otel',
+    'trace': 'otel',
+    'excalidraw': 'excalidraw',
+    'exca': 'excalidraw',
+    'drawio': 'drawio',
+    'draw.io': 'drawio',
+    'diagrams.net': 'drawio',
+    'mxfile': 'drawio',
+    'mxgraph': 'drawio',
+    'dot': 'dot',
+    'graphviz': 'dot',
+    'gv': 'dot',
+    'dbml': 'dbml',
     'auto': 'auto',
 }
 
@@ -1082,6 +1089,1197 @@ def _import_mermaid_sequence(lines: list[str], *, title: str | None = None) -> d
     return spec
 
 
+# ───────────────────────── Mermaid ER Diagram ─────────────────────────
+_MM_ER_CARD_MAP: dict[str, str] = {
+    '||': 'exactly-one',
+    '1': 'exactly-one',
+    '|o': 'zero-one',
+    'o|': 'zero-one',
+    '}|': 'one-many',
+    '|{': 'one-many',
+    '1+': 'one-many',
+    '}o': 'zero-many',
+    'o{': 'zero-many',
+    '0+': 'zero-many',
+}
+
+_MM_ER_REL_RE = re.compile(
+    r'^("[^"]+"|[A-Za-z0-9_][A-Za-z0-9_-]*)(?:\s+|(?=[|{}]))'
+    r'(\|\||\|o|o\||\}\||\|\{|\}o|o\{|1\+|0\+|1)'
+    r'(--|\.\.)'
+    r'(\|\||\|o|o\||\}\||\|\{|\}o|o\{|1\+|0\+|1)'
+    r'(?:\s+|(?<=[|{}]))("[^"]+"|[A-Za-z0-9_][A-Za-z0-9_-]*)'
+    r'(?:\s*:\s*(.*))?$'
+)
+
+
+def _strip_mm_comment(raw_line: str) -> str:
+    s = raw_line.strip()
+    if not s or s.startswith('%%'):
+        return ''
+    in_q = False
+    for i in range(len(s) - 1):
+        if s[i] == '"' and (i == 0 or s[i - 1] != '\\'):
+            in_q = not in_q
+        elif not in_q and s[i : i + 2] == '%%':
+            return s[:i].strip()
+    return s
+
+
+def _unquote_mm_ident(raw: str) -> str:
+    s = str(raw or '').strip()
+    if len(s) >= 2 and ((s[0] == '"' and s[-1] == '"') or (s[0] == "'" and s[-1] == "'")):
+        return s[1:-1].strip()
+    return s
+
+
+def _import_mermaid_er(lines: list[str], *, title: str | None = None) -> dict:
+    """Parse Mermaid `erDiagram` into `t: "entity"` tables + crow's-foot cardinality arrows."""
+    layout_mode = 'dag-lr'
+    entities: OrderedDict[str, dict] = OrderedDict()  # canon_key -> {'name': str, 'fields': list[str]}
+    rels: list[dict] = []
+    cur_ent_key: str | None = None
+
+    def _ensure_entity(raw_name: str) -> str:
+        clean = _unquote_mm_ident(raw_name)
+        key = clean.lower()
+        if key not in entities:
+            entities[key] = {'name': clean, 'fields': []}
+        return key
+
+    for raw_line in lines:
+        line = _strip_mm_comment(raw_line)
+        if not line:
+            continue
+
+        if cur_ent_key is not None:
+            if line == '}':
+                cur_ent_key = None
+                continue
+            # Attribute row: `type name [PK|FK|UK[, ...]] ["comment"]`
+            m_attr = re.match(
+                r'^([A-Za-z0-9_().\[\]-]+)\s+([A-Za-z0-9_.-]+)'
+                r'(?:\s+((?:PK|FK|UK|UQ)(?:\s*,\s*(?:PK|FK|UK|UQ))*))?'
+                r'(?:\s+"([^"]*)")?\s*$',
+                line,
+                re.I,
+            )
+            if m_attr:
+                atype, aname, flags_raw = m_attr.group(1), m_attr.group(2), m_attr.group(3)
+                flag_list: list[str] = []
+                if flags_raw:
+                    for fl in re.split(r'\s*,\s*', flags_raw.strip()):
+                        fu = fl.upper()
+                        if fu == 'UK':
+                            fu = 'UQ'
+                        if fu and fu not in flag_list:
+                            flag_list.append(fu)
+                flag_s = f"  {', '.join(flag_list)}" if flag_list else ''
+                entities[cur_ent_key]['fields'].append(f'{aname}: {atype}{flag_s}')
+            continue
+
+        m_dir = re.match(r'^direction\s+(LR|RL|TB|TD|BT)\b', line, re.I)
+        if m_dir:
+            layout_mode = 'dag-tb' if m_dir.group(1).upper() in ('TB', 'TD', 'BT') else 'dag-lr'
+            continue
+        if re.match(r'^(?:accTitle|accDescr|style|classDef|class)\b', line, re.I):
+            continue
+
+        # Single-line empty entity block `USER {}`
+        m_empty = re.match(r'^("[^"]+"|[A-Za-z0-9_][A-Za-z0-9_-]*)\s*\{\s*\}\s*$', line)
+        if m_empty:
+            _ensure_entity(m_empty.group(1))
+            continue
+
+        # Multi-line entity block open `USER {`
+        m_open = re.match(r'^("[^"]+"|[A-Za-z0-9_][A-Za-z0-9_-]*)\s*\{\s*$', line)
+        if m_open:
+            cur_ent_key = _ensure_entity(m_open.group(1))
+            continue
+
+        # Relationship line
+        m_rel = _MM_ER_REL_RE.match(line)
+        if m_rel:
+            l_ent, l_card, l_line, r_card, r_ent, lbl_raw = m_rel.groups()
+            lk = _ensure_entity(l_ent)
+            rk = _ensure_entity(r_ent)
+            rels.append({
+                'left': lk,
+                'right': rk,
+                'tail': _MM_ER_CARD_MAP.get(l_card, 'one'),
+                'head': _MM_ER_CARD_MAP.get(r_card, 'many'),
+                'dashed': (l_line == '..'),
+                'label': _clean_mermaid_label(lbl_raw or '', multiline=False),
+            })
+            continue
+
+    if not entities:
+        _vc.chet('Mermaid erDiagram contains no parseable entities')
+
+    used_ids: set[str] = set()
+    eid_map: dict[str, str] = {}
+    for key, info in entities.items():
+        eid_map[key] = _sanitize_id(info['name'], used_ids, prefix='ent')
+
+    # Highlight parent ("one") entities subtly with `l4`
+    parent_keys = {
+        r['left'] for r in rels if r['tail'] in ('exactly-one', 'one', 'zero-one')
+    } | {
+        r['right'] for r in rels if r['head'] in ('exactly-one', 'one', 'zero-one')
+        and r['tail'] in ('one-many', 'zero-many', 'many')
+    }
+
+    elements: list[dict] = []
+    for key, info in entities.items():
+        flds = info['fields'] if info['fields'] else ['(entity)']
+        ent_el: dict = {
+            't': 'entity',
+            'id': eid_map[key],
+            'name': info['name'],
+            'fields': flds,
+        }
+        if key in parent_keys:
+            ent_el['color'] = 'l4'
+        elements.append(ent_el)
+
+    for r in rels:
+        if r['left'] == r['right']:
+            continue
+        arr: dict = {
+            't': 'arrow',
+            'from': eid_map[r['left']],
+            'to': eid_map[r['right']],
+            'tail': r['tail'],
+            'head': r['head'],
+            'size': 15,
+            'labelDy': -20,
+        }
+        if r['dashed']:
+            arr['dashed'] = True
+        if r['label']:
+            arr['text'] = r['label']
+        elements.append(arr)
+
+    spec: dict = {
+        'strategy': 'data-model',
+        'layout': layout_mode,
+        'layoutRankGap': 108,
+        'layoutGap': 54,
+        'elements': elements,
+    }
+    if title:
+        spec['title'] = title
+    return spec
+
+
+# ───────────────────────── Mermaid State Diagram ─────────────────────────
+_MM_STATE_TRANS_RE = re.compile(
+    r'^(\[\*\]|[A-Za-z0-9_][A-Za-z0-9_.-]*)\s*(?:-->|->)\s*(\[\*\]|[A-Za-z0-9_][A-Za-z0-9_.-]*)(?:\s*:\s*(.*))?$'
+)
+
+
+def _import_mermaid_state(lines: list[str], *, title: str | None = None) -> dict:
+    """Parse Mermaid `stateDiagram` / `stateDiagram-v2` into `start`/`end`/`state` + transitions."""
+    layout_mode = 'dag-lr'
+    used_ids: set[str] = set()
+    id_map: dict[str, str] = {}
+    states: OrderedDict[str, dict] = OrderedDict()
+    composites: list[dict] = []
+    comp_stack: list[dict] = []
+    comp_prior_leaf: dict[str, str] = {}  # comp_id -> prior leaf state id if forward-referenced
+    transitions: list[dict] = []
+    notes: list[dict] = []
+
+    # Track per-scope start/end markers (`None` = top-level scope, or composite id)
+    scope_start: dict[str | None, str] = {}
+    scope_end: dict[str | None, str] = {}
+
+    def _cur_scope() -> str | None:
+        return comp_stack[-1]['id'] if comp_stack else None
+
+    def _ensure_marker(is_start: bool) -> str:
+        sc = _cur_scope()
+        tbl = scope_start if is_start else scope_end
+        if sc not in tbl:
+            base = f'{sc}_start' if (sc and is_start) else (
+                f'{sc}_end' if sc else ('state_start' if is_start else 'state_end')
+            )
+            mid = _sanitize_id(base, used_ids, prefix='st')
+            tbl[sc] = mid
+            states[mid] = {
+                'id': mid,
+                'kind': 'start' if is_start else 'end',
+                'title': '',
+                'actions': [],
+                'in_comp': sc is not None,
+            }
+            if comp_stack:
+                comp_stack[-1]['members'].append(mid)
+        return tbl[sc]
+
+    def _ensure_state(raw_id: str, label: str | None = None, kind: str = 'state') -> str:
+        is_new = raw_id not in id_map
+        if is_new:
+            sid = _sanitize_id(raw_id, used_ids, prefix='st')
+            id_map[raw_id] = sid
+            states[sid] = {
+                'id': sid,
+                'kind': kind,
+                'title': label if label is not None else raw_id,
+                'actions': [],
+                'in_comp': False,
+            }
+        else:
+            sid = id_map[raw_id]
+            st = states[sid]
+            if label is not None:
+                st['title'] = label
+            if kind != 'state':
+                st['kind'] = kind
+        if comp_stack and (is_new or not states[sid]['in_comp']):
+            comp = comp_stack[-1]
+            if sid not in comp['members']:
+                comp['members'].append(sid)
+            states[sid]['in_comp'] = True
+        return sid
+
+    in_multiline_note = False
+    note_target = ''
+    note_lines: list[str] = []
+
+    for raw_line in lines:
+        line = _strip_mm_comment(raw_line)
+        if not line:
+            continue
+
+        if in_multiline_note:
+            if re.match(r'^end\s+note\s*$', line, re.I):
+                in_multiline_note = False
+                if note_target and note_lines:
+                    notes.append({'target': note_target, 'text': '\n'.join(note_lines)})
+                note_target = ''
+                note_lines = []
+            else:
+                note_lines.append(line)
+            continue
+
+        m_dir = re.match(r'^direction\s+(LR|RL|TB|TD|BT)\b', line, re.I)
+        if m_dir:
+            layout_mode = 'dag-tb' if m_dir.group(1).upper() in ('TB', 'TD', 'BT') else 'dag-lr'
+            continue
+        if re.match(r'^(?:classDef|class|style|accTitle|accDescr)\b', line, re.I) or line == '--':
+            continue
+
+        # Notes (`note right of X : text` or multiline `note right of X ... end note`)
+        m_note_inline = re.match(r'^note\s+(?:left|right)\s+of\s+([A-Za-z0-9_.-]+)\s*:\s*(.+)$', line, re.I)
+        if m_note_inline:
+            tid = _ensure_state(m_note_inline.group(1))
+            ntxt = _clean_mermaid_label(m_note_inline.group(2), multiline=True)
+            if ntxt:
+                notes.append({'target': tid, 'text': ntxt})
+            continue
+        m_note_open = re.match(r'^note\s+(?:left|right)\s+of\s+([A-Za-z0-9_.-]+)\s*$', line, re.I)
+        if m_note_open:
+            note_target = _ensure_state(m_note_open.group(1))
+            note_lines = []
+            in_multiline_note = True
+            continue
+
+        # Composite state close `}`
+        if line == '}':
+            if comp_stack:
+                comp_stack.pop()
+            continue
+
+        # Composite state open: `state "Display" as CompId {` or `state CompId {`
+        m_comp_as = re.match(r'^state\s+"([^"]+)"\s+as\s+([A-Za-z0-9_.-]+)\s*\{\s*$', line, re.I)
+        m_comp_plain = re.match(r'^state\s+([A-Za-z0-9_.-]+)\s*\{\s*$', line, re.I)
+        if m_comp_as or m_comp_plain:
+            if len(comp_stack) >= MAX_YAML_DEPTH:
+                raise ValueError(f'Mermaid state composite nesting depth exceeds maximum of {MAX_YAML_DEPTH}')
+            if m_comp_as:
+                c_title = _clean_mermaid_label(m_comp_as.group(1), multiline=False)
+                c_raw = m_comp_as.group(2)
+            else:
+                c_raw = m_comp_plain.group(1)
+                c_title = c_raw
+            cid = _sanitize_id(f'comp_{c_raw}', used_ids, prefix='comp')
+            if c_raw in id_map and id_map[c_raw] in states:
+                comp_prior_leaf[cid] = id_map[c_raw]
+            id_map[c_raw] = cid
+            comp_obj = {'id': cid, 'raw_id': c_raw, 'title': c_title, 'members': [], 'children': []}
+            if comp_stack:
+                comp_stack[-1]['children'].append(cid)
+            comp_stack.append(comp_obj)
+            composites.append(comp_obj)
+            continue
+
+        # Stereotyped state: `state check <<choice>>` / `<<fork>>` / `<<join>>`
+        m_stereo = re.match(r'^state\s+([A-Za-z0-9_.-]+)\s+<<(choice|fork|join)>>\s*$', line, re.I)
+        if m_stereo:
+            rid, stype = m_stereo.group(1), m_stereo.group(2).lower()
+            _ensure_state(rid, label='' if stype == 'choice' else rid, kind='choice' if stype == 'choice' else 'state')
+            continue
+
+        # Alias state declaration: `state "Label" as StateId`
+        m_alias = re.match(r'^state\s+"([^"]+)"\s+as\s+([A-Za-z0-9_.-]+)\s*$', line, re.I)
+        if m_alias:
+            _ensure_state(m_alias.group(2), label=_clean_mermaid_label(m_alias.group(1), multiline=True))
+            continue
+
+        # Transition: `A --> B : event`
+        m_tr = _MM_STATE_TRANS_RE.match(line)
+        if m_tr:
+            src_raw, dst_raw, lbl_raw = m_tr.groups()
+            src_id = _ensure_marker(True) if src_raw == '[*]' else (
+                id_map[src_raw] if src_raw in id_map and any(c['id'] == id_map[src_raw] for c in composites)
+                else _ensure_state(src_raw)
+            )
+            dst_id = _ensure_marker(False) if dst_raw == '[*]' else (
+                id_map[dst_raw] if dst_raw in id_map and any(c['id'] == id_map[dst_raw] for c in composites)
+                else _ensure_state(dst_raw)
+            )
+            transitions.append({
+                'from': src_id,
+                'to': dst_id,
+                'label': _clean_mermaid_label(lbl_raw or '', multiline=False),
+            })
+            continue
+
+        # State description / action: `StateId : entry / action`
+        m_desc = re.match(r'^([A-Za-z0-9_][A-Za-z0-9_.-]*)\s*:\s*(.+)$', line)
+        if m_desc:
+            sid = _ensure_state(m_desc.group(1))
+            act = _clean_mermaid_label(m_desc.group(2), multiline=False)
+            if act and sid in states:
+                states[sid]['actions'].append(act)
+            continue
+
+    if not states and not composites:
+        _vc.chet('Mermaid stateDiagram contains no parseable states')
+
+    # Resolve forward transition references to composite states declared later in the file
+    for comp in composites:
+        old_sid = comp_prior_leaf.get(comp['id'])
+        if old_sid and old_sid in states and (comp['members'] or comp['children']):
+            old_st = states.pop(old_sid)
+            if old_st['title'] and comp['title'] == comp['raw_id']:
+                comp['title'] = old_st['title']
+            for tr in transitions:
+                if tr['from'] == old_sid:
+                    tr['from'] = comp['id']
+                if tr['to'] == old_sid:
+                    tr['to'] = comp['id']
+            for other_c in composites:
+                if old_sid in other_c['members']:
+                    other_c['members'] = [m for m in other_c['members'] if m != old_sid]
+                    if comp['id'] not in other_c['children']:
+                        other_c['children'].append(comp['id'])
+
+    # Bottom-up non-empty composite state check
+    non_empty_comp: set[str] = set()
+    for comp in reversed(composites):
+        valid_kids = [c for c in comp['children'] if c in non_empty_comp]
+        if comp['members'] or valid_kids:
+            non_empty_comp.add(comp['id'])
+
+    elements: list[dict] = []
+    zone_cols = ('l4', 'l3', 'l6')
+    for idx, comp in enumerate(composites):
+        if comp['id'] not in non_empty_comp:
+            continue
+        contains = list(comp['members']) + [c for c in comp['children'] if c in non_empty_comp]
+        elements.append({
+            't': 'state',
+            'kind': 'composite',
+            'id': comp['id'],
+            'title': comp['title'],
+            'contains': contains,
+            'color': zone_cols[idx % len(zone_cols)],
+            'fill': 'soft',
+        })
+
+    for sid, st in states.items():
+        if st['kind'] == 'start':
+            elements.append({'t': 'start', 'id': sid})
+        elif st['kind'] == 'end':
+            elements.append({'t': 'end', 'id': sid})
+        elif st['kind'] == 'choice':
+            el: dict = {'t': 'state', 'kind': 'choice', 'id': sid, 'color': 'l4', 'fill': 'soft'}
+            if st['title']:
+                el['title'] = st['title']
+            elements.append(el)
+        else:
+            el = {'t': 'state', 'id': sid, 'title': st['title'], 'fill': 'soft'}
+            if st['actions']:
+                el['actions'] = st['actions']
+            elements.append(el)
+
+    valid_ids = set(states.keys()) | non_empty_comp
+    for tr in transitions:
+        if tr['from'] not in valid_ids or tr['to'] not in valid_ids:
+            continue
+        arr: dict = {'t': 'arrow', 'from': tr['from'], 'to': tr['to']}
+        if tr['label']:
+            arr['text'] = tr['label']
+            arr['size'] = 15
+        elements.append(arr)
+
+    for n_idx, nt in enumerate(notes):
+        if nt['target'] in valid_ids:
+            nid = _sanitize_id(f'note_{n_idx}', used_ids, prefix='note')
+            elements.append({
+                't': 'note',
+                'id': nid,
+                'below': nt['target'],
+                'gap': 18,
+                'to': nt['target'],
+                'text': nt['text'],
+                'color': 'muted',
+            })
+
+    spec: dict = {
+        'strategy': 'mechanism',
+        'layout': layout_mode,
+        'layoutRankGap': 112,
+        'layoutGap': 52,
+        'elements': elements,
+    }
+    if title:
+        spec['title'] = title
+    return spec
+
+
+# ───────────────────────── Mermaid Class Diagram ─────────────────────────
+_MM_CLASS_REL_RE = re.compile(
+    r'^([A-Za-z0-9_~.-]+)\s*'
+    r'(?:"([^"]*)"\s*)?'
+    r'(<\|--|--\|>|<\|\.\.|\.\.\|>|\*--|--\*|o--|--o|<-->|-->|<--|<!--|<\.\.>|<\.\.|\.\.>|(?<![-<.])(?:--|\.\.)(?![->.]))'
+    r'\s*(?:"([^"]*)"\s*)?'
+    r'([A-Za-z0-9_~.-]+)'
+    r'(?:\s*:\s*(.*))?$'
+)
+
+
+def _clean_mm_generic(name: str) -> str:
+    """Convert Mermaid generic notation `List~Item~` into `List<Item>`."""
+    return re.sub(r'~([^~]+)~', r'<\1>', name.strip())
+
+
+def _import_mermaid_class(lines: list[str], *, title: str | None = None) -> dict:
+    """Parse Mermaid `classDiagram` into `t: "entity"` boxes + UML inheritance/composition/association arrows."""
+    layout_mode = 'dag-tb'
+    used_ids: set[str] = set()
+    id_map: dict[str, str] = {}
+    classes: OrderedDict[str, dict] = OrderedDict()
+    namespaces: list[dict] = []
+    ns_stack: list[dict] = []
+    rels: list[dict] = []
+
+    def _ensure_class(raw_name: str, display: str | None = None) -> str:
+        clean_key = raw_name.strip().split('~', 1)[0]
+        is_new = clean_key not in id_map
+        if is_new:
+            cid = _sanitize_id(clean_key, used_ids, prefix='cls')
+            id_map[clean_key] = cid
+            classes[cid] = {
+                'id': cid,
+                'name': _clean_mm_generic(display or raw_name),
+                'stereotype': '',
+                'attrs': [],
+                'methods': [],
+                'in_ns': False,
+            }
+        else:
+            cid = id_map[clean_key]
+            if display:
+                classes[cid]['name'] = _clean_mm_generic(display)
+        if ns_stack and (is_new or not classes[cid]['in_ns']):
+            ns = ns_stack[-1]
+            if cid not in ns['members']:
+                ns['members'].append(cid)
+            classes[cid]['in_ns'] = True
+        return cid
+
+    def _add_member(cid: str, raw_member: str) -> None:
+        m = _clean_mm_generic(raw_member.strip())
+        if not m:
+            return
+        m_st = re.match(r'^<<([^>]+)>>$', m)
+        if m_st:
+            classes[cid]['stereotype'] = m_st.group(1).strip()
+            return
+        if '(' in m and ')' in m:
+            classes[cid]['methods'].append(m)
+        else:
+            classes[cid]['attrs'].append(m)
+
+    cur_cls_id: str | None = None
+
+    for raw_line in lines:
+        line = _strip_mm_comment(raw_line)
+        if not line:
+            continue
+
+        if cur_cls_id is not None:
+            if line == '}':
+                cur_cls_id = None
+                continue
+            _add_member(cur_cls_id, line)
+            continue
+
+        m_dir = re.match(r'^direction\s+(LR|RL|TB|TD|BT)\b', line, re.I)
+        if m_dir:
+            layout_mode = 'dag-lr' if m_dir.group(1).upper() in ('LR', 'RL') else 'dag-tb'
+            continue
+        if re.match(r'^(?:note\b|link\b|click\b|callback\b|cssClass\b|style\b|classDef\b|accTitle|accDescr)', line, re.I):
+            continue
+
+        # Namespace block open/close
+        m_ns = re.match(r'^namespace\s+([A-Za-z0-9_.-]+)\s*\{\s*$', line, re.I)
+        if m_ns:
+            if len(ns_stack) >= MAX_YAML_DEPTH:
+                raise ValueError(f'Mermaid class namespace nesting depth exceeds maximum of {MAX_YAML_DEPTH}')
+            ns_title = m_ns.group(1)
+            ns_id = _sanitize_id(f'ns_{ns_title}', used_ids, prefix='ns')
+            ns_obj = {'id': ns_id, 'title': ns_title, 'members': [], 'children': []}
+            if ns_stack:
+                ns_stack[-1]['children'].append(ns_id)
+            ns_stack.append(ns_obj)
+            namespaces.append(ns_obj)
+            continue
+
+        if line == '}':
+            if ns_stack:
+                ns_stack.pop()
+            continue
+
+        # Standalone annotation: `<<interface>> Shape`
+        m_ann = re.match(r'^<<([^>]+)>>\s+([A-Za-z0-9_~.-]+)\s*$', line)
+        if m_ann:
+            cid = _ensure_class(m_ann.group(2))
+            classes[cid]['stereotype'] = m_ann.group(1).strip()
+            continue
+
+        # Class declaration: `class Foo["Display"] {` or `class Foo {` or `class Foo`
+        m_cls = re.match(
+            r'^class\s+([A-Za-z0-9_~.-]+)(?:\s*\["([^"]+)"\])?(?:\s*:::[^\s{]+)?\s*(\{)?\s*(\})?$',
+            line,
+        )
+        if m_cls:
+            cname, disp, open_b, close_b = m_cls.groups()
+            cid = _ensure_class(cname, display=disp)
+            if open_b and not close_b:
+                cur_cls_id = cid
+            continue
+
+        # Relationship line
+        m_rel = _MM_CLASS_REL_RE.match(line)
+        if m_rel:
+            l_cls, l_card, op, r_card, r_cls, lbl_raw = m_rel.groups()
+            lid = _ensure_class(l_cls)
+            rid = _ensure_class(r_cls)
+            rels.append({
+                'left': lid,
+                'right': rid,
+                'op': op,
+                'l_card': (l_card or '').strip(),
+                'r_card': (r_card or '').strip(),
+                'label': _clean_mermaid_label(lbl_raw or '', multiline=False),
+            })
+            continue
+
+        # Standalone member line: `ClassName : +String name`
+        m_mem = re.match(r'^([A-Za-z0-9_~.-]+)\s*:\s*(.+)$', line)
+        if m_mem:
+            cid = _ensure_class(m_mem.group(1))
+            _add_member(cid, m_mem.group(2))
+            continue
+
+    if not classes:
+        _vc.chet('Mermaid classDiagram contains no parseable classes')
+
+    # Identify base classes (inheritance/realization targets) for subtle accent highlighting
+    base_cls_ids: set[str] = set()
+    for r in rels:
+        if r['op'] in ('<|--', '<|..'):
+            base_cls_ids.add(r['left'])
+        elif r['op'] in ('--|>', '..|>'):
+            base_cls_ids.add(r['right'])
+
+    elements: list[dict] = []
+
+    # Emit non-empty namespace frames
+    non_empty_ns: set[str] = set()
+    for ns in reversed(namespaces):
+        valid_kids = [c for c in ns['children'] if c in non_empty_ns]
+        if ns['members'] or valid_kids:
+            non_empty_ns.add(ns['id'])
+    ns_cols = ('l4', 'l3', 'l6')
+    for idx, ns in enumerate(namespaces):
+        if ns['id'] not in non_empty_ns:
+            continue
+        contains = list(ns['members']) + [c for c in ns['children'] if c in non_empty_ns]
+        elements.append({
+            't': 'frame',
+            'id': ns['id'],
+            'title': ns['title'],
+            'contains': contains,
+            'color': ns_cols[idx % len(ns_cols)],
+            'dashed': True,
+            'fill': 'soft',
+        })
+
+    # Emit classes as `t: "entity"` (schema-valid + metric-compatible UML class boxes)
+    for cid, cinfo in classes.items():
+        st = cinfo['stereotype']
+        hdr_name = f'«{st}» {cinfo["name"]}' if st else cinfo['name']
+        fields = list(cinfo['attrs']) + list(cinfo['methods'])
+        if not fields:
+            fields = ['(class)']
+        ent_el: dict = {
+            't': 'entity',
+            'id': cid,
+            'name': hdr_name,
+            'fields': fields,
+        }
+        st_low = st.lower()
+        if st_low in ('interface', 'abstract') or cid in base_cls_ids:
+            ent_el['color'] = 'l4'
+        elif st_low in ('enumeration', 'enum', 'service'):
+            ent_el['color'] = 'l6'
+        elements.append(ent_el)
+
+    # Emit UML relationship arrows
+    for r in rels:
+        if r['left'] == r['right']:
+            continue
+        op = r['op']
+        arr: dict = {'t': 'arrow', 'from': r['left'], 'to': r['right'], 'size': 15}
+        if op == '<|--':
+            arr['tail'] = 'inherit'
+            arr['head'] = 'none'
+        elif op == '--|>':
+            arr['head'] = 'inherit'
+        elif op == '<|..':
+            arr['tail'] = 'inherit'
+            arr['head'] = 'none'
+            arr['dashed'] = True
+        elif op == '..|>':
+            arr['head'] = 'inherit'
+            arr['dashed'] = True
+        elif op == '*--':
+            arr['tail'] = 'compose'
+            arr['head'] = 'none'
+        elif op == '--*':
+            arr['head'] = 'compose'
+        elif op == 'o--':
+            arr['tail'] = 'aggregate'
+            arr['head'] = 'none'
+        elif op == '--o':
+            arr['head'] = 'aggregate'
+        elif op == '<-->':
+            arr['both'] = True
+        elif op in ('<--', '<!--'):
+            arr['tail'] = 'arrow'
+            arr['head'] = 'none'
+        elif op == '<..>':
+            arr['both'] = True
+            arr['dashed'] = True
+        elif op == '<..':
+            arr['tail'] = 'arrow'
+            arr['head'] = 'none'
+            arr['dashed'] = True
+        elif op == '..>':
+            arr['dashed'] = True
+        elif op == '--':
+            arr['head'] = 'none'
+        elif op == '..':
+            arr['head'] = 'none'
+            arr['dashed'] = True
+
+        # Compose optional label + cardinality cleanly
+        lbl_parts: list[str] = []
+        if r['label']:
+            lbl_parts.append(r['label'])
+        if r['l_card'] or r['r_card']:
+            card_txt = f"{r['l_card'] or '*'} -> {r['r_card'] or '*'}"
+            lbl_parts.append(f'({card_txt})' if r['label'] else card_txt)
+        if lbl_parts:
+            arr['text'] = ' '.join(lbl_parts)
+        elements.append(arr)
+
+    spec: dict = {
+        'strategy': 'data-model',
+        'layout': layout_mode,
+        'layoutRankGap': 88,
+        'layoutGap': 52,
+        'elements': elements,
+    }
+    if title:
+        spec['title'] = title
+    return spec
+
+
+# ───────────────────────── Mermaid Gantt Chart ─────────────────────────
+def _parse_gantt_date(tok: str) -> _dt.date | None:
+    s = tok.strip()
+    # Handle `YYYY-MM-DD HH:MM` -> date part
+    m_iso = re.match(r'^(\d{4})[-/](\d{1,2})[-/](\d{1,2})\b', s)
+    if m_iso:
+        try:
+            return _dt.date(int(m_iso.group(1)), int(m_iso.group(2)), int(m_iso.group(3)))
+        except ValueError:
+            return None
+    m_dmy = re.match(r'^(\d{1,2})-(\d{1,2})-(\d{4})$', s)
+    if m_dmy:
+        try:
+            return _dt.date(int(m_dmy.group(3)), int(m_dmy.group(2)), int(m_dmy.group(1)))
+        except ValueError:
+            return None
+    return None
+
+
+def _parse_gantt_duration(tok: str) -> float | None:
+    s = tok.strip()
+    m = re.fullmatch(r'(\d+(?:\.\d+)?)\s*([dwhmMs])', s)
+    if m:
+        val = float(m.group(1))
+        unit = m.group(2)
+        if unit == 'd':
+            return val
+        if unit == 'w':
+            return val * 7.0
+        if unit == 'h':
+            return round(val / 24.0, 3)
+        if unit == 'm':
+            return round(val / 1440.0, 4)
+        if unit == 'M':
+            return val * 30.0
+        if unit == 's':
+            return round(val / 86400.0, 5)
+    return None
+
+
+def _import_mermaid_gantt(lines: list[str], *, title: str | None = None) -> dict:
+    """Parse Mermaid `gantt` chart into native `t: "gantt"` with sections, bars, milestones & deps."""
+    gantt_title: str | None = title
+    cur_section: str | None = None
+    used_ids: set[str] = set()
+    parsed_tasks: list[dict] = []
+    by_raw_id: dict[str, dict] = {}
+    origin_date: _dt.date | None = None
+    prev_end: float = 0.0
+
+    _STATUS_TAGS = frozenset({'done', 'active', 'crit', 'milestone', 'vert'})
+
+    for raw_line in lines:
+        line = _strip_mm_comment(raw_line)
+        if not line:
+            continue
+        m_title = re.match(r'^title\s+(.+)$', line, re.I)
+        if m_title:
+            if not gantt_title:
+                gantt_title = _clean_mermaid_label(m_title.group(1), multiline=False)
+            continue
+        m_sec = re.match(r'^section\s+(.+)$', line, re.I)
+        if m_sec:
+            cur_section = _clean_mermaid_label(m_sec.group(1), multiline=False)
+            continue
+        if re.match(r'^(?:dateFormat|axisFormat|excludes|includes|todayMarker|tickInterval|weekday|weekend|click)\b', line, re.I):
+            continue
+        if ':' not in line:
+            continue
+
+        lbl_raw, meta_raw = line.split(':', 1)
+        label = _clean_mermaid_label(lbl_raw, multiline=False)
+        if not label:
+            continue
+        tokens = [t.strip() for t in meta_raw.split(',') if t.strip()]
+
+        tags: set[str] = set()
+        task_raw_id: str | None = None
+        deps: list[str] = []
+        start_val: float | None = None
+        end_val: float | None = None
+        dur_val: float | None = None
+
+        # Strip leading status tags
+        ti = 0
+        while ti < len(tokens) and tokens[ti].lower() in _STATUS_TAGS:
+            tags.add(tokens[ti].lower())
+            ti += 1
+        rem = tokens[ti:]
+
+        # Remaining fields: optional [id], optional [start|after ...], optional [end|duration]
+        for idx_r, tok in enumerate(rem):
+            m_after = re.match(r'^after\s+(.+)$', tok, re.I)
+            if m_after:
+                dep_names = [d.strip() for d in m_after.group(1).split() if d.strip()]
+                deps.extend(dep_names)
+                dep_ends = [by_raw_id[d]['end'] for d in dep_names if d in by_raw_id]
+                if dep_ends:
+                    start_val = max(dep_ends)
+                continue
+            dt = _parse_gantt_date(tok)
+            if dt is not None:
+                if origin_date is None:
+                    origin_date = dt
+                day_off = float((dt - origin_date).days)
+                if start_val is None:
+                    start_val = day_off
+                else:
+                    end_val = day_off
+                continue
+            dur = _parse_gantt_duration(tok)
+            if dur is not None:
+                dur_val = dur
+                continue
+            # Numeric offset / duration
+            if re.fullmatch(r'\d+(?:\.\d+)?', tok):
+                fv = float(tok)
+                if start_val is None and idx_r < len(rem) - 1:
+                    start_val = fv
+                else:
+                    dur_val = fv
+                continue
+            # Otherwise treat as task ID if not yet assigned
+            if task_raw_id is None and re.fullmatch(r'[A-Za-z_][A-Za-z0-9_-]*', tok):
+                task_raw_id = tok
+
+        is_milestone = 'milestone' in tags or 'vert' in tags
+        if start_val is None:
+            start_val = prev_end
+        if is_milestone:
+            end_val = start_val
+        elif end_val is None:
+            eff_dur = dur_val if (dur_val is not None and dur_val > 0) else 3.0
+            end_val = start_val + eff_dur
+        elif end_val < start_val:
+            end_val = start_val + 1.0
+
+        prev_end = end_val
+        tid = _sanitize_id(task_raw_id or label[:16], used_ids, prefix='t')
+        rec = {
+            'id': tid,
+            'raw_id': task_raw_id,
+            'label': label,
+            'group': cur_section,
+            'start': round(start_val, 2),
+            'end': round(end_val, 2),
+            'tags': tags,
+            'deps': deps,
+            'milestone': is_milestone,
+        }
+        parsed_tasks.append(rec)
+        if task_raw_id:
+            by_raw_id[task_raw_id] = rec
+
+    if not parsed_tasks:
+        _vc.chet('Mermaid gantt contains no parseable tasks')
+
+    # Shift all tasks so earliest start >= 0
+    min_st = min(t['start'] for t in parsed_tasks)
+    if min_st < 0:
+        shift = -min_st
+        for t in parsed_tasks:
+            t['start'] = round(t['start'] + shift, 2)
+            t['end'] = round(t['end'] + shift, 2)
+        if origin_date is not None:
+            origin_date = origin_date - _dt.timedelta(days=int(round(shift)))
+        min_st = 0.0
+
+    max_en = max(t['end'] for t in parsed_tasks)
+    if max_en <= min_st:
+        max_en = min_st + 1.0
+
+    spec_tasks: list[dict] = []
+    for t in parsed_tasks:
+        tk: dict = {
+            'id': t['id'],
+            'label': t['label'],
+            'start': t['start'],
+            'end': t['end'],
+        }
+        if t['group']:
+            tk['group'] = t['group']
+        if t['milestone']:
+            tk['milestone'] = True
+            tk['color'] = 'warn'
+        elif 'crit' in t['tags']:
+            tk['color'] = 'err'
+        dep_ids = [by_raw_id[d]['id'] for d in t['deps'] if d in by_raw_id and by_raw_id[d]['id'] != t['id']]
+        if dep_ids:
+            tk['dependsOn'] = dep_ids
+        spec_tasks.append(tk)
+
+    gantt_el: dict = {
+        't': 'gantt',
+        'id': 'gantt',
+        'x': 20,
+        'y': 20,
+        'start': round(min_st, 2),
+        'end': round(max_en, 2),
+        'tasks': spec_tasks,
+    }
+    if gantt_title:
+        gantt_el['title'] = gantt_title
+    if origin_date is not None:
+        span = max_en - min_st
+        n_ticks = max(2, min(7, int(math.ceil(span)) + 1))
+        step_d = span / max(n_ticks - 1, 1)
+        gantt_el['ticks'] = [
+            (origin_date + _dt.timedelta(days=int(round(min_st + i * step_d)))).strftime('%b %d')
+            for i in range(n_ticks)
+        ]
+    else:
+        gantt_el['unit'] = 'd'
+
+    spec: dict = {
+        'strategy': 'mechanism',
+        'target': 'docs',
+        'elements': [gantt_el],
+    }
+    if gantt_title:
+        spec['title'] = gantt_title
+    return spec
+
+
+# ───────────────────────── Mermaid Mindmap ─────────────────────────
+_MM_MINDMAP_WRAPPERS: tuple[tuple[str, str], ...] = (
+    ('((', '))'),
+    ('))', '(('),
+    ('{{', '}}'),
+    ('(', ')'),
+    ('[', ']'),
+    (')', '('),
+)
+
+
+def _clean_mindmap_label(raw: str) -> str:
+    s = _MM_CLASS_SUFFIX_RE.sub('', raw.strip()).strip()
+    for op_d, cl_d in _MM_MINDMAP_WRAPPERS:
+        idx_op = s.find(op_d)
+        if idx_op != -1 and s.endswith(cl_d) and len(s) > idx_op + len(op_d) + len(cl_d):
+            prefix = s[:idx_op].strip()
+            if not prefix or re.fullmatch(r'[A-Za-z0-9_.-]+', prefix):
+                inner = s[idx_op + len(op_d) : -len(cl_d)]
+                return _clean_mermaid_label(inner, multiline=False)
+    return _clean_mermaid_label(s, multiline=False)
+
+
+def _import_mermaid_mindmap(lines: list[str], *, title: str | None = None) -> dict:
+    """Parse Mermaid `mindmap` indented tree into native `t: "mindmap"`."""
+    roots: list[dict] = []
+    stack: list[tuple[int, dict]] = []
+    used_ids: set[str] = set()
+
+    for raw_line in lines:
+        expanded = raw_line.expandtabs(4)
+        stripped = _strip_mm_comment(expanded)
+        if not stripped:
+            continue
+        if stripped.startswith('::icon(') or stripped.startswith(':::'):
+            continue
+        indent = len(expanded) - len(expanded.lstrip(' '))
+        text = _clean_mindmap_label(stripped)
+        if not text:
+            continue
+        nid = _sanitize_id(text[:18], used_ids, prefix='mm')
+        node: dict = {'id': nid, 'text': text, 'children': []}
+
+        while stack and indent <= stack[-1][0]:
+            stack.pop()
+        if len(stack) >= MAX_YAML_DEPTH:
+            raise ValueError(f'Mermaid mindmap nesting depth exceeds maximum of {MAX_YAML_DEPTH}')
+        if stack:
+            stack[-1][1]['children'].append(node)
+        else:
+            roots.append(node)
+        stack.append((indent, node))
+
+    if not roots:
+        _vc.chet('Mermaid mindmap contains no parseable nodes')
+
+    # Clean empty children arrays for compact specs
+    def _prune(nd: dict) -> dict:
+        kids = [_prune(c) for c in nd.get('children') or []]
+        out = {'id': nd['id'], 'text': nd['text']}
+        if kids:
+            out['children'] = kids
+        return out
+
+    if len(roots) == 1:
+        root_node = _prune(roots[0])
+    else:
+        root_node = {
+            'id': _sanitize_id('mm_root', used_ids, prefix='mm'),
+            'text': title or 'Mindmap',
+            'children': [_prune(r) for r in roots],
+        }
+
+    n_top = len(root_node.get('children') or [])
+    mm_el: dict = {
+        't': 'mindmap',
+        'id': 'mindmap',
+        'x': 20,
+        'y': 20,
+        'layout': 'radial' if n_top >= 3 else 'right',
+        'root': root_node,
+    }
+    spec: dict = {
+        'strategy': 'mechanism',
+        'target': 'docs',
+        'elements': [mm_el],
+    }
+    if title:
+        spec['title'] = title
+    elif root_node.get('text'):
+        spec['title'] = root_node['text']
+    return spec
+
+
+# ───────────────────────── Mermaid Pie Chart ─────────────────────────
+def _import_mermaid_pie(lines: list[str], header: str, *, title: str | None = None) -> dict:
+    """Parse Mermaid `pie` chart into native `t: "donut"`."""
+    pie_title: str | None = title
+    m_ht = re.search(r'\btitle\s+(.+)$', header, re.I)
+    if m_ht and not pie_title:
+        pie_title = _clean_mermaid_label(m_ht.group(1), multiline=False)
+
+    slices: list[dict] = []
+    for raw_line in lines:
+        line = _strip_mm_comment(raw_line)
+        if not line:
+            continue
+        m_t = re.match(r'^title\s+(.+)$', line, re.I)
+        if m_t:
+            if not pie_title:
+                pie_title = _clean_mermaid_label(m_t.group(1), multiline=False)
+            continue
+        m_sl = re.match(r'^"([^"]+)"\s*:\s*([0-9]+(?:\.[0-9]+)?)\s*$', line)
+        if not m_sl:
+            m_sl = re.match(r"^'([^']+)'\s*:\s*([0-9]+(?:\.[0-9]+)?)\s*$", line)
+        if m_sl:
+            val = float(m_sl.group(2))
+            if math.isfinite(val) and val >= 0:
+                slices.append({'label': _clean_mermaid_label(m_sl.group(1), multiline=False), 'value': val})
+
+    if not slices:
+        _vc.chet('Mermaid pie chart contains no parseable slices')
+
+    donut_el: dict = {
+        't': 'donut',
+        'id': 'pie',
+        'x': 20,
+        'y': 20,
+        'r': 92,
+        'innerRatio': 0.52,
+        'showPct': True,
+        'legend': 'right',
+        'slices': slices,
+    }
+    if pie_title:
+        donut_el['title'] = pie_title
+
+    spec: dict = {
+        'strategy': 'mechanism',
+        'elements': [donut_el],
+    }
+    if pie_title:
+        spec['title'] = pie_title
+    return spec
+
+
+# ───────────────────────── Mermaid Timeline ─────────────────────────
+def _import_mermaid_timeline(lines: list[str], *, title: str | None = None) -> dict:
+    """Parse Mermaid `timeline` into native `t: "axis"` + `t: "steps"`."""
+    tl_title: str | None = title
+    cur_section: str | None = None
+    entries: list[dict] = []
+
+    for raw_line in lines:
+        line = _strip_mm_comment(raw_line)
+        if not line:
+            continue
+        m_t = re.match(r'^title\s+(.+)$', line, re.I)
+        if m_t:
+            if not tl_title:
+                tl_title = _clean_mermaid_label(m_t.group(1), multiline=False)
+            continue
+        m_sec = re.match(r'^section\s+(.+)$', line, re.I)
+        if m_sec:
+            cur_section = _clean_mermaid_label(m_sec.group(1), multiline=False)
+            continue
+        # Continuation event `: More details`
+        if line.startswith(':'):
+            ev = _clean_mermaid_label(line[1:], multiline=False)
+            if ev and entries:
+                entries[-1]['events'].append(ev)
+            continue
+        parts = [_clean_mermaid_label(p, multiline=False) for p in line.split(':')]
+        parts = [p for p in parts if p]
+        if not parts:
+            continue
+        period = parts[0]
+        evs = parts[1:] if len(parts) > 1 else []
+        entries.append({'period': period, 'events': evs, 'section': cur_section})
+
+    if not entries:
+        _vc.chet('Mermaid timeline contains no parseable entries')
+
+    # Horizontal axis showing evenly sampled milestone ticks + detailed steps list below
+    sec_colors = ('l4', 'l3', 'l6')
+    sec_map: dict[str, str] = {}
+    step_items: list[dict] = []
+    for ent in entries:
+        sec = ent['section']
+        if sec and sec not in sec_map:
+            sec_map[sec] = sec_colors[len(sec_map) % len(sec_colors)]
+        ev_txt = '; '.join(ent['events']) if ent['events'] else ''
+        prefix = f'[{sec}] ' if sec else ''
+        full_txt = f"{prefix}{ent['period']}: {ev_txt}" if ev_txt else f"{prefix}{ent['period']}"
+        it: dict = {'text': full_txt}
+        if sec:
+            it['color'] = sec_map[sec]
+        step_items.append(it)
+
+    # Cap tick labels on axis to <= 6 short labels with generous width so ticks never collide
+    raw_ticks = [e['period'][:14] for e in entries]
+    if len(raw_ticks) > 6:
+        idxs = [round(i * (len(raw_ticks) - 1) / 5) for i in range(6)]
+        axis_ticks = [raw_ticks[k] for k in idxs]
+    else:
+        axis_ticks = raw_ticks
+    axis_len = max(520, len(axis_ticks) * 115)
+
+    elements: list[dict] = [
+        {
+            't': 'axis',
+            'x': 40,
+            'y': 50,
+            'length': axis_len,
+            'ticks': axis_ticks,
+            'color': 'l4',
+        },
+        {
+            't': 'steps',
+            'x': 40,
+            'y': 110,
+            'title': tl_title or 'Timeline',
+            'items': step_items,
+        },
+    ]
+
+    spec: dict = {
+        'strategy': 'mechanism',
+        'elements': elements,
+    }
+    if tl_title:
+        spec['title'] = tl_title
+    return spec
+
+
 def _strip_mermaid_frontmatter(all_lines: list[str]) -> tuple[int, str | None]:
     """Skip leading blank lines, `%%` comments, and optional YAML frontmatter (`--- ... ---`).
 
@@ -1122,7 +2320,10 @@ def _strip_mermaid_frontmatter(all_lines: list[str]) -> tuple[int, str | None]:
 
 
 def import_mermaid(text: str, *, title: str | None = None) -> dict:
-    """Convert Mermaid flowchart (`flowchart`/`graph`) or `sequenceDiagram` to a spec dict."""
+    """Convert Mermaid diagrams (`flowchart`/`graph`, `sequenceDiagram`, `erDiagram`,
+    `stateDiagram`/`stateDiagram-v2`, `classDiagram`, `gantt`, `mindmap`, `pie`, `timeline`)
+    into a schema-valid spec dict.
+    """
     _check_input_size(text, 'Mermaid input')
     raw = _strip_code_fence(text)
     all_lines = raw.splitlines()
@@ -1135,6 +2336,20 @@ def import_mermaid(text: str, *, title: str | None = None) -> dict:
     header = all_lines[idx].strip()
     if re.match(r'^sequenceDiagram\b', header, re.I):
         return _import_mermaid_sequence(all_lines[idx + 1:], title=title)
+    if re.match(r'^erDiagram\b', header, re.I):
+        return _import_mermaid_er(all_lines[idx + 1:], title=title)
+    if re.match(r'^stateDiagram(?:-v2)?\b', header, re.I):
+        return _import_mermaid_state(all_lines[idx + 1:], title=title)
+    if re.match(r'^classDiagram(?:-v2)?\b', header, re.I):
+        return _import_mermaid_class(all_lines[idx + 1:], title=title)
+    if re.match(r'^gantt\b', header, re.I):
+        return _import_mermaid_gantt(all_lines[idx + 1:], title=title)
+    if re.match(r'^mindmap\b', header, re.I):
+        return _import_mermaid_mindmap(all_lines[idx + 1:], title=title)
+    if re.match(r'^pie\b', header, re.I):
+        return _import_mermaid_pie(all_lines[idx + 1:], header, title=title)
+    if re.match(r'^timeline\b', header, re.I):
+        return _import_mermaid_timeline(all_lines[idx + 1:], title=title)
 
     m_flow = re.match(r'^(?:flowchart|graph)\s+(LR|RL|TB|TD|BT)\b(.*)$', header, re.I)
     if m_flow:
@@ -1930,7 +3145,8 @@ def detect_format(text: str, filename: str | None = None) -> str:
     """Auto-detect source format from filename and content.
 
     Distinguishes `'mermaid'`, `'compose'`, `'sql'`, `'k8s'`, `'gha'`, `'prisma'`,
-    `'openapi'`, and `'terraform'` cleanly (including multi-format YAML and JSON inputs).
+    `'openapi'`, `'terraform'`, `'otel'`, `'excalidraw'`, `'drawio'`, `'dot'`,
+    and `'dbml'` cleanly (including multi-format YAML, JSON, and XML inputs).
     """
     _check_input_size(text, 'Input')
     ext = ''
@@ -1950,14 +3166,26 @@ def detect_format(text: str, filename: str | None = None) -> str:
             return 'prisma'
         if ext in ('.tf', '.hcl', '.tfvars'):
             return 'terraform'
+        if ext == '.excalidraw':
+            return 'excalidraw'
+        if ext in ('.drawio', '.dio'):
+            return 'drawio'
+        if ext in ('.dot', '.gv'):
+            return 'dot'
+        if ext == '.dbml':
+            return 'dbml'
 
     stripped = _strip_code_fence(text or '').strip()
 
-    # 1. JSON content inspection (`openapi` vs `terraform show -json` vs `k8s`)
-    if stripped.startswith('{'):
+    # 1. Draw.io / diagrams.net XML (`<mxfile>` or `<mxGraphModel>`)
+    if re.search(r'<mx(?:file|GraphModel)\b', stripped, re.I):
+        return 'drawio'
+
+    # 2. JSON content inspection (`openapi`, `terraform`, `k8s`, `excalidraw`, `otel`)
+    if stripped.startswith('{') or stripped.startswith('['):
         try:
             obj = json.loads(stripped)
-        except json.JSONDecodeError:
+        except (json.JSONDecodeError, RecursionError):
             obj = None
         if isinstance(obj, dict):
             if 'openapi' in obj or 'swagger' in obj:
@@ -1975,10 +3203,69 @@ def detect_format(text: str, filename: str | None = None) -> str:
                 return 'terraform'
             if 'apiVersion' in obj and 'kind' in obj:
                 return 'k8s'
+            if obj.get('type') == 'excalidraw':
+                return 'excalidraw'
+            if isinstance(obj.get('resourceSpans'), list):
+                return 'otel'
+            if (
+                isinstance(obj.get('data'), list)
+                and obj['data']
+                and isinstance(obj['data'][0], dict)
+                and ('spans' in obj['data'][0] or 'traceID' in obj['data'][0])
+            ):
+                return 'otel'
+            if (
+                isinstance(obj.get('spans'), list)
+                and obj['spans']
+                and isinstance(obj['spans'][0], dict)
+                and any(
+                    k in obj['spans'][0]
+                    for k in ('spanId', 'spanID', 'span_id', 'startTimeUnixNano', 'startTime', 'duration', 'durationMs', 'operationName', 'op')
+                )
+            ):
+                return 'otel'
+            if (
+                isinstance(obj.get('elements'), list)
+                and obj['elements']
+                and isinstance(obj['elements'][0], dict)
+                and obj['elements'][0].get('type') in ('rectangle', 'diamond', 'ellipse', 'arrow', 'line', 'text', 'frame')
+                and any(k in obj['elements'][0] for k in ('strokeColor', 'roughness', 'versionNonce', 'startBinding', 'backgroundColor'))
+            ):
+                return 'excalidraw'
             if isinstance(obj.get('paths'), dict) and any(k in obj for k in ('info', 'components', 'definitions')):
                 return 'openapi'
+        elif isinstance(obj, list) and obj and isinstance(obj[0], dict):
+            first = obj[0]
+            if any(k in first for k in ('spanId', 'spanID', 'span_id', 'startTimeUnixNano', 'operationName')) or (
+                ('service' in first or 'serviceName' in first)
+                and any(k in first for k in ('duration', 'durationMs', 'start', 'startMs'))
+            ):
+                return 'otel'
+            if first.get('type') in ('rectangle', 'diamond', 'ellipse', 'arrow', 'line', 'text', 'frame') and (
+                'strokeColor' in first or ('x' in first and 'y' in first and 'width' in first)
+            ):
+                return 'excalidraw'
 
-    # 2. Prisma schema (`model`/`enum` blocks + Prisma datasource/generator/attributes/scalar types)
+    # 3. Graphviz DOT (`[strict] (digraph|graph) [name] {`) -- checked BEFORE Mermaid `graph LR`!
+    dot_probe = re.sub(r'/\*.*?\*/', ' ', stripped, flags=re.S)
+    dot_probe = re.sub(r'(?m)^\s*(?://|#).*$', '', dot_probe).lstrip()
+    if re.match(r'^(?:strict\s+)?(?:di)?graph\s*(?:[A-Za-z_][A-Za-z0-9_]*|"[^"]*")?\s*\{', dot_probe, re.I):
+        return 'dot'
+
+    # 4. Mermaid header (all 9 diagram types, skipping leading %% comments & YAML frontmatter)
+    s_lines = stripped.splitlines()
+    fm_idx, _ = _strip_mermaid_frontmatter(s_lines)
+    head = s_lines[fm_idx].strip() if fm_idx < len(s_lines) else ''
+    if re.match(
+        r'^(?:flowchart\b|graph(?:\s+(?:LR|RL|TB|TD|BT)\b|\s*$)|sequenceDiagram\b'
+        r'|erDiagram\b|stateDiagram(?:-v2)?\b|classDiagram(?:-v2)?\b'
+        r'|gantt\b|mindmap\b|pie\b|timeline\b)',
+        head,
+        re.I,
+    ):
+        return 'mermaid'
+
+    # 5. Prisma schema (`model`/`enum` blocks + Prisma datasource/generator/attributes/scalar types)
     if re.search(r'(?m)^\s*(?:model|enum)\s+[A-Za-z_][A-Za-z0-9_]*\s*\{', stripped) and (
         re.search(r'(?m)^\s*(?:datasource|generator)\s+[A-Za-z_][A-Za-z0-9_]*\s*\{', stripped)
         or re.search(r'@@?(?:id|unique|relation|default|map|index)\b', stripped)
@@ -1986,43 +3273,47 @@ def detect_format(text: str, filename: str | None = None) -> str:
     ):
         return 'prisma'
 
-    # 3. Terraform HCL (`resource "type" "name" {`, `data "type" "name" {`, `module "name" {`)
+    # 6. DBML (`Table name { ... }`, `TableGroup ... {`, `Ref: a.id < b.a_id`)
+    if (
+        re.search(
+            r'(?m)^\s*Table\s+(?:"[^"]+"|`[^`]+`|[A-Za-z_][A-Za-z0-9_.-]*)\s*(?:as\s+[A-Za-z_][A-Za-z0-9_]*\s*)?(?:\[[^\]]*\]\s*)?\{',
+            stripped,
+        )
+        or re.search(r'(?m)^\s*TableGroup\s+\S+\s*\{', stripped)
+        or re.search(r'(?m)^\s*Ref\b[^:\n]*:\s*\S+\.\S+\s*(?:<>|[><-])\s*\S+\.\S+', stripped)
+    ):
+        return 'dbml'
+
+    # 7. Terraform HCL (`resource "type" "name" {`, `data "type" "name" {`, `module "name" {`)
     if re.search(r'(?m)^\s*(?:resource|data)\s+"[A-Za-z0-9_-]+"\s+"[A-Za-z0-9_-]+"\s*\{', stripped) or (
         re.search(r'(?m)^\s*module\s+"[A-Za-z0-9_-]+"\s*\{', stripped)
         and re.search(r'(?m)^\s*(?:source\s*=|terraform\s*\{|provider\s+")', stripped)
     ):
         return 'terraform'
 
-    # 4. Kubernetes YAML (`apiVersion:` + `kind:`) — checked BEFORE Compose/GHA/OpenAPI
+    # 8. Kubernetes YAML (`apiVersion:` + `kind:`) -- checked BEFORE Compose/GHA/OpenAPI
     if re.search(r'(?m)^\s*apiVersion\s*:', stripped) and re.search(r'(?m)^\s*kind\s*:', stripped):
         return 'k8s'
 
-    # 5. OpenAPI 3.x / Swagger 2.0 YAML — checked BEFORE GHA/Compose
+    # 9. OpenAPI 3.x / Swagger 2.0 YAML -- checked BEFORE GHA/Compose
     if re.search(r'(?m)^\s*(?:openapi|swagger)\s*:\s*[\'"]?\d+\.\d+', stripped) or (
         re.search(r'(?m)^\s*paths\s*:', stripped)
         and re.search(r'(?m)^\s*(?:info|components|definitions|servers)\s*:', stripped)
     ):
         return 'openapi'
 
-    # 6. GitHub Actions YAML (`jobs:` + `on:` or `runs-on:`) — checked BEFORE Compose (GHA jobs can have `services:`)
+    # 10. GitHub Actions YAML (`jobs:` + `on:` or `runs-on:`) -- checked BEFORE Compose
     if re.search(r'(?m)^\s*jobs\s*:', stripped) and (
         re.search(r'(?m)^\s*(?:on|[\'"]on[\'"])\s*:', stripped)
         or re.search(r'(?m)^\s+runs-on\s*:', stripped)
     ):
         return 'gha'
 
-    # 7. Mermaid header (skip leading %% comments and optional YAML frontmatter)
-    s_lines = stripped.splitlines()
-    fm_idx, _ = _strip_mermaid_frontmatter(s_lines)
-    head = s_lines[fm_idx].strip() if fm_idx < len(s_lines) else ''
-    if re.match(r'^(?:flowchart|graph|sequenceDiagram)\b', head, re.I):
-        return 'mermaid'
-
-    # 8. SQL DDL
+    # 11. SQL DDL
     if re.search(r'\bCREATE\s+(?:(?:GLOBAL|LOCAL)\s+)?(?:TEMP(?:ORARY)?\s+|UNLOGGED\s+)?TABLE\b', stripped, re.I):
         return 'sql'
 
-    # 9. Docker Compose YAML
+    # 12. Docker Compose YAML
     if re.search(r'(?m)^services\s*:', stripped) or (
         re.search(r'(?m)^\s*services\s*:', stripped)
         and re.search(r'(?m)^\s+(?:image|build|ports|depends_on)\s*:', stripped)
@@ -2032,16 +3323,20 @@ def detect_format(text: str, filename: str | None = None) -> str:
     ):
         return 'compose'
 
-    # 10. Mermaid arrow fallback
+    # 13. Mermaid arrow fallback
     if re.search(r'-->|-\.->|==>|->>|-->>', stripped):
         return 'mermaid'
 
-    # 11. Filename fallback hints for ambiguous `.yml`/`.yaml`/`.json` files
+    # 14. Filename fallback hints for ambiguous `.yml`/`.yaml`/`.json`/`.xml` files
     if filename:
         if '.github/workflows/' in norm_path or norm_path.startswith('workflows/'):
             return 'gha'
         if 'openapi' in name_low or 'swagger' in name_low:
             return 'openapi'
+        if any(tok in name_low for tok in ('otel', 'jaeger', 'trace')):
+            return 'otel'
+        if 'drawio' in name_low:
+            return 'drawio'
         if any(tok in name_low for tok in ('k8s', 'kube', 'deployment', 'ingress', 'statefulset')):
             return 'k8s'
         if 'compose' in name_low or ext in ('.yml', '.yaml'):
@@ -2049,7 +3344,7 @@ def detect_format(text: str, filename: str | None = None) -> str:
 
     _vc.chet(
         'could not auto-detect input format; specify --from '
-        'mermaid|compose|sql|k8s|gha|prisma|openapi|terraform explicitly'
+        'mermaid|compose|sql|k8s|gha|prisma|openapi|terraform|otel|excalidraw|drawio|dot|dbml explicitly'
     )
 
 
@@ -2062,7 +3357,7 @@ def import_source(
     name: str | None = None,
     title: str | None = None,
 ) -> dict:
-    """Import external diagram/schema/infra source text into a validated Excalidraw spec dict.
+    """Import external diagram/schema/infra/telemetry source text into a validated Excalidraw spec dict.
 
     Supports both calling conventions:
       - `import_source(kind, text, *, filename=None, name=None, title=None)`
@@ -2097,4 +3392,14 @@ def import_source(
         return import_openapi(text, name=name, title=title)
     if eff_kind == 'terraform':
         return import_terraform(text, name=name, title=title)
+    if eff_kind == 'otel':
+        return import_otel(text, title=title or name)
+    if eff_kind == 'excalidraw':
+        return import_excalidraw(text, title=title or name)
+    if eff_kind == 'drawio':
+        return import_drawio(text, title=title or name)
+    if eff_kind == 'dot':
+        return import_dot(text, title=title or name)
+    if eff_kind == 'dbml':
+        return import_dbml(text, title=title or name)
     _vc.chet(f"unsupported import format '{eff_kind}'. Use: {' '.join(VALID_IMPORT_FORMATS)}")

@@ -1246,7 +1246,10 @@ class TestTerraformImporter:
 # ═══════════════════════════ 7. FORMAT DISCRIMINATION & EDGE CASES ═══════════════════════════
 class TestFormatDetectionAndEdgeCases:
     def test_supported_formats_list_complete(self):
-        expected = {'mermaid', 'compose', 'sql', 'k8s', 'gha', 'prisma', 'openapi', 'terraform', 'auto'}
+        expected = {
+            'mermaid', 'compose', 'sql', 'k8s', 'gha', 'prisma', 'openapi', 'terraform',
+            'otel', 'excalidraw', 'drawio', 'dot', 'dbml', 'auto',
+        }
         assert expected == set(VI.SUPPORTED_FORMATS)
         assert VI.SUPPORTED_FORMATS == VI.VALID_IMPORT_FORMATS
 
