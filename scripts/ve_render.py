@@ -1293,6 +1293,52 @@ def _handle_visual_diff_cli(co, specs, json_mode):
     return 0 if res.passed else 1
 
 
+def _handle_visual_diff_dir_cli(co, specs, json_mode):
+    """Handle `ve.py --visual-diff-dir <baseline_dir> <candidate_dir>`."""
+    import ve_visual_qa as _vvqa
+
+    vdir_opt = co.get('--visual-diff-dir')
+    if isinstance(vdir_opt, list) and len(vdir_opt) == 2:
+        base_arg, cand_arg = vdir_opt
+    elif vdir_opt is True and len(specs) == 2:
+        base_arg, cand_arg = specs[0], specs[1]
+    else:
+        chet('--visual-diff-dir requires two directory paths: ve.py --visual-diff-dir <baseline_dir> <candidate_dir>')
+
+    visual_tol = 8
+    if co.get('--visual-tol') is not None:
+        raw_tol = str(co['--visual-tol']).strip()
+        if not raw_tol.isdigit():
+            chet(f"--visual-tol takes a non-negative integer, got '{co['--visual-tol']}'")
+        visual_tol = int(raw_tol)
+
+    threshold_flag = '--visual-diff-threshold' if co.get('--visual-diff-threshold') is not None else '--visual-max-diff'
+    raw_thresh = co.get('--visual-diff-threshold') if co.get('--visual-diff-threshold') is not None else co.get('--visual-max-diff')
+    fail_threshold_pct = 0.5
+    if raw_thresh is not None:
+        try:
+            fail_threshold_pct = float(raw_thresh)
+        except ValueError:
+            chet(f"{threshold_flag} takes a non-negative number, got '{raw_thresh}'")
+        if not math.isfinite(fail_threshold_pct) or fail_threshold_pct < 0.0:
+            chet(f"{threshold_flag} must be a finite number >= 0, got '{raw_thresh}'")
+
+    out_diff_dir = co.get('--out-diff-dir') or co.get('--out')
+    try:
+        report = _vvqa.visual_diff_dirs(
+            base_arg,
+            cand_arg,
+            out_diff_dir=out_diff_dir,
+            channel_tol=visual_tol,
+            fail_threshold_pct=fail_threshold_pct,
+        )
+    except (ValueError, FileNotFoundError, OSError) as exc:
+        chet(f'visual diff dir failed: {exc}')
+
+    print(_vvqa.format_visual_diff_dirs(report, as_json=json_mode))
+    return 0 if report.get('ok') else 1
+
+
 def _render_via_daemon_batch(jobs_targets, co, cli_col, cli_pal, lang, scale, svg_only,
                              strict, json_mode, eff_libs, imported_specs,
                              idle_timeout, sock_path, cli_animate, out_stream=None,
@@ -2119,6 +2165,10 @@ def chay(co, specs, *, ctx: RenderContext | None = None, engine_fn=None, legacy_
     if co.get('--visual-diff'):
         return _handle_visual_diff_cli(co, specs, json_mode)
 
+    # ── Batch Pixel-Level Visual Regression Diff (--visual-diff-dir BASELINE_DIR CANDIDATE_DIR) ──
+    if co.get('--visual-diff-dir'):
+        return _handle_visual_diff_dir_cli(co, specs, json_mode)
+
     # ── Standalone Pixel-Level Visual QA Probe (--audit-visual light.png [dark.png]) ──
     audit_visual = bool(co.get('--audit-visual'))
     if audit_visual and specs and any(str(p).lower().endswith('.png') for p in specs):
@@ -2780,11 +2830,13 @@ CO = {
     '--scan': 1, '--scan-max-modules': 1, '--scan-diagrams': 1,
     '--pptx-theme': 1, '--pptx-aspect': 1,
     '--visual-tol': 1, '--visual-max-diff': 1,
+    '--out-diff-dir': 1, '--visual-diff-threshold': 1,
     # Multi-value / optional-value options
     '--diff': 'diff',
     '--diff-git': 'diff-git',
     '--animate': 'animate',
     '--visual-diff': 'visual-diff',
+    '--visual-diff-dir': 'visual-diff-dir',
     # Boolean flags
     '--icons': 0, '--presets': 0, '--check': 0, '--open': 0,
     '--transparent': 0, '--frameless': 0, '--standalone-svg': 0,
@@ -2856,8 +2908,13 @@ def doc_co(args):
                 co[a] = args[i].strip().lower()
             else:
                 co[a] = 'flow'
-        elif spec_kind in ('diff', 'visual-diff'):
-            pair_hint = '<baseline.png> <current.png>' if spec_kind == 'visual-diff' else '<old> <new>'
+        elif spec_kind in ('diff', 'visual-diff', 'visual-diff-dir'):
+            if spec_kind == 'visual-diff-dir':
+                pair_hint = '<baseline_dir> <candidate_dir>'
+            elif spec_kind == 'visual-diff':
+                pair_hint = '<baseline.png> <current.png>'
+            else:
+                pair_hint = '<old> <new>'
             if eq_val is not None:
                 chet(f'{a} takes two paths: {a} {pair_hint}')
             if (
@@ -2868,7 +2925,8 @@ def doc_co(args):
                 co[a] = [args[i + 1], args[i + 2]]
                 i += 2
             elif i + 1 < len(args) and not _is_cli_flag(args[i + 1]):
-                chet(f'{a} needs two file paths: {a} {pair_hint}')
+                kind_lbl = 'directory paths' if spec_kind == 'visual-diff-dir' else 'file paths'
+                chet(f'{a} needs two {kind_lbl}: {a} {pair_hint}')
             else:
                 co[a] = True
         elif spec_kind == 'diff-git':

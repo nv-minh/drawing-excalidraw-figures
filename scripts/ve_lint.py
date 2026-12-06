@@ -5,9 +5,11 @@ All style- and target-dependent checks (`soat`, `ngang_ve`, `kich_thuoc`) accept
 """
 from __future__ import annotations
 
+from dataclasses import dataclass
 import json
 import math
 import re
+from typing import Any
 
 import ve_core as _vc
 from ve_core import (
@@ -29,6 +31,48 @@ from ve_core import (
     _xuyen,
     rong_chu,
 )
+import ve_metrics as _vm
+
+
+# ───────────────────────── Structured Diagnostics ─────────────────────────
+DIAGNOSTIC_CODES: tuple[str, ...] = (
+    'TEXT_OVERFLOW',
+    'ARROW_TOO_SHORT',
+    'ARROW_CROSS_SHAPE',
+    'ARROW_CROSS_TEXT',
+    'ARROW_CROSS_ARROW',
+    'ROUTE_SLIDE',
+    'BOX_OVERLAP',
+    'LABEL_COLLISION',
+    'OVERSIZED_WIDTH',
+    'SMALL_FONT',
+    'MISSING_ARROWHEAD',
+    'BAD_COORD',
+    'OVERFLOW_CANVAS',
+    'GENERIC_WARNING',
+    'GENERIC_ERROR',
+)
+
+
+@dataclass(frozen=True)
+class Diagnostic:
+    """Structured lint finding emitted alongside legacy `(cung, nhac)` message lists."""
+    code: str
+    severity: str
+    element_id: str | None = None
+    target_id: str | None = None
+    message: str = ''
+    patch: dict[str, Any] | None = None
+
+    def to_dict(self) -> dict[str, Any]:
+        return {
+            'code': self.code,
+            'severity': self.severity,
+            'element_id': self.element_id,
+            'target_id': self.target_id,
+            'message': self.message,
+            'patch': dict(self.patch) if self.patch is not None else None,
+        }
 
 
 # Browser-side DOM measurement script injected on preview page to verify font scaling & frame bounds
@@ -66,9 +110,8 @@ def _sample_arrow_pts(pts, spec, steps: int = 8):
     ]
 
 
-def _goi_y_duong(e, A, B, than):
-    """Try the usual detours on a crossing `from`/`to` arrow and name the first one that crosses nothing,
-    as the exact spec text to add, so the nudge says where the fix is instead of only that there is a problem."""
+def _goi_y_duong_dict(e, A, B, than) -> dict[str, Any] | None:
+    """Try the usual detours on a crossing `from`/`to` arrow and return the first clean patch dict."""
     goc = {k: v for k, v in e.items() if k not in ('route', 'shift', 'bend', 'clearance')}
     thu = [{'route': r} for r in ('hvh', 'vhv', 'hv', 'vh')]
     thu += [{'bend': d} for d in (40, -40, 80, -80, 140, -140)]
@@ -80,8 +123,30 @@ def _goi_y_duong(e, A, B, than):
         if sharp:
             cand['sharp'] = True
         if not _xuyen(_sample_arrow_pts(pts, cand), A, B, than, co=-10):
-            return ', '.join(f'"{k}": {json.dumps(v)}' for k, v in t.items())
+            return dict(t)
     return None
+
+
+def _goi_y_duong(e, A, B, than):
+    """Try the usual detours on a crossing `from`/`to` arrow and name the first one that crosses nothing,
+    as the exact spec text to add, so the nudge says where the fix is instead of only that there is a problem."""
+    t = _goi_y_duong_dict(e, A, B, than)
+    if t is None:
+        return None
+    return ', '.join(f'"{k}": {json.dumps(v)}' for k, v in t.items())
+
+
+def _ra_vao_coords(f, s) -> list[tuple[str, float]]:
+    """Return suggested `(axis, coord)` positions that place free text `f` fully outside or inside shape `s`."""
+    m = 6
+    if f['y'] < s['y'] < f['y'] + f['height']:
+        return [('y', round(s['y'] - f['height'] - m, 1)), ('y', round(s['y'] + m, 1))]
+    yb = s['y'] + s['height']
+    if f['y'] < yb < f['y'] + f['height']:
+        return [('y', round(yb + m, 1)), ('y', round(yb - f['height'] - m, 1))]
+    if f['x'] < s['x'] < f['x'] + f['width']:
+        return [('x', round(s['x'] - f['width'] - m, 1)), ('x', round(s['x'] + m, 1))]
+    return [('x', round(s['x'] + s['width'] + m, 1)), ('x', round(s['x'] + s['width'] - f['width'] - m, 1))]
 
 
 def _ra_vao(f, s):
@@ -102,7 +167,7 @@ def _mono_that(e):
     but the SVG swaps in IBM Plex Mono at 0.60em."""
     if e['type'] != 'text' or e.get('containerId') or e.get('fontFamily') != 3:
         return e
-    w = max((len(l) for l in str(e['text']).split('\n')), default=0) * e['fontSize'] * 0.6
+    w = _vm.est_text_width(str(e['text']), size=float(e['fontSize']), mono=True)
     d = w - e['width']
     if d <= 0:
         return e
@@ -316,12 +381,67 @@ def ngang_ve(e, *, style: str | None = None, ctx: RenderContext | None = None):
     return x, x + w
 
 
-def soat(conv, hinh, lint_arrows, goc, sk=(), strat=None, spec_raw=None, *, ctx: RenderContext | None = None):
+def soat(
+    conv,
+    hinh,
+    lint_arrows,
+    goc,
+    sk=(),
+    strat=None,
+    spec_raw=None,
+    *,
+    ctx: RenderContext | None = None,
+    diagnostics_out: list[Diagnostic] | None = None,
+):
     """Run all geometric, overlap, contrast, accent, reading-path, and semantic-shape lint rules."""
     eff_style = ctx.style if ctx is not None else 'sketch'
-    cung, nhac = [], []
+    cung: list[str] = []
+    nhac: list[str] = []
+    raw_diags: list[Diagnostic] = []
+
+    def _add_err(
+        code: str,
+        msg: str,
+        *,
+        element_id: str | None = None,
+        target_id: str | None = None,
+        patch: dict[str, Any] | None = None,
+    ) -> None:
+        cung.append(msg)
+        raw_diags.append(Diagnostic(
+            code=code,
+            severity='error',
+            element_id=(str(element_id) if element_id is not None else None),
+            target_id=(str(target_id) if target_id is not None else None),
+            message=msg,
+            patch=patch,
+        ))
+
+    def _add_warn(
+        code: str,
+        msg: str,
+        *,
+        element_id: str | None = None,
+        target_id: str | None = None,
+        patch: dict[str, Any] | None = None,
+    ) -> None:
+        nhac.append(msg)
+        raw_diags.append(Diagnostic(
+            code=code,
+            severity='warning',
+            element_id=(str(element_id) if element_id is not None else None),
+            target_id=(str(target_id) if target_id is not None else None),
+            message=msg,
+            patch=patch,
+        ))
+
     conv = [_mono_that(e) for e in conv]
     by = {e['id']: e for e in conv}
+    arrow_meta: dict[str, tuple[Any, Any, dict]] = {}
+    for _a, _b, _pts, _dau, _sp in lint_arrows:
+        if isinstance(_sp, dict) and _sp.get('_el_id'):
+            arrow_meta[str(_sp['_el_id'])] = (_a, _b, _sp)
+
     # 0 · Excalidraw silently GROWS a shape when its text does not fit
     for s in sk:
         c = by.get(s.get('id'))
@@ -331,36 +451,60 @@ def soat(conv, hinh, lint_arrows, goc, sk=(), strat=None, spec_raw=None, *, ctx:
                 bt = next((e for e in conv if e['type'] == 'text' and e.get('containerId') == c['id']), None)
                 quan = bt is not None and bt['text'].count('\n') > t.count('\n')
                 he, pad = {'diamond': (2.0, 24), 'ellipse': (1.42, 20)}.get(s['type'], (0, 0))
+                patch_p: dict[str, Any] = {'op': 'widen', 'id': s.get('id')}
                 if he:
-                    rong = max((sum(0.65 if ch.isupper() else 0.52 for ch in l) for l in t.split('\n')), default=0) * fs
-                    cao = (t.count('\n') + 1) * fs * 1.35
+                    rong = _vm.est_text_width(t, fs, conservative=True)
+                    cao = _vm.est_text_height(t, fs, line_h=1.35)
+                    need_w = max(he * rong + pad, s['width'] + 6)
+                    need_h = he * cao + pad
+                    patch_p['needed_w'] = round(need_w)
+                    patch_p['needed_h'] = round(need_h)
                     fix = (f"a {s['type']} fits its text only in its middle {'half' if he == 2 else '70%'}: "
-                           f"`w` at least {he:g} × text width + {pad} = {max(he * rong + pad, s['width'] + 6):.0f}, "
-                           f"`h` at least {he:g} × lines × size × 1.35 + {pad} = {he * cao + pad:.0f}; "
+                           f"`w` at least {he:g} × text width + {pad} = {need_w:.0f}, "
+                           f"`h` at least {he:g} × lines × size × 1.35 + {pad} = {need_h:.0f}; "
                            f"or shorten the text, or break it into two lines")
                 elif c['width'] <= s['width'] + 2 and quan:
-                    can = max((sum(0.65 if ch.isupper() else 0.52 for ch in l) for l in t.split('\n')), default=0)
-                    can = max(can * fs + 16, s['width'] + 6)
+                    can = max(_vm.est_text_width(t, fs, conservative=True) + 16, s['width'] + 6)
+                    patch_p['needed_w'] = round(can)
                     fix = (f"the text wrapped, so widen it, not heighten it: `w` (`cw` in a cells strip) at least "
                            f"(lowercase × 0.52 + capitals × 0.65) × size + 16, and more than the current w: {can:.0f}")
                 elif c['width'] <= s['width'] + 2:
+                    need_h = _vm.est_text_height(t, fs, line_h=1.35) + 11
+                    patch_p['needed_h'] = round(need_h)
                     fix = (f"the text did not wrap, the box is too short for its lines: `h` (`ch`) at least "
-                           f"lines × size × 1.35 + 11 = {(t.count(chr(10)) + 1) * fs * 1.35 + 11:.0f}")
+                           f"lines × size × 1.35 + 11 = {need_h:.0f}")
                 else:
+                    patch_p['needed_w'] = round(c['width'])
+                    patch_p['needed_h'] = round(c['height'])
                     fix = "set a larger w/h"
-                cung.append(f"shape '{s['id']}' grew from {s['width']:.0f}×{s['height']:.0f} to {c['width']:.0f}×{c['height']:.0f} "
-                            f"because text “{s['label']['text'][:20]}” does not fit: {fix}")
+                _add_err(
+                    'TEXT_OVERFLOW',
+                    f"shape '{s['id']}' grew from {s['width']:.0f}×{s['height']:.0f} to {c['width']:.0f}×{c['height']:.0f} "
+                    f"because text “{s['label']['text'][:20]}” does not fit: {fix}",
+                    element_id=s.get('id'),
+                    patch=patch_p,
+                )
             else:
                 t, fs = s['label']['text'], s['label'].get('fontSize', 20)
                 bt = next((e for e in conv if e['type'] == 'text' and e.get('containerId') == c['id']), None)
                 if bt is not None and bt['text'].count('\n') > t.count('\n'):
-                    can = max((sum(0.65 if ch.isupper() else 0.52 for ch in l) for l in t.split('\n')), default=0)
-                    can = max(can * fs + 16, s['width'] + 6)
+                    can = max(_vm.est_text_width(t, fs, conservative=True) + 16, s['width'] + 6)
                     loi = f"text “{t[:20]}” in shape '{s['id']}' wrapped to “{bt['text'][:24]}” without growing the box"
+                    patch_w = {'op': 'widen', 'id': s.get('id'), 'needed_w': round(can)}
                     if set(bt['text'].split()) - set(t.split()):
-                        cung.append(f"{loi}, splitting a word: widen `w` (`cw`) to about {can:.0f}")
+                        _add_err(
+                            'TEXT_OVERFLOW',
+                            f"{loi}, splitting a word: widen `w` (`cw`) to about {can:.0f}",
+                            element_id=s.get('id'),
+                            patch=patch_w,
+                        )
                     else:
-                        nhac.append(f"{loi}: widen `w` (`cw`) to about {can:.0f}, or put the `\\n` in the spec yourself")
+                        _add_warn(
+                            'TEXT_OVERFLOW',
+                            f"{loi}: widen `w` (`cw`) to about {can:.0f}, or put the `\\n` in the spec yourself",
+                            element_id=s.get('id'),
+                            patch=patch_w,
+                        )
     # 1 · text overflows the shape that contains it
     for e in conv:
         if e['type'] == 'text' and e.get('containerId') and e['containerId'] in by:
@@ -368,13 +512,24 @@ def soat(conv, hinh, lint_arrows, goc, sk=(), strat=None, spec_raw=None, *, ctx:
             if c['type'] in ('rectangle', 'ellipse', 'diamond') and c.get('strokeColor') != 'transparent':
                 he = {'rectangle': 1.0, 'ellipse': 0.72, 'diamond': 0.52}[c['type']]
                 if e['width'] > c['width'] * he + 2 or e['height'] > c['height'] * he + 2:
-                    cung.append(f"text “{e['text'][:28]}” overflows its shape: enlarge the shape's w/h, do not shrink the font")
+                    _add_err(
+                        'TEXT_OVERFLOW',
+                        f"text “{e['text'][:28]}” overflows its shape: enlarge the shape's w/h, do not shrink the font",
+                        element_id=c.get('id'),
+                        patch={
+                            'op': 'widen',
+                            'id': c.get('id'),
+                            'needed_w': round((e['width'] + 10) / he),
+                            'needed_h': round((e['height'] + 8) / he),
+                        },
+                    )
     # 2 · arrow passes through a shape (or semantic component anchor) that is not one of its two ends
     than = [h for h in hinh.values()
             if not h.get('ghost') and not h.get('under') and '~' not in str(h.get('id', ''))
             and (h['t'] in SHAPES or (h['t'] == 'anchor' and not str(h.get('id', '')).startswith('note@')
                                       and h.get('w', 0) >= 24 and h.get('h', 0) >= 24))]
     for a, b, pts, dau, spec in lint_arrows:
+        raw_a, raw_b = a, b
         if a is None:
             A = {'x': pts[0][0], 'y': pts[0][1], 'w': 0, 'h': 0}
             B = {'x': pts[-1][0], 'y': pts[-1][1], 'w': 0, 'h': 0}
@@ -383,22 +538,66 @@ def soat(conv, hinh, lint_arrows, goc, sk=(), strat=None, spec_raw=None, *, ctx:
             A, B = hinh[a], hinh[b]
             for at_k, side_k in (('fromAt', 'fromSide'), ('toAt', 'toSide')):
                 if spec.get(at_k) is not None and not spec.get(side_k):
-                    nhac.append(f"arrow {a} → {b} sets {at_k} without {side_k}, so {at_k} is ignored: add {side_k}")
+                    _add_warn(
+                        'GENERIC_WARNING',
+                        f"arrow {a} → {b} sets {at_k} without {side_k}, so {at_k} is ignored: add {side_k}",
+                        element_id=a,
+                        target_id=b,
+                        patch={'op': 'add_side', 'from': a, 'to': b, 'at_key': at_k, 'side_key': side_k},
+                    )
             fs, ts, rt = spec.get('fromSide'), spec.get('toSide'), spec.get('route')
             if rt in ('hv', 'vh') and fs and ts:
                 if fs in ('top', 'bottom') and ts in ('top', 'bottom'):
-                    nhac.append(f"arrow {a} → {b} uses route='{rt}' between two vertical sides ({fs}/{ts}), which slides along a border: use 'vhv'")
+                    _add_warn(
+                        'ROUTE_SLIDE',
+                        f"arrow {a} → {b} uses route='{rt}' between two vertical sides ({fs}/{ts}), which slides along a border: use 'vhv'",
+                        element_id=a,
+                        target_id=b,
+                        patch={'op': 'reroute', 'from': a, 'to': b, 'old_route': rt, 'route': 'vhv'},
+                    )
                 elif fs in ('left', 'right') and ts in ('left', 'right'):
-                    nhac.append(f"arrow {a} → {b} uses route='{rt}' between two horizontal sides ({fs}/{ts}), which slides along a border: use 'hvh'")
+                    _add_warn(
+                        'ROUTE_SLIDE',
+                        f"arrow {a} → {b} uses route='{rt}' between two horizontal sides ({fs}/{ts}), which slides along a border: use 'hvh'",
+                        element_id=a,
+                        target_id=b,
+                        patch={'op': 'reroute', 'from': a, 'to': b, 'old_route': rt, 'route': 'hvh'},
+                    )
         dai = sum(math.hypot(pts[k + 1][0] - pts[k][0], pts[k + 1][1] - pts[k][1]) for k in range(len(pts) - 1))
         if a != b and dai < (22 if dau < 2 else 64):
-            nhac.append(f"arrow {a} → {b} is only {dai:.0f} long for {dau} head(s), the heads hide the line: move the two shapes "
-                        f"apart (each end stops 6 units off its shape, so leave {(22 if dau < 2 else 64) + 12} or more between them)")
+            _add_warn(
+                'ARROW_TOO_SHORT',
+                f"arrow {a} → {b} is only {dai:.0f} long for {dau} head(s), the heads hide the line: move the two shapes "
+                f"apart (each end stops 6 units off its shape, so leave {(22 if dau < 2 else 64) + 12} or more between them)",
+                element_id=raw_a or a,
+                target_id=raw_b or b,
+                patch={
+                    'op': 'grow_gap',
+                    'from': raw_a or a,
+                    'to': raw_b or b,
+                    'length': round(dai, 1),
+                    'heads': int(dau),
+                    'needed_gap': (84 if dau >= 2 else 44),
+                },
+            )
         h = _xuyen(_sample_arrow_pts(pts, spec), A, B, than)
         if h:
-            goi = _goi_y_duong(spec, A, B, than) if spec.get('from') and spec['from'] != spec.get('to') else None
-            nhac.append(f"arrow {a} → {b} crosses shape '{h.get('id')}': "
-                        + (f"{goi} clears it" if goi else "use bend, route, or move the shape"))
+            detour = _goi_y_duong_dict(spec, A, B, than) if spec.get('from') and spec['from'] != spec.get('to') else None
+            goi = ', '.join(f'"{k}": {json.dumps(v)}' for k, v in detour.items()) if detour else None
+            _add_warn(
+                'ARROW_CROSS_SHAPE',
+                f"arrow {a} → {b} crosses shape '{h.get('id')}': "
+                + (f"{goi} clears it" if goi else "use bend, route, or move the shape"),
+                element_id=raw_a or a,
+                target_id=raw_b or b,
+                patch={
+                    'op': 'reroute',
+                    'from': raw_a or a,
+                    'to': raw_b or b,
+                    'obstacle': h.get('id'),
+                    'route_patch': detour,
+                },
+            )
     # 2a · one arrow's head lands where another arrow starts
     def _tren_vien(p):
         return any(h['x'] - 4 <= p[0] <= h['x'] + h['w'] + 4 and h['y'] - 4 <= p[1] <= h['y'] + h['h'] + 4
@@ -419,8 +618,22 @@ def soat(conv, hinh, lint_arrows, goc, sk=(), strat=None, spec_raw=None, *, ctx:
             if a1 is None and a2 is None and abs(_re(p1, p2)) < 0.8 and not _tren_vien(p1[-1]):
                 continue
             if math.hypot(hx - sx, hy - sy) < 6:
-                nhac.append(f"an arrow ends where another starts ({hx:.0f},{hy:.0f}): give one of them fromAt/toAt "
-                            f"or another side so each end has its own spot")
+                _add_warn(
+                    'ROUTE_SLIDE',
+                    f"an arrow ends where another starts ({hx:.0f},{hy:.0f}): give one of them fromAt/toAt "
+                    f"or another side so each end has its own spot",
+                    element_id=a1,
+                    target_id=b1,
+                    patch={
+                        'op': 'offset_endpoint',
+                        'from': a1,
+                        'to': b1,
+                        'other_from': a2,
+                        'other_to': b2,
+                        'x': round(hx),
+                        'y': round(hy),
+                    },
+                )
     # 2d · two arrows leave (or reach) the same spot in the same direction
     def _dir(p, q):
         L = math.hypot(q[0] - p[0], q[1] - p[1])
@@ -436,8 +649,21 @@ def soat(conv, hinh, lint_arrows, goc, sk=(), strat=None, spec_raw=None, *, ctx:
                 vx, vy, l2 = _dir(k2, n2)
                 bar = sp1.get('bar') and sp2.get('bar')
                 if not bar and math.hypot(k1[0] - k2[0], k1[1] - k2[1]) < 6 and ux * vx + uy * vy > 0.985 and min(l1, l2) > 12:
-                    nhac.append(f"arrows {a1} → {b1} and {a2} → {b2} {ten} ({k1[0]:.0f},{k1[1]:.0f}) in the same direction and "
-                                f"share {min(l1, l2):.0f} units of stroke: give one fromAt/toAt or another side")
+                    _add_warn(
+                        'ROUTE_SLIDE',
+                        f"arrows {a1} → {b1} and {a2} → {b2} {ten} ({k1[0]:.0f},{k1[1]:.0f}) in the same direction and "
+                        f"share {min(l1, l2):.0f} units of stroke: give one fromAt/toAt or another side",
+                        element_id=a1,
+                        target_id=b1,
+                        patch={
+                            'op': 'offset_endpoint',
+                            'from': a1,
+                            'to': b1,
+                            'other_from': a2,
+                            'other_to': b2,
+                            'shared_length': round(min(l1, l2), 1),
+                        },
+                    )
     # 2f · a note/pointer arrow lands on or shoots across another arrow's arrowhead
     def _la_mui_chi(sp):
         return bool(sp.get('note_ptr') or (sp.get('dashed') and (sp.get('weight', 2) <= 1 or sp.get('color') == 'muted')))
@@ -467,8 +693,14 @@ def soat(conv, hinh, lint_arrows, goc, sk=(), strat=None, spec_raw=None, *, ctx:
                     hit = True
                     break
             if hit:
-                nhac.append(f"pointer arrow at ({tx:.0f},{ty:.0f}) crosses or lands on another arrow's arrowhead: "
-                            f"point at the middle of that arrow's shaft instead")
+                _add_warn(
+                    'ARROW_CROSS_ARROW',
+                    f"pointer arrow at ({tx:.0f},{ty:.0f}) crosses or lands on another arrow's arrowhead: "
+                    f"point at the middle of that arrow's shaft instead",
+                    element_id=a1,
+                    target_id=b1,
+                    patch={'op': 'reroute', 'from': a1, 'to': b1, 'x': round(tx), 'y': round(ty)},
+                )
                 break
     # 2e · two arrows cross each other
     def _cat_nhau(p1, p2, q1, q2, m1_lo=None, m1_hi=None, m2_lo=None, m2_hi=None):
@@ -509,8 +741,22 @@ def soat(conv, hinh, lint_arrows, goc, sk=(), strat=None, spec_raw=None, *, ctx:
                     m2_hi = None if (not c2 or m == n2 - 1) else 1.0 + 1e-6
                     xy = _cat_nhau(s1[k], s1[k + 1], s2[m], s2[m + 1], m1_lo, m1_hi, m2_lo, m2_hi)
                     if xy:
-                        nhac.append(f"arrow {a1 or 'points'} → {b1 or 'points'} crosses arrow {a2 or 'points'} → {b2 or 'points'} "
-                                    f"at ({xy[0]:.0f},{xy[1]:.0f}): reroute one (bend, route, fromSide) or move a shape")
+                        _add_warn(
+                            'ARROW_CROSS_ARROW',
+                            f"arrow {a1 or 'points'} → {b1 or 'points'} crosses arrow {a2 or 'points'} → {b2 or 'points'} "
+                            f"at ({xy[0]:.0f},{xy[1]:.0f}): reroute one (bend, route, fromSide) or move a shape",
+                            element_id=a1,
+                            target_id=b1,
+                            patch={
+                                'op': 'reroute',
+                                'from': a1,
+                                'to': b1,
+                                'other_from': a2,
+                                'other_to': b2,
+                                'x': round(xy[0]),
+                                'y': round(xy[1]),
+                            },
+                        )
                         break
                 else:
                     continue
@@ -539,12 +785,49 @@ def soat(conv, hinh, lint_arrows, goc, sk=(), strat=None, spec_raw=None, *, ctx:
                 dai = math.hypot(ar['width'], ar['height'])
                 doc = e['width'] * ar['width'] / dai + e['height'] * ar['height'] / dai if dai else e['width']
             co_dau = ar.get('endArrowhead') in _HEAD_LONG or ar.get('startArrowhead') in _HEAD_LONG
+            ameta = arrow_meta.get(str(ar.get('id', '')))
+            a_from = ameta[0] if ameta else None
+            b_to = ameta[1] if ameta else None
             if doc > dai - 14:
-                nhac.append(f"label “{e['text'][:24]}” spans {doc:.0f} along an arrow only {dai:.0f} long, no room left for the line: "
-                            f"move the two shapes apart, shorten the label, or make it a note")
+                _add_warn(
+                    'ARROW_TOO_SHORT',
+                    f"label “{e['text'][:24]}” spans {doc:.0f} along an arrow only {dai:.0f} long, no room left for the line: "
+                    f"move the two shapes apart, shorten the label, or make it a note",
+                    element_id=a_from or ar.get('id'),
+                    target_id=b_to,
+                    patch={
+                        'op': 'grow_gap',
+                        'from': a_from,
+                        'to': b_to,
+                        'arrow_id': ar.get('id'),
+                        'text_id': e.get('id'),
+                        'text': e['text'][:24],
+                        'span_doc': round(doc, 1),
+                        'arrow_len': round(dai, 1),
+                        'crowded': True,
+                        'too_short': True,
+                    },
+                )
             elif co_dau and (dai - doc) / 2 < 21:
-                nhac.append(f"label “{e['text'][:24]}” ({doc:.0f} along a {dai:.0f}-long arrow) overlaps its own arrowhead: "
-                            f"use labelDy/labelDx to float it beside the line, shorten it, or widen the gap")
+                _add_warn(
+                    'LABEL_COLLISION',
+                    f"label “{e['text'][:24]}” ({doc:.0f} along a {dai:.0f}-long arrow) overlaps its own arrowhead: "
+                    f"use labelDy/labelDx to float it beside the line, shorten it, or widen the gap",
+                    element_id=a_from or ar.get('id'),
+                    target_id=b_to,
+                    patch={
+                        'op': 'shift_label',
+                        'from': a_from,
+                        'to': b_to,
+                        'arrow_id': ar.get('id'),
+                        'text_id': e.get('id'),
+                        'text': e['text'][:24],
+                        'span_doc': round(doc, 1),
+                        'arrow_len': round(dai, 1),
+                        'crowded': True,
+                        'arrowhead_overlap': True,
+                    },
+                )
     # 2c · an arrowhead straddles the border of a box it does not land on
     for a, b, pts, _dau_cnt, sp in lint_arrows:
         if len(pts) < 2:
@@ -567,12 +850,24 @@ def soat(conv, hinh, lint_arrows, goc, sk=(), strat=None, spec_raw=None, *, ctx:
                 trong = lambda x, y: x0 < x < x1 and y0 < y < y1
                 bien = min(abs(px - x0), abs(px - x1), abs(py - y0), abs(py - y1))
                 if bien > 2 and trong(px, py) != trong(*hb):
-                    nhac.append(f"the arrowhead at ({px:.0f},{py:.0f}) is cut by the border of '{h.get('id')}' "
-                                f"{bien:.0f} units away: move that border 30+ units clear of the tip, or move the head")
+                    _add_warn(
+                        'ARROW_CROSS_SHAPE',
+                        f"the arrowhead at ({px:.0f},{py:.0f}) is cut by the border of '{h.get('id')}' "
+                        f"{bien:.0f} units away: move that border 30+ units clear of the tip, or move the head",
+                        element_id=a,
+                        target_id=h.get('id'),
+                        patch={'op': 'reroute', 'from': a, 'to': b, 'obstacle': h.get('id'), 'x': round(px), 'y': round(py)},
+                    )
                     break
                 if not trong(px, py) and (trong(*w1) or trong(*w2)):
-                    nhac.append(f"an arrowhead wing at ({px:.0f},{py:.0f}) cuts into '{h.get('id')}': "
-                                f"approach it more squarely or move the arrow tip clear of its border")
+                    _add_warn(
+                        'ARROW_CROSS_SHAPE',
+                        f"an arrowhead wing at ({px:.0f},{py:.0f}) cuts into '{h.get('id')}': "
+                        f"approach it more squarely or move the arrow tip clear of its border",
+                        element_id=a,
+                        target_id=h.get('id'),
+                        patch={'op': 'reroute', 'from': a, 'to': b, 'obstacle': h.get('id'), 'x': round(px), 'y': round(py)},
+                    )
                     break
     # 3 · free text overlaps other text or cuts a shape border
     free = [e for e in conv if e['type'] == 'text' and not e.get('containerId')]
@@ -598,8 +893,23 @@ def soat(conv, hinh, lint_arrows, goc, sk=(), strat=None, spec_raw=None, *, ctx:
             if giao(f, o) > 0.18 * min(f['width'] * f['height'], o['width'] * o['height']) or dung_chu(f, o):
                 seen.add((f['id'], o['id']))
                 xuong, len_ = o['y'] + o['height'] + 4 - f['y'], f['y'] + f['height'] + 4 - o['y']
-                nhac.append(f"text “{f['text'][:22]}” overlaps text “{o['text'][:22]}”: move it to y≈{f['y'] + xuong:.0f} "
-                            f"(down {xuong:.0f}) or y≈{f['y'] - len_:.0f} (up {len_:.0f})")
+                y_down, y_up = round(f['y'] + xuong, 1), round(f['y'] - len_, 1)
+                _add_warn(
+                    'LABEL_COLLISION',
+                    f"text “{f['text'][:22]}” overlaps text “{o['text'][:22]}”: move it to y≈{f['y'] + xuong:.0f} "
+                    f"(down {xuong:.0f}) or y≈{f['y'] - len_:.0f} (up {len_:.0f})",
+                    element_id=f.get('id'),
+                    target_id=o.get('id'),
+                    patch={
+                        'op': 'shift_label',
+                        'text_id': f.get('id'),
+                        'other_id': o.get('id'),
+                        'text': f['text'][:22],
+                        'other_text': o['text'][:22],
+                        'suggested_coords': [('y', y_down), ('y', y_up)],
+                        'obstacle': True,
+                    },
+                )
     bound_texts = [e for e in conv if e['type'] == 'text' and e.get('containerId')]
     for i_bt, p in enumerate(bound_texts):
         for q in bound_texts[i_bt + 1:]:
@@ -607,8 +917,22 @@ def soat(conv, hinh, lint_arrows, goc, sk=(), strat=None, spec_raw=None, *, ctx:
                 continue
             if giao(p, q) > 0.18 * min(p['width'] * p['height'], q['width'] * q['height']) or dung_chu(p, q):
                 seen.add((p['id'], q['id']))
-                nhac.append(f"bound label “{p['text'][:22]}” overlaps bound label “{q['text'][:22]}”: "
-                            f"adjust stepAt/pillAt/labelDy or widen spacing")
+                _add_warn(
+                    'LABEL_COLLISION',
+                    f"bound label “{p['text'][:22]}” overlaps bound label “{q['text'][:22]}”: "
+                    f"adjust stepAt/pillAt/labelDy or widen spacing",
+                    element_id=p.get('id'),
+                    target_id=q.get('id'),
+                    patch={
+                        'op': 'shift_label',
+                        'text_id': p.get('id'),
+                        'other_id': q.get('id'),
+                        'text': p['text'][:22],
+                        'other_text': q['text'][:22],
+                        'bound': True,
+                        'obstacle': True,
+                    },
+                )
     for f in free:
         fx0, fx1 = ngang_ve(f, style=eff_style)
         f_ve = dict(f, x=fx0, width=fx1 - fx0)
@@ -620,14 +944,41 @@ def soat(conv, hinh, lint_arrows, goc, sk=(), strat=None, spec_raw=None, *, ctx:
             if 0.12 * dt < g < 0.88 * dt:
                 bx = (f" (box x {s['x']:.0f}-{s['x'] + s['width']:.0f}, y {s['y']:.0f}-{s['y'] + s['height']:.0f})"
                       if str(s['id']).startswith('_') else '')
-                nhac.append(f"text “{f['text'][:22]}” straddles the border of shape '{s['id']}'{bx}: {_ra_vao(f_ve, s)}")
+                _add_warn(
+                    'LABEL_COLLISION',
+                    f"text “{f['text'][:22]}” straddles the border of shape '{s['id']}'{bx}: {_ra_vao(f_ve, s)}",
+                    element_id=f.get('id'),
+                    target_id=s.get('id'),
+                    patch={
+                        'op': 'shift_label',
+                        'text_id': f.get('id'),
+                        'shape_id': s.get('id'),
+                        'text': f['text'][:22],
+                        'border': True,
+                        'obstacle': True,
+                        'suggested_coords': _ra_vao_coords(f_ve, s),
+                    },
+                )
             elif g >= 0.88 * dt and s['width'] >= 3 * f_ve['width'] and s['height'] >= 3 * f_ve['height'] \
                     and not str(f['id']).startswith(f"{s['id']}."):
                 ke = min(f_ve['x'] - s['x'], f_ve['y'] - s['y'], s['x'] + s['width'] - f_ve['x'] - f_ve['width'],
                          s['y'] + s['height'] - f_ve['y'] - f_ve['height'])
                 if -1 < ke < 4:
-                    nhac.append(f"text “{f['text'][:22]}” touches the border of shape '{s['id']}' "
-                                f"({ke:.0f} units inside): keep 6+ units clear")
+                    _add_warn(
+                        'LABEL_COLLISION',
+                        f"text “{f['text'][:22]}” touches the border of shape '{s['id']}' "
+                        f"({ke:.0f} units inside): keep 6+ units clear",
+                        element_id=f.get('id'),
+                        target_id=s.get('id'),
+                        patch={
+                            'op': 'shift_label',
+                            'text_id': f.get('id'),
+                            'shape_id': s.get('id'),
+                            'text': f['text'][:22],
+                            'border': True,
+                            'obstacle': True,
+                        },
+                    )
             elif 0 < g < dt * 0.995 and not str(f['id']).startswith(f"{s['id']}."):
                 if g >= 0.88 * dt:
                     vuot = max(0, s['x'] - f_ve['x'], f_ve['x'] + f_ve['width'] - (s['x'] + s['width']),
@@ -637,15 +988,40 @@ def soat(conv, hinh, lint_arrows, goc, sk=(), strat=None, spec_raw=None, *, ctx:
                     oh = min(f_ve['y'] + f_ve['height'], s['y'] + s['height']) - max(f_ve['y'], s['y'])
                     vuot = min(ow, oh)
                 if vuot >= 3:
-                    nhac.append(f"text “{f['text'][:22]}” crosses the border of shape '{s['id']}' by {vuot:.0f} units: "
-                                f"{_ra_vao(f_ve, s)}")
+                    _add_warn(
+                        'LABEL_COLLISION',
+                        f"text “{f['text'][:22]}” crosses the border of shape '{s['id']}' by {vuot:.0f} units: "
+                        f"{_ra_vao(f_ve, s)}",
+                        element_id=f.get('id'),
+                        target_id=s.get('id'),
+                        patch={
+                            'op': 'shift_label',
+                            'text_id': f.get('id'),
+                            'shape_id': s.get('id'),
+                            'text': f['text'][:22],
+                            'border': True,
+                            'obstacle': True,
+                            'suggested_coords': _ra_vao_coords(f_ve, s),
+                        },
+                    )
     # 3a · a label touching the hollow ring of a `zero-one`/`zero-many` end
     for r in (e for e in conv if e['type'] == 'ellipse' and str(e.get('id', '')).startswith('_zero')):
         vong = {'x': r['x'] - 3, 'y': r['y'] - 3, 'width': r['width'] + 6, 'height': r['height'] + 6}
         for f in alltext:
             if giao(f, vong) > 0:
-                nhac.append(f"label “{f['text'][:22]}” touches the ring of a zero-one/zero-many end: "
-                            f"raise it with labelDy, slide it with labelAt, or lengthen the edge")
+                _add_warn(
+                    'LABEL_COLLISION',
+                    f"label “{f['text'][:22]}” touches the ring of a zero-one/zero-many end: "
+                    f"raise it with labelDy, slide it with labelAt, or lengthen the edge",
+                    element_id=f.get('id'),
+                    target_id=r.get('id'),
+                    patch={
+                        'op': 'shift_label',
+                        'text_id': f.get('id'),
+                        'text': f['text'][:22],
+                        'er_end': True,
+                    },
+                )
     # 3b · a free label touching the bar or crow of an ER end
     da_bao = set()
     for ar in (e for e in conv if e['type'] == 'arrow' and len(e.get('points', [])) >= 2):
@@ -662,8 +1038,19 @@ def soat(conv, hinh, lint_arrows, goc, sk=(), strat=None, spec_raw=None, *, ctx:
             for f in free:
                 if f['id'] not in da_bao and giao(f, vung) > 0:
                     da_bao.add(f['id'])
-                    nhac.append(f"label “{f['text'][:22]}” touches the bar or crow of an ER end at ({tip[0]:.0f},{tip[1]:.0f}): "
-                                f"slide it with labelAt toward the middle of the edge, or raise it with labelDy")
+                    _add_warn(
+                        'LABEL_COLLISION',
+                        f"label “{f['text'][:22]}” touches the bar or crow of an ER end at ({tip[0]:.0f},{tip[1]:.0f}): "
+                        f"slide it with labelAt toward the middle of the edge, or raise it with labelDy",
+                        element_id=f.get('id'),
+                        target_id=ar.get('id'),
+                        patch={
+                            'op': 'shift_label',
+                            'text_id': f.get('id'),
+                            'text': f['text'][:22],
+                            'er_end': True,
+                        },
+                    )
     # 3c · a sequence message label runs across a lifeline
     song = [e for e in conv if e['type'] == 'line' and '~life~' in str(e.get('id'))]
     for t in conv:
@@ -674,11 +1061,23 @@ def soat(conv, hinh, lint_arrows, goc, sk=(), strat=None, spec_raw=None, *, ctx:
             if t['x'] < L['x'] < t['x'] + t['width'] and min(ys) < t['y'] + t['height'] and t['y'] < max(ys):
                 ai = str(L['id']).split('~life~')[1]
                 if '~lab~g' in str(t['id']):
-                    nhac.append(f"fragment guard “{t['text'][:26]}” runs across the lifeline of '{ai}': shorten the "
-                                f"condition, or raise `gap` by about {t['x'] + t['width'] - L['x'] + 8:.0f}")
+                    _add_warn(
+                        'ARROW_CROSS_TEXT',
+                        f"fragment guard “{t['text'][:26]}” runs across the lifeline of '{ai}': shorten the "
+                        f"condition, or raise `gap` by about {t['x'] + t['width'] - L['x'] + 8:.0f}",
+                        element_id=t.get('id'),
+                        target_id=ai,
+                        patch={'op': 'grow_gap', 'text_id': t.get('id'), 'actor': ai},
+                    )
                 else:
-                    nhac.append(f"sequence label “{t['text'][:26]}” runs across the lifeline of '{ai}': shorten it, "
-                                f"or raise `gap` (this label needs about {t['width'] + 30:.0f})")
+                    _add_warn(
+                        'ARROW_CROSS_TEXT',
+                        f"sequence label “{t['text'][:26]}” runs across the lifeline of '{ai}': shorten it, "
+                        f"or raise `gap` (this label needs about {t['width'] + 30:.0f})",
+                        element_id=t.get('id'),
+                        target_id=ai,
+                        patch={'op': 'grow_gap', 'text_id': t.get('id'), 'actor': ai},
+                    )
     # 3d · an arrow's stroke runs through free text
     _thu_tu = {id(e): i for i, e in enumerate(conv)}
     _theo_id = {e.get('id'): e for e in conv}
@@ -705,6 +1104,9 @@ def soat(conv, hinh, lint_arrows, goc, sk=(), strat=None, spec_raw=None, *, ctx:
                (e['type'] == 'line' and '~life~' not in str(e.get('id', '')) and '~gly~' not in str(e.get('id', ''))
                 and not _la_dau_nho(e)))):
         P = [(ar['x'] + p[0], ar['y'] + p[1]) for p in ar['points']]
+        ameta = arrow_meta.get(str(ar.get('id', '')))
+        a_from = ameta[0] if ameta else None
+        b_to = ameta[1] if ameta else None
         for f in (free if ar['type'] == 'arrow' else [g for g in alltext if not _che(g, ar)]):
             r = {'x': f['x'], 'y': f['y'], 'w': f['width'], 'h': f['height']}
             nhan = ar['type'] == 'arrow' and str(f.get('id', '')).startswith('_lab')
@@ -712,19 +1114,46 @@ def soat(conv, hinh, lint_arrows, goc, sk=(), strat=None, spec_raw=None, *, ctx:
             if cat:
                 (x1, y1), (x2, y2) = P[cat[0]], P[cat[0] + 1]
                 doc = abs(y2 - y1) / max(abs(x2 - x1), 1e-6)
+                min_dx = 0.0
+                min_dy = 0.0
                 if doc > 3:
+                    min_dx = f['width'] / 2 + 6
                     can = (f"the line is near vertical, so shift it sideways: labelDx at least "
-                           f"{f['width'] / 2 + 6:.0f} (half its width + 6)")
+                           f"{min_dx:.0f} (half its width + 6)")
                 elif doc > 0.05:
+                    min_dy = f['height'] / 2 + f['width'] / 2 * doc + 4
                     can = (f"on this slope (1:{1 / doc:.1f}) give it labelDy of at least "
-                           f"{f['height'] / 2 + f['width'] / 2 * doc + 4:.0f} (half its height + half its width × slope + 4)")
+                           f"{min_dy:.0f} (half its height + half its width × slope + 4)")
                 else:
-                    can = f"give it at least {f['height'] / 2 + 4:.0f} units of labelDy (half its height + 4)"
-                nhac.append(f"arrow label “{f['text'][:22].replace(chr(10), ' ')}” rests on an arrow's line: {can}, or move it"
-                            if nhan else
-                            (f"an arrow's line runs through text “{f['text'][:22]}”: move the text, or the arrow's side/route"
-                             if ar['type'] == 'arrow' else
-                             f"a `line` runs through text “{f['text'][:22]}”: move the text, or end the line before it"))
+                    min_dy = f['height'] / 2 + 4
+                    can = f"give it at least {min_dy:.0f} units of labelDy (half its height + 4)"
+                msg = (
+                    f"arrow label “{f['text'][:22].replace(chr(10), ' ')}” rests on an arrow's line: {can}, or move it"
+                    if nhan else
+                    (f"an arrow's line runs through text “{f['text'][:22]}”: move the text, or the arrow's side/route"
+                     if ar['type'] == 'arrow' else
+                     f"a `line` runs through text “{f['text'][:22]}”: move the text, or end the line before it")
+                )
+                patch_3d: dict[str, Any] = {
+                    'op': 'shift_label' if nhan else 'reroute',
+                    'from': a_from,
+                    'to': b_to,
+                    'arrow_id': ar.get('id'),
+                    'text_id': f.get('id'),
+                    'text': f['text'][:22],
+                    'arrow_shaft': bool(nhan),
+                }
+                if min_dx > 0:
+                    patch_3d['min_dx'] = round(min_dx, 1)
+                if min_dy > 0:
+                    patch_3d['min_dy'] = round(min_dy, 1)
+                _add_warn(
+                    'ARROW_CROSS_TEXT',
+                    msg,
+                    element_id=f.get('id'),
+                    target_id=ar.get('id'),
+                    patch=patch_3d,
+                )
     # 3e · a hand-placed `cross`/`check` lies on free text
     _bao = set()
     for mk in (e for e in conv if e['type'] == 'line' and '~mark~' in str(e.get('id', ''))):
@@ -734,8 +1163,13 @@ def soat(conv, hinh, lint_arrows, goc, sk=(), strat=None, spec_raw=None, *, ctx:
             goc_mk = str(mk['id']).rsplit('~', 1)[0]
             if (goc_mk, id(f)) not in _bao and any(_cat_doan_hcn(P[k], P[k + 1], r, co=2) for k in range(len(P) - 1)):
                 _bao.add((goc_mk, id(f)))
-                nhac.append(f"a cross/check mark lies on text “{f['text'][:22]}”: put the mark at a shape's corner "
-                            f"clear of any text, or move the text")
+                _add_warn(
+                    'LABEL_COLLISION',
+                    f"a cross/check mark lies on text “{f['text'][:22]}”: put the mark at a shape's corner "
+                    f"clear of any text, or move the text",
+                    element_id=f.get('id'),
+                    target_id=goc_mk,
+                )
     # 3f · free text sitting over a solid tinted background
     nen_dac = []
     for idx, bg in enumerate(conv):
@@ -789,13 +1223,21 @@ def soat(conv, hinh, lint_arrows, goc, sk=(), strat=None, spec_raw=None, *, ctx:
                 c1 = _tuong_phan(fp[1], bp[1])
                 if min(c0, c1) < 3.0:
                     th = 'dark' if c1 < c0 else 'light'
-                    nhac.append(f"text “{f['text'][:22]}” ({ftok}) over filled shape '{bg.get('id')}' ({btok}) has "
-                                f"{min(c0, c1):.2f}:1 contrast in {th} mode (below 3:1): use color 'ink' or move off the fill")
+                    _add_warn(
+                        'GENERIC_WARNING',
+                        f"text “{f['text'][:22]}” ({ftok}) over filled shape '{bg.get('id')}' ({btok}) has "
+                        f"{min(c0, c1):.2f}:1 contrast in {th} mode (below 3:1): use color 'ink' or move off the fill",
+                        element_id=f.get('id'),
+                        target_id=bg.get('id'),
+                    )
     # 4 · too many accent colors
     dung_mau = ({e.get('color') for e in goc if not e.get('_no_accent') and e.get('color') in ACCENT}
                 | {e.get('fill') for e in goc if not e.get('_no_accent') and e.get('fill') in ACCENT})
     if len(dung_mau) > 3:
-        nhac.append(f"{len(dung_mau)} accent colors used ({' '.join(sorted(dung_mau))}): above 3, none stands out")
+        _add_warn(
+            'GENERIC_WARNING',
+            f"{len(dung_mau)} accent colors used ({' '.join(sorted(dung_mau))}): above 3, none stands out",
+        )
     # 5 · only boxes joined by arrows
     cam = [x[4] for x in lint_arrows]
     loai = {e['type'] for e in conv}
@@ -803,11 +1245,77 @@ def soat(conv, hinh, lint_arrows, goc, sk=(), strat=None, spec_raw=None, *, ctx:
     if loai <= {'rectangle', 'arrow', 'text'} and len(hop) >= 4 and 'arrow' in loai \
             and not (cam and all(a.get('text') for a in cam)) \
             and not any(e.get('strokeStyle') == 'dashed' or (e['type'] == 'rectangle' and e.get('roundness') is None) for e in conv):
-        nhac.append('figure is only rounded boxes joined by arrows: check references/figure-types.md for a figure type '
-                    'that SHOWS the mechanism better')
+        _add_warn(
+            'GENERIC_WARNING',
+            'figure is only rounded boxes joined by arrows: check references/figure-types.md for a figure type '
+            'that SHOWS the mechanism better',
+        )
     c2, n2 = duong_doc(conv, goc, lint_arrows, strat)
+    for msg in c2:
+        _add_err('GENERIC_ERROR', msg)
+    for msg in n2:
+        _add_warn('GENERIC_WARNING', msg)
     n3 = VC.lint_semantic_shapes(spec_raw, goc, strat) if spec_raw is not None else []
-    return cung + c2, list(dict.fromkeys(nhac + n2 + n3))
+    for msg in n3:
+        _add_warn('GENERIC_WARNING', msg)
+
+    dedup_nhac = list(dict.fromkeys(nhac))
+    if diagnostics_out is not None:
+        # Preserve exact 1-to-1 message parity with (cung, dedup_nhac) while keeping first-seen structured patch
+        seen_warn: set[str] = set()
+        for d in raw_diags:
+            if d.severity == 'warning':
+                if d.message in seen_warn:
+                    continue
+                seen_warn.add(d.message)
+            diagnostics_out.append(d)
+    return cung, dedup_nhac
+
+
+_ORIG_SOAT = soat
+
+
+def soat_diagnostics(
+    conv,
+    hinh,
+    lint_arrows,
+    goc,
+    sk=(),
+    strat=None,
+    spec_raw=None,
+    *,
+    ctx: RenderContext | None = None,
+) -> tuple[list[str], list[str], list[Diagnostic]]:
+    """Run all lint rules and return `(hard_errors, nudges, diagnostics)` from a single source of truth."""
+    diags: list[Diagnostic] = []
+    if soat is _ORIG_SOAT:
+        cung, nhac = soat(
+            conv, hinh, lint_arrows, goc, sk, strat, spec_raw=spec_raw, ctx=ctx, diagnostics_out=diags,
+        )
+        return cung, nhac, diags
+
+    # Honor monkeypatched `ve_lint.soat` (e.g. unit-test safety guards) while still returning Diagnostics
+    try:
+        cung, nhac = soat(
+            conv, hinh, lint_arrows, goc, sk, strat, spec_raw=spec_raw, ctx=ctx, diagnostics_out=diags,
+        )
+    except TypeError:
+        cung, nhac = soat(
+            conv, hinh, lint_arrows, goc, sk, strat, spec_raw=spec_raw, ctx=ctx,
+        )
+    recorded = {(d.severity, d.message) for d in diags}
+    for msg in cung:
+        if ('error', msg) not in recorded:
+            recorded.add(('error', msg))
+            diags.append(Diagnostic(code='GENERIC_ERROR', severity='error', message=msg))
+    for msg in nhac:
+        if ('warning', msg) not in recorded:
+            recorded.add(('warning', msg))
+            diags.append(Diagnostic(code='GENERIC_WARNING', severity='warning', message=msg))
+    return cung, nhac, diags
+
+
+collect_diagnostics = soat_diagnostics
 
 
 # ───────────────────────── size & dry-run synthesis ─────────────────────────
@@ -835,7 +1343,17 @@ def _cat(conv, truc):
     return sorted(bang, key=lambda t: abs(t[0] - giua))
 
 
-def kich_thuoc(conv, w, h, cot, max_w=None, max_h=None, *, ctx: RenderContext | None = None):
+def kich_thuoc(
+    conv,
+    w,
+    h,
+    cot,
+    max_w=None,
+    max_h=None,
+    *,
+    ctx: RenderContext | None = None,
+    diagnostics_out: list[Diagnostic] | None = None,
+):
     """• nudges for a figure taller than one screen or too wide for the column, each saying WHERE it can split."""
     lim_h = max_h if max_h is not None else (ctx.max_h if ctx is not None else MAN_CAO)
     lim_w = max_w if max_w is not None else (ctx.max_w if ctx is not None else MAN_RONG)
@@ -856,19 +1374,55 @@ def kich_thuoc(conv, w, h, cot, max_w=None, max_h=None, *, ctx: RenderContext | 
                 o += "; repeat the actor row at the top of the second figure"
         else:
             o = ": no empty band crosses its middle, so regroup it (progressive series, or overview plus zoom)"
-        nhac.append(f"figure shows {h * ty:.0f}px tall in the {cot}px column, more than one screen ({lim_h}px): "
-                    f"split it into {math.ceil(h * ty / max(lim_h - 100, 400))} figures{o}")
+        msg_h = (f"figure shows {h * ty:.0f}px tall in the {cot}px column, more than one screen ({lim_h}px): "
+                 f"split it into {math.ceil(h * ty / max(lim_h - 100, 400))} figures{o}")
+        nhac.append(msg_h)
+        if diagnostics_out is not None:
+            diagnostics_out.append(Diagnostic(
+                code='OVERFLOW_CANVAS',
+                severity='warning',
+                message=msg_h,
+                patch={'op': 'split_height', 'diagram_h': round(h * ty, 1), 'max_h': lim_h},
+            ))
     if w > lim_w:
         cuts = _cat(conv, 'x')
         o = (f": an empty band runs down at x≈{cuts[0][0]:.0f}, so the two halves can stack or become two figures"
              if cuts else ": stack its parts vertically, or split it")
-        nhac.append(f"figure is {w:.0f} units wide, so its text shrinks to {ty:.2f}× in the {cot}px column{o}")
+        msg_w = f"figure is {w:.0f} units wide, so its text shrinks to {ty:.2f}× in the {cot}px column{o}"
+        nhac.append(msg_w)
+        if diagnostics_out is not None:
+            diagnostics_out.append(Diagnostic(
+                code='OVERSIZED_WIDTH',
+                severity='warning',
+                message=msg_w,
+                patch={'op': 'compact_width', 'diagram_w': round(w, 1), 'max_w': lim_w, 'scale': round(ty, 3)},
+            ))
     return nhac
 
 
-def _synth_conv(sk, raw):
+def kich_thuoc_diagnostics(
+    conv,
+    w,
+    h,
+    cot,
+    max_w=None,
+    max_h=None,
+    *,
+    ctx: RenderContext | None = None,
+) -> tuple[list[str], list[Diagnostic]]:
+    """Run `kich_thuoc()` and return `(nudges, diagnostics)`."""
+    diags: list[Diagnostic] = []
+    nhac = kich_thuoc(conv, w, h, cot, max_w=max_w, max_h=max_h, ctx=ctx, diagnostics_out=diags)
+    return nhac, diags
+
+
+def _synth_conv(sk, raw, *, conservative: bool = False):
     """Approximate Excalidraw converted elements in pure Python so `--dry-run` / `--validate`
-    can execute `soat()`, `duong_doc()`, and `so_voi_nguon()` without launching Chromium."""
+    can execute `soat()`, `duong_doc()`, and `so_voi_nguon()` without launching Chromium.
+
+    Uses `ve_metrics.est_text_box()` so `ve_lint` and `ve_autofix` share identical Nunito/Mono
+    bounding-box estimates. Pass `conservative=True` to include the `0.52em` upper bound.
+    """
     conv = []
     for idx, o in enumerate(list(sk) + list(raw)):
         e = dict(o)
@@ -876,9 +1430,10 @@ def _synth_conv(sk, raw):
         e.setdefault('isDeleted', False)
         t = e.get('type')
         if t == 'text':
-            fs = e.get('fontSize', 16)
-            w = rong_chu(e.get('text', ''), fs) * (1.16 if e.get('_mono') else 1.0)
-            h = (str(e.get('text', '')).count('\n') + 1) * fs * (1.25 if e.get('_mono') else 1.35)
+            fs = float(e.get('fontSize', 16))
+            mono = bool(e.get('_mono') or e.get('fontFamily') == 3)
+            lh = 1.25 if mono else 1.35
+            w, h = _vm.est_text_box(e.get('text', ''), size=fs, mono=mono, line_h=lh, conservative=conservative)
             e.setdefault('width', w)
             e.setdefault('height', h)
             al = e.get('textAlign', 'left')
@@ -899,9 +1454,10 @@ def _synth_conv(sk, raw):
         conv.append(e)
         lab = o.get('label')
         if isinstance(lab, dict) and lab.get('text'):
-            fs = lab.get('fontSize', 16)
-            est_w = rong_chu(lab['text'], fs)
-            est_h = (str(lab['text']).count('\n') + 1) * fs * 1.35
+            fs = float(lab.get('fontSize', 16))
+            est_w, est_h = _vm.est_text_box(
+                lab['text'], size=fs, mono=False, line_h=1.35, conservative=conservative,
+            )
             if t in ('rectangle', 'ellipse', 'diamond'):
                 he = {'rectangle': 1.0, 'ellipse': 0.72, 'diamond': 0.52}[t]
                 bw = min(est_w, e['width'] * he)

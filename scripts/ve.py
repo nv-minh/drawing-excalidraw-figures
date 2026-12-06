@@ -17,6 +17,7 @@
     python3 scripts/ve.py --scan <repo_dir> [--scan-render] [--scan-max-modules 14] [--scan-diagrams overview,erd] [-o DIR] [--dry-run] [--json]
     python3 scripts/ve.py --audit-visual <light.png> [dark.png] [--json]   |   <spec.json> --audit-visual [--strict] [--json]
     python3 scripts/ve.py --visual-diff <baseline.png> <current.png> [-o diff.png] [--visual-tol 8] [--visual-max-diff 0.5] [--json]
+    python3 scripts/ve.py --visual-diff-dir <baseline_dir> <candidate_dir> [--out-diff-dir DIR] [--visual-diff-threshold 0.5] [--visual-tol 8] [--json]
     python3 scripts/ve.py <spec.json> --studio [--port 4321] [--style S] [--palette P] [--open]
     python3 scripts/ve.py --check            check Python, Node, bundle freshness, Playwright, Chromium
     python3 scripts/ve.py --icons            list the available brand logos and vector icons
@@ -59,17 +60,18 @@ from ve_core import (  # noqa: E402, F401
     apply_ctx_to_module, build_spec, cao_chu, cat, chet, ctx_from_module, default_palette,
     dich, els0_nhan, file_nhan, lui, m_ai, m_axis, m_badge, m_bar, m_boundary, m_brace, m_bubble,
     m_bucket, m_bus, m_c4, m_cache, m_card, m_cells, m_check, m_cloud, m_cloudzone, m_cluster,
-    m_code, m_cross, m_db, m_doc, m_donut, m_eip, m_end, m_entity, m_flow, m_frame, m_gantt,
-    m_gateway, m_grid, m_group, m_icon, m_k8s, m_lake, m_lanes, m_ledger, m_legend, m_mindmap,
-    m_monitor, m_net, m_node, m_note, m_person, m_pipe, m_plot, m_queue, m_rack, m_repo, m_ring,
-    m_row, m_sequence, m_service, m_span, m_stack, m_start, m_state, m_steps, m_sticky,
-    m_swimlane, m_table, m_tree, m_uml, m_window, mau, mep, nap, nen,
+    m_code, m_cross, m_db, m_doc, m_donut, m_eip, m_end, m_entity, m_flow, m_frame, m_funnel,
+    m_gantt, m_gateway, m_grid, m_group, m_icon, m_k8s, m_lake, m_lanes, m_ledger, m_legend,
+    m_matrix, m_mindmap, m_monitor, m_net, m_node, m_note, m_person, m_pipe, m_plot, m_queue,
+    m_rack, m_repo, m_ring, m_row, m_sankey, m_sequence, m_service, m_span, m_stack, m_start,
+    m_state, m_steps, m_sticky, m_swimlane, m_table, m_trace, m_tree, m_uml, m_window,
+    m_wireframe, mau, mep, nap, nen,
     rong_chu, rut_nhan, tam,
 )
 from ve_lint import (  # noqa: E402, F401
-    DO, PAYLOAD, _FILL_BY_HEX, _QUY_MO, _QUY_MO_RE, _SO_RE, _TOK_BY_HEX, _bo_qua_thuoc,
-    _cat, _goi_y_duong, _mono_that, _quy_mo, _ra_vao, _so, _synth_conv, _trong_da_giac,
-    _vung, duong_doc, so_voi_nguon,
+    DIAGNOSTIC_CODES, DO, PAYLOAD, Diagnostic, _FILL_BY_HEX, _QUY_MO, _QUY_MO_RE, _SO_RE,
+    _TOK_BY_HEX, _bo_qua_thuoc, _cat, _goi_y_duong, _mono_that, _quy_mo, _ra_vao, _so,
+    _synth_conv, _trong_da_giac, _vung, duong_doc, so_voi_nguon,
 )
 from ve_render import (  # noqa: E402, F401
     CO, DIGIT_FONT, JS, JS_INIT_RENDERER, TRANG, XEM, XEM_FRAMELESS, XEM_SHELL, _dry_run_job,
@@ -143,14 +145,30 @@ def ngang_ve(e, *, style=None, ctx=None):
     return _vl.ngang_ve(e, style=style, ctx=ctx)
 
 
-def soat(conv, hinh, lint_arrows, goc, sk=(), strat=None, spec_raw=None, *, ctx=None):
+def soat(conv, hinh, lint_arrows, goc, sk=(), strat=None, spec_raw=None, *, ctx=None, diagnostics_out=None):
     active = ctx if ctx is not None else ctx_from_module(sys.modules[__name__])
-    return _vl.soat(conv, hinh, lint_arrows, goc, sk, strat, spec_raw=spec_raw, ctx=active)
+    return _vl.soat(
+        conv, hinh, lint_arrows, goc, sk, strat, spec_raw=spec_raw, ctx=active,
+        diagnostics_out=diagnostics_out,
+    )
 
 
-def kich_thuoc(conv, w, h, cot, max_w=None, max_h=None, *, ctx=None):
+def soat_diagnostics(conv, hinh, lint_arrows, goc, sk=(), strat=None, spec_raw=None, *, ctx=None):
     active = ctx if ctx is not None else ctx_from_module(sys.modules[__name__])
-    return _vl.kich_thuoc(conv, w, h, cot, max_w=max_w, max_h=max_h, ctx=active)
+    return _vl.soat_diagnostics(conv, hinh, lint_arrows, goc, sk, strat, spec_raw=spec_raw, ctx=active)
+
+
+def kich_thuoc(conv, w, h, cot, max_w=None, max_h=None, *, ctx=None, diagnostics_out=None):
+    active = ctx if ctx is not None else ctx_from_module(sys.modules[__name__])
+    return _vl.kich_thuoc(
+        conv, w, h, cot, max_w=max_w, max_h=max_h, ctx=active,
+        diagnostics_out=diagnostics_out,
+    )
+
+
+def kich_thuoc_diagnostics(conv, w, h, cot, max_w=None, max_h=None, *, ctx=None):
+    active = ctx if ctx is not None else ctx_from_module(sys.modules[__name__])
+    return _vl.kich_thuoc_diagnostics(conv, w, h, cot, max_w=max_w, max_h=max_h, ctx=active)
 
 
 def embed_standalone_tokens(svg, pal=None, *, ctx=None):

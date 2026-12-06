@@ -19,13 +19,16 @@ Capabilities:
 """
 from __future__ import annotations
 
+import argparse
 from collections import Counter
 from dataclasses import dataclass, field
 import functools
 import importlib
 import json
+import math
 import os
 import pathlib
+import stat
 import struct
 import sys
 from typing import Any
@@ -46,7 +49,10 @@ __all__ = [
     'encode_png',
     'format_visual_audit',
     'format_visual_diff',
+    'format_visual_diff_dirs',
+    'main',
     'relative_luminance',
+    'visual_diff_dirs',
     'visual_diff_png',
 ]
 
@@ -1673,6 +1679,23 @@ def _dimmed_grayscale_row(rgba: bytearray, start: int, count: int) -> bytearray:
     return out
 
 
+def _validate_channel_tol(channel_tol: int) -> int:
+    if isinstance(channel_tol, bool) or not isinstance(channel_tol, int) or channel_tol < 0:
+        raise ValueError(f'channel_tol must be a non-negative integer, got {channel_tol!r}')
+    return channel_tol
+
+
+def _validate_threshold_pct(value: float, *, name: str) -> float:
+    if (
+        isinstance(value, bool)
+        or not isinstance(value, (int, float))
+        or not math.isfinite(value)
+        or value < 0.0
+    ):
+        raise ValueError(f'{name} must be a non-negative finite number, got {value!r}')
+    return float(value)
+
+
 def visual_diff_png(
     baseline: bytes | bytearray | memoryview | str | os.PathLike[str] | PngImage,
     current: bytes | bytearray | memoryview | str | os.PathLike[str] | PngImage,
@@ -1688,10 +1711,8 @@ def visual_diff_png(
     - Changed pixels (`max channel delta > channel_tol`) are painted vivid magenta/red (`#FF2E63`).
     - Size-mismatch overhang regions are painted striped amber (`#F59E0B` / `#B45309`).
     """
-    if channel_tol < 0:
-        raise ValueError(f'channel_tol must be >= 0, got {channel_tol}')
-    if max_diff_pct < 0.0:
-        raise ValueError(f'max_diff_pct must be >= 0.0, got {max_diff_pct}')
+    channel_tol = _validate_channel_tol(channel_tol)
+    max_diff_pct = _validate_threshold_pct(max_diff_pct, name='max_diff_pct')
 
     safe_out_p: pathlib.Path | None = None
     if out_diff_path is not None:
@@ -1998,3 +2019,335 @@ def format_visual_diff(
     if result.diff_image_path:
         lines.append(f'  Diff image: {result.diff_image_path}')
     return '\n'.join(lines)
+
+
+# ═══════════════════════════ BATCH DIRECTORY DIFF & CLI ═══════════════════════════
+
+def _collect_png_files_no_symlinks(root_dir: pathlib.Path, *, label: str) -> dict[str, pathlib.Path]:
+    """Recursively discover `*.png` files under `root_dir`, rejecting symlink dirs and files."""
+    fsg = _fs_guard()
+    found: dict[str, pathlib.Path] = {}
+    for cur_root, dirnames, filenames in os.walk(str(root_dir), followlinks=False):
+        cur_p = pathlib.Path(cur_root)
+        # Reject any symlinked subdirectory inside the scan tree
+        safe_dirs: list[str] = []
+        for dname in sorted(dirnames):
+            dp = cur_p / dname
+            try:
+                st = os.lstat(dp)
+            except OSError as exc:
+                raise ValueError(f'Unsafe {label} directory entry ({dp}): {exc}') from exc
+            if stat.S_ISLNK(st.st_mode):
+                raise ValueError(f'Refusing to traverse symlink in {label}: {dp}')
+            safe_dirs.append(dname)
+        dirnames[:] = safe_dirs
+
+        for fname in sorted(filenames):
+            if not fname.lower().endswith('.png'):
+                continue
+            fp = cur_p / fname
+            safe_fp = fsg.validate_no_symlink_path(fp, root_dir=root_dir, label=f'{label} PNG')
+            rel = safe_fp.relative_to(root_dir).as_posix()
+            found[rel] = safe_fp
+    return found
+
+
+def _render_diff_dirs_markdown(report: dict[str, Any]) -> str:
+    """Render a concise GitHub-flavored Markdown summary for `visual_diff_dirs()`."""
+    status = 'PASS' if report['ok'] else 'FAIL'
+    lines = [
+        f"# Visual Regression Diff Summary ({status})",
+        '',
+        f"- **Baseline:** `{report['baseline_dir']}`",
+        f"- **Candidate:** `{report['candidate_dir']}`",
+        f"- **Threshold:** `<= {report['fail_threshold_pct']:.4f}%` (channel_tol={report['channel_tol']})",
+        f"- **Compared:** {report['total_compared']} | **Changed:** {report['changed_count']} | "
+        f"**Failed:** {report['failed_count']}",
+        f"- **Max diff:** {report['max_diff_pct']:.4f}% | **Mean diff:** {report['mean_diff_pct']:.4f}%",
+        '',
+    ]
+    if report['missing_in_candidate']:
+        lines.append('## Missing in Candidate')
+        lines.append('')
+        for name in report['missing_in_candidate']:
+            lines.append(f'- `{name}`')
+        lines.append('')
+    if report['added_in_candidate']:
+        lines.append('## Added in Candidate')
+        lines.append('')
+        for name in report['added_in_candidate']:
+            lines.append(f'- `{name}`')
+        lines.append('')
+    if report['results']:
+        lines.extend([
+            '## Compared Images',
+            '',
+            '| Image | Status | Diff % | Diff Pixels | Max Delta | Size Mismatch | Diff Artifact |',
+            '| --- | --- | ---: | ---: | ---: | :---: | --- |',
+        ])
+        out_root = pathlib.Path(report['out_diff_dir']) if report.get('out_diff_dir') else None
+        for row in report['results']:
+            st_lbl = 'PASS' if row['passed'] else 'FAIL'
+            raw_art = row.get('diff_image_path')
+            if raw_art:
+                art_p = pathlib.Path(raw_art)
+                if out_root is not None:
+                    try:
+                        art = art_p.relative_to(out_root).as_posix()
+                    except ValueError:
+                        try:
+                            art = art_p.resolve().relative_to(out_root.resolve()).as_posix()
+                        except ValueError:
+                            art = art_p.name
+                else:
+                    art = art_p.name
+            else:
+                art = '—'
+            lines.append(
+                f"| `{row['name']}` | {st_lbl} | {row['diff_pct']:.4f}% | "
+                f"{row['diff_pixels']}/{row['total_pixels']} | {row['max_channel_delta']} | "
+                f"{'yes' if row['size_mismatch'] else 'no'} | `{art}` |"
+            )
+        lines.append('')
+    return '\n'.join(lines)
+
+
+def visual_diff_dirs(
+    baseline_dir: str | os.PathLike[str],
+    candidate_dir: str | os.PathLike[str],
+    *,
+    out_diff_dir: str | os.PathLike[str] | None = None,
+    channel_tol: int = 8,
+    fail_threshold_pct: float = 0.5,
+) -> dict[str, Any]:
+    """Batch-compare all matching `*.png` files across `baseline_dir` and `candidate_dir`.
+
+    Validates all input and output paths with `ve_fs_guard.validate_no_symlink_path()`.
+    When `out_diff_dir` is provided, writes per-image `<stem>-diff.png` highlight images,
+    `visual-diff-report.json`, and `visual-diff-summary.md` atomically without following symlinks.
+    """
+    channel_tol = _validate_channel_tol(channel_tol)
+    fail_threshold_pct = _validate_threshold_pct(fail_threshold_pct, name='fail_threshold_pct')
+
+    fsg = _fs_guard()
+    safe_base = fsg.validate_no_symlink_path(baseline_dir, label='baseline_dir')
+    safe_cand = fsg.validate_no_symlink_path(candidate_dir, label='candidate_dir')
+    if not safe_base.exists():
+        raise FileNotFoundError(f'baseline_dir does not exist: {baseline_dir}')
+    if not safe_base.is_dir():
+        raise ValueError(f'baseline_dir is not a directory: {baseline_dir}')
+    if not safe_cand.exists():
+        raise FileNotFoundError(f'candidate_dir does not exist: {candidate_dir}')
+    if not safe_cand.is_dir():
+        raise ValueError(f'candidate_dir is not a directory: {candidate_dir}')
+
+    safe_out: pathlib.Path | None = None
+    if out_diff_dir is not None:
+        safe_out = fsg.validate_no_symlink_path(out_diff_dir, label='out_diff_dir')
+        if safe_out.exists() and not safe_out.is_dir():
+            raise ValueError(f'out_diff_dir is not a directory: {out_diff_dir}')
+
+    base_files = _collect_png_files_no_symlinks(safe_base, label='baseline_dir')
+    cand_files = _collect_png_files_no_symlinks(safe_cand, label='candidate_dir')
+
+    matched_names = sorted(base_files.keys() & cand_files.keys())
+    missing_in_candidate = sorted(base_files.keys() - cand_files.keys())
+    added_in_candidate = sorted(cand_files.keys() - base_files.keys())
+
+    if safe_out is not None:
+        safe_out.mkdir(parents=True, exist_ok=True)
+
+    results: list[dict[str, Any]] = []
+    changed_count = 0
+    failed_count = 0
+    diff_pcts: list[float] = []
+
+    for rel_name in matched_names:
+        base_p = base_files[rel_name]
+        cand_p = cand_files[rel_name]
+        diff_out_p: pathlib.Path | None = None
+        if safe_out is not None:
+            rel_p = pathlib.Path(rel_name)
+            diff_out_p = fsg.validate_no_symlink_path(
+                safe_out / rel_p.with_name(f'{rel_p.stem}-diff.png'),
+                root_dir=safe_out,
+                label='out_diff_dir PNG',
+            )
+        res = visual_diff_png(
+            base_p,
+            cand_p,
+            out_diff_path=diff_out_p,
+            channel_tol=channel_tol,
+            max_diff_pct=fail_threshold_pct,
+        )
+        entry = res.to_dict()
+        entry['name'] = rel_name
+        results.append(entry)
+        diff_pcts.append(res.diff_pct)
+        if res.diff_pixels > 0 or res.size_mismatch:
+            changed_count += 1
+        if not res.passed:
+            failed_count += 1
+
+    total_compared = len(matched_names)
+    max_diff_pct = round(max(diff_pcts), 4) if diff_pcts else 0.0
+    mean_diff_pct = round(sum(diff_pcts) / len(diff_pcts), 4) if diff_pcts else 0.0
+    ok = (failed_count == 0) and (len(missing_in_candidate) == 0)
+
+    report: dict[str, Any] = {
+        'ok': ok,
+        'baseline_dir': str(safe_base),
+        'candidate_dir': str(safe_cand),
+        'out_diff_dir': str(safe_out) if safe_out is not None else None,
+        'channel_tol': channel_tol,
+        'fail_threshold_pct': fail_threshold_pct,
+        'total_compared': total_compared,
+        'changed_count': changed_count,
+        'failed_count': failed_count,
+        'max_diff_pct': max_diff_pct,
+        'mean_diff_pct': mean_diff_pct,
+        'missing_in_candidate': missing_in_candidate,
+        'added_in_candidate': added_in_candidate,
+        'results': results,
+        'report_json_path': None,
+        'summary_md_path': None,
+    }
+
+    if safe_out is not None:
+        report_json_p = fsg.validate_no_symlink_path(
+            safe_out / 'visual-diff-report.json', root_dir=safe_out, label='visual-diff-report.json',
+        )
+        summary_md_p = fsg.validate_no_symlink_path(
+            safe_out / 'visual-diff-summary.md', root_dir=safe_out, label='visual-diff-summary.md',
+        )
+        report['report_json_path'] = str(report_json_p)
+        report['summary_md_path'] = str(summary_md_p)
+        fsg.atomic_write_text_nofollow(
+            report_json_p, json.dumps(report, indent=2, ensure_ascii=False) + '\n',
+        )
+        fsg.atomic_write_text_nofollow(
+            summary_md_p, _render_diff_dirs_markdown(report),
+        )
+
+    return report
+
+
+def format_visual_diff_dirs(
+    report: dict[str, Any],
+    *,
+    as_json: bool = False,
+) -> str:
+    """Format a `visual_diff_dirs()` report dict as human-readable text or JSON."""
+    if as_json:
+        return json.dumps(report, indent=2, ensure_ascii=False)
+
+    mark = '✓ PASS' if report.get('ok') else '✗ FAIL'
+    lines = [
+        f"{mark} Batch Visual Diff: {report['baseline_dir']} -> {report['candidate_dir']}",
+        f"  Compared: {report['total_compared']} | Changed: {report['changed_count']} | "
+        f"Failed: {report['failed_count']} | Missing: {len(report['missing_in_candidate'])} | "
+        f"Added: {len(report['added_in_candidate'])}",
+        f"  Diff %: max={report['max_diff_pct']:.4f}% | mean={report['mean_diff_pct']:.4f}% | "
+        f"limit <= {report['fail_threshold_pct']:.4f}% (channel_tol={report['channel_tol']})",
+    ]
+    for row in report.get('results') or []:
+        rmark = '✓' if row['passed'] else '✗'
+        extra = ' [SIZE MISMATCH]' if row.get('size_mismatch') else ''
+        lines.append(
+            f"  {rmark} {row['name']}: {row['diff_pct']:.4f}% "
+            f"({row['diff_pixels']}/{row['total_pixels']} px, max_delta={row['max_channel_delta']}){extra}"
+        )
+    for miss in report.get('missing_in_candidate') or []:
+        lines.append(f'  ✗ missing in candidate: {miss}')
+    for add in report.get('added_in_candidate') or []:
+        lines.append(f'  • added in candidate: {add}')
+    if report.get('report_json_path'):
+        lines.append(f"  Report JSON: {report['report_json_path']}")
+    if report.get('summary_md_path'):
+        lines.append(f"  Summary MD:  {report['summary_md_path']}")
+    return '\n'.join(lines)
+
+
+def main(argv: list[str] | None = None) -> int:
+    """Standalone CLI entry point for batch directory diff, single visual diff, and Visual QA audits."""
+    parser = argparse.ArgumentParser(
+        prog='ve_visual_qa.py',
+        description='Pure-stdlib pixel-level Visual QA audit and batch PNG regression diff tool.',
+    )
+    mode = parser.add_mutually_exclusive_group(required=True)
+    mode.add_argument(
+        '--visual-diff-dir',
+        nargs=2,
+        metavar=('BASELINE_DIR', 'CANDIDATE_DIR'),
+        help='Compare all matching *.png files across two directories.',
+    )
+    mode.add_argument(
+        '--visual-diff',
+        nargs=2,
+        metavar=('BASELINE_PNG', 'CANDIDATE_PNG'),
+        help='Compare two PNG images pixel-by-pixel.',
+    )
+    mode.add_argument(
+        '--audit-pair',
+        nargs=2,
+        metavar=('LIGHT_PNG', 'DARK_PNG'),
+        help='Run Visual QA on a Light/Dark PNG pair.',
+    )
+    mode.add_argument(
+        '--audit',
+        metavar='PNG',
+        help='Run Visual QA on a single PNG image.',
+    )
+
+    parser.add_argument('--out-diff-dir', default=None, help='Output directory for batch diff PNGs and reports.')
+    parser.add_argument('--out-diff', default=None, help='Output path for single-pair diff PNG.')
+    parser.add_argument('--threshold', type=float, default=0.5, help='Max allowed diff percentage (default: 0.5).')
+    parser.add_argument('--channel-tol', type=int, default=8, help='Per-channel RGB/A tolerance (default: 8).')
+    parser.add_argument('--theme', choices=('auto', 'light', 'dark'), default='auto', help='Theme for --audit.')
+    parser.add_argument('--json', dest='as_json', action='store_true', help='Emit machine-readable JSON output.')
+
+    args = parser.parse_args(argv)
+    try:
+        if args.visual_diff_dir:
+            base_dir, cand_dir = args.visual_diff_dir
+            report = visual_diff_dirs(
+                base_dir,
+                cand_dir,
+                out_diff_dir=args.out_diff_dir,
+                channel_tol=args.channel_tol,
+                fail_threshold_pct=args.threshold,
+            )
+            print(format_visual_diff_dirs(report, as_json=args.as_json))
+            return 0 if report['ok'] else 1
+
+        if args.visual_diff:
+            base_png, cand_png = args.visual_diff
+            res = visual_diff_png(
+                base_png,
+                cand_png,
+                out_diff_path=args.out_diff,
+                channel_tol=args.channel_tol,
+                max_diff_pct=args.threshold,
+            )
+            print(format_visual_diff(res, as_json=args.as_json))
+            return 0 if res.passed else 1
+
+        if args.audit_pair:
+            light_png, dark_png = args.audit_pair
+            pair_rep = audit_diagram_pair(light_png, dark_png)
+            print(format_visual_audit(pair_rep, as_json=args.as_json))
+            return 0 if pair_rep['ok'] else 1
+
+        single_rep = audit_png(args.audit, theme=args.theme)
+        print(format_visual_audit(single_rep, as_json=args.as_json))
+        return 0 if single_rep.ok else 1
+    except (ValueError, FileNotFoundError, OSError) as exc:
+        if args.as_json:
+            print(json.dumps({'ok': False, 'error': str(exc)}, indent=2, ensure_ascii=False))
+        else:
+            print(f'✗ {exc}', file=sys.stderr)
+        return 2
+
+
+if __name__ == '__main__':
+    raise SystemExit(main())

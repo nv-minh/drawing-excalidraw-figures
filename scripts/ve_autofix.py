@@ -36,6 +36,7 @@ import ve_core as _vc  # noqa: E402
 import ve_fs_guard as FSG  # noqa: E402
 import ve_layout as VLAY  # noqa: E402
 import ve_lint as _vl  # noqa: E402
+import ve_metrics as _vm  # noqa: E402
 
 
 # ───────────────────────── constants & regexes ─────────────────────────
@@ -116,8 +117,14 @@ class AutoFixResult:
     rounds: int = 0
     changed: bool = False
     compile_error: str | None = None
+    diagnostics_before: list[dict[str, Any]] = field(default_factory=list)
+    diagnostics_after: list[dict[str, Any]] = field(default_factory=list)
+    metrics_before: dict[str, Any] | None = None
+    metrics_after: dict[str, Any] | None = None
 
     def to_dict(self) -> dict[str, Any]:
+        mb = self.metrics_before.to_dict() if hasattr(self.metrics_before, 'to_dict') else self.metrics_before
+        ma = self.metrics_after.to_dict() if hasattr(self.metrics_after, 'to_dict') else self.metrics_after
         return {
             'changed': self.changed,
             'rounds': self.rounds,
@@ -128,6 +135,10 @@ class AutoFixResult:
             'warnings_after': list(self.warnings_after),
             'actions_count': len(self.actions),
             'actions': [a.to_dict() for a in self.actions],
+            'diagnostics_before': list(self.diagnostics_before),
+            'diagnostics_after': list(self.diagnostics_after),
+            'metrics_before': dict(mb) if isinstance(mb, dict) else None,
+            'metrics_after': dict(ma) if isinstance(ma, dict) else None,
         }
 
 
@@ -145,57 +156,30 @@ def _is_num(v: Any) -> bool:
 
 
 def _est_line_w(line: str, fs: float, *, mono: bool = False) -> float:
-    """Estimate rendered Nunito (or IBM Plex Mono) pixel width of one line of text."""
-    if mono:
-        return len(line) * fs * 0.60
-    tot = 0.0
-    for ch in line:
-        if ch == ' ':
-            tot += 0.27
-        elif ch in "ilI1|!.,:;'\"`()[]{}tfjríìỉĩị":
-            tot += 0.32
-        elif ch in 'mwMW@%#':
-            tot += 0.72
-        elif ch.isupper():
-            tot += 0.62
-        else:
-            tot += 0.50
-    return tot * fs
+    """Estimate rendered Nunito (or IBM Plex Mono) pixel width of one line of text via `ve_metrics`."""
+    return _vm.est_text_width(line, size=fs, mono=mono)
 
 
 def _est_text_w(text: str, fs: float, *, mono: bool = False) -> float:
-    return max((_est_line_w(line, fs, mono=mono) for line in str(text).split('\n')), default=0.0)
+    return _vm.est_text_width(text, size=fs, mono=mono)
 
 
 def _est_text_h(text: str, fs: float, *, line_height: float = 1.25) -> float:
-    return (str(text).count('\n') + 1) * fs * line_height
+    return _vm.est_text_height(text, size=fs, line_h=line_height)
 
 
 def _build_lint_conv(sk: list[dict], raw: list[dict]) -> list[dict]:
     """Pure-Python Excalidraw `conv` synthesizer with realistic Nunito widths & shape growth.
 
-    Unlike `ve_lint._synth_conv` (which clamps bound text to shape bounds and over-estimates
-    narrow glyph widths), this simulates Excalidraw's real text measurement and box growth so
-    `ve_lint.soat()` Rules 0, 1, and 3d fire accurately without launching Chromium.
+    Starts from `ve_lint._synth_conv()` (which uses `ve_metrics.est_text_box`) and simulates
+    Excalidraw's bound-text box auto-growth so `ve_lint.soat()` Rules 0, 1, and 3d fire
+    accurately without launching Chromium.
     """
     conv = _vl._synth_conv(sk, raw)
     by_id = {e.get('id'): e for e in conv}
     sk_by_id = {s.get('id'): s for s in sk if s.get('id')}
 
-    # 1. Refine free-text widths to realistic Nunito / Mono widths (preserving alignment anchor)
-    for e in conv:
-        if e.get('type') == 'text' and not e.get('containerId'):
-            old_w = float(e.get('width', 0.0))
-            mono = bool(e.get('_mono') or e.get('fontFamily') == 3)
-            new_w = _est_text_w(str(e.get('text', '')), float(e.get('fontSize', 16)), mono=mono)
-            al = e.get('textAlign', 'left')
-            if al == 'center':
-                e['x'] = float(e['x']) + (old_w - new_w) / 2.0
-            elif al == 'right':
-                e['x'] = float(e['x']) + (old_w - new_w)
-            e['width'] = new_w
-
-    # 2. Simulate Excalidraw bound-text fit & shape auto-growth for solid shapes
+    # Simulate Excalidraw bound-text fit & shape auto-growth for solid shapes
     for e in conv:
         if e.get('type') != 'text' or not e.get('containerId'):
             continue
@@ -210,8 +194,7 @@ def _build_lint_conv(sk: list[dict], raw: list[dict]) -> list[dict]:
             sh = float(orig.get('height', container.get('height', 0)))
             txt = str(e.get('text', ''))
             fs = float(e.get('fontSize', 20))
-            tw = _est_text_w(txt, fs, mono=False)
-            th = _est_text_h(txt, fs, line_height=1.25)
+            tw, th = _vm.est_text_box(txt, size=fs, mono=False, line_h=1.25)
             he = {'rectangle': 1.0, 'ellipse': 0.72, 'diamond': 0.52}[ctype]
             pad_w = {'rectangle': 10.0, 'ellipse': 12.0, 'diamond': 16.0}[ctype]
             pad_h = {'rectangle': 8.0, 'ellipse': 10.0, 'diamond': 12.0}[ctype]
@@ -226,13 +209,6 @@ def _build_lint_conv(sk: list[dict], raw: list[dict]) -> list[dict]:
                 e['height'] = th
                 e['x'] = float(container['x']) + (new_cw - tw) / 2.0
                 e['y'] = float(container['y']) + (new_ch - th) / 2.0
-        elif ctype == 'arrow':
-            txt = str(e.get('text', ''))
-            fs = float(e.get('fontSize', 16))
-            old_w = float(e.get('width', 0.0))
-            new_w = _est_text_w(txt, fs, mono=False)
-            e['x'] = float(e['x']) + (old_w - new_w) / 2.0
-            e['width'] = new_w
 
     return conv
 
@@ -410,6 +386,8 @@ class _EvalReport:
     hard_errors: list[str] = field(default_factory=list)
     soft_warnings: list[str] = field(default_factory=list)
     geo_warnings: list[str] = field(default_factory=list)
+    diagnostics: list[_vl.Diagnostic] = field(default_factory=list)
+    metrics: _vm.DiagramMetrics | None = None
     sk: list[dict] = field(default_factory=list)
     raw: list[dict] = field(default_factory=list)
     conv: list[dict] = field(default_factory=list)
@@ -813,9 +791,9 @@ def _check_conservative_er_end_warnings(
     sk: list[dict],
     raw: list[dict],
     existing: list[str],
-) -> list[str]:
+) -> tuple[list[str], list[_vl.Diagnostic]]:
     """Check ER zero-one/zero-many ring and crow's-foot end clearance against conservative `_synth_conv`
-    widths so specs like `24-er-crowfoot.json` match `ve.py --dry-run` warnings cleanly."""
+    widths so specs like `24-er-crowfoot.json` maintain generous clearance around ER endpoint symbols."""
     has_er = any(
         str(s.get('id', '')).startswith('_zero')
         or str(s.get('endArrowhead') or '').startswith('crowfoot')
@@ -823,12 +801,13 @@ def _check_conservative_er_end_warnings(
         for s in sk
     )
     if not has_er:
-        return []
-    synth = _vl._synth_conv(sk, raw)
+        return [], []
+    synth = _vl._synth_conv(sk, raw, conservative=True)
     alltext = [e for e in synth if e.get('type') == 'text' and not e.get('isDeleted')]
     free = [e for e in alltext if not e.get('containerId')]
     seen = set(existing)
     extra: list[str] = []
+    extra_diags: list[_vl.Diagnostic] = []
 
     def _giao(p: dict, q: dict) -> float:
         w = min(p['x'] + p['width'], q['x'] + q['width']) - max(p['x'], q['x'])
@@ -846,6 +825,19 @@ def _check_conservative_er_end_warnings(
                 if msg not in seen:
                     seen.add(msg)
                     extra.append(msg)
+                    extra_diags.append(_vl.Diagnostic(
+                        code='LABEL_COLLISION',
+                        severity='warning',
+                        element_id=(str(f.get('id')) if f.get('id') is not None else None),
+                        target_id=(str(r.get('id')) if r.get('id') is not None else None),
+                        message=msg,
+                        patch={
+                            'op': 'shift_label',
+                            'text_id': f.get('id'),
+                            'text': str(f['text'])[:22],
+                            'er_end': True,
+                        },
+                    ))
 
     da_bao: set[str] = set()
     for ar in (e for e in synth if e.get('type') == 'arrow' and len(e.get('points', [])) >= 2):
@@ -872,7 +864,20 @@ def _check_conservative_er_end_warnings(
                     if msg not in seen:
                         seen.add(msg)
                         extra.append(msg)
-    return extra
+                        extra_diags.append(_vl.Diagnostic(
+                            code='LABEL_COLLISION',
+                            severity='warning',
+                            element_id=(str(f.get('id')) if f.get('id') is not None else None),
+                            target_id=(str(ar.get('id')) if ar.get('id') is not None else None),
+                            message=msg,
+                            patch={
+                                'op': 'shift_label',
+                                'text_id': f.get('id'),
+                                'text': str(f['text'])[:22],
+                                'er_end': True,
+                            },
+                        ))
+    return extra, extra_diags
 
 
 def _evaluate_spec(
@@ -905,7 +910,9 @@ def _evaluate_spec(
         els = _build_compile_elements(spec, entries, base_dir=base_dir)
         sk, raw, hinh, lint_arrows, goc = _vc.dung(els, ctx=active_ctx)
         conv = _build_lint_conv(sk, raw)
-        cung, nhac = _vl.soat(conv, hinh, lint_arrows, goc, sk, strat, spec_raw=els, ctx=active_ctx)
+        cung, nhac, soat_diags = _vl.soat_diagnostics(
+            conv, hinh, lint_arrows, goc, sk, strat, spec_raw=els, ctx=active_ctx,
+        )
     except (Exception, SystemExit) as exc:
         msg = str(exc)
         if msg.startswith('✗ '):
@@ -914,31 +921,105 @@ def _evaluate_spec(
 
     hard_list = list(cung)
     soft_list = list(nhac)
-    soft_list.extend(_check_conservative_er_end_warnings(sk, raw, soft_list))
+    all_diags: list[_vl.Diagnostic] = list(soat_diags)
+
+    er_warns, er_diags = _check_conservative_er_end_warnings(sk, raw, soft_list)
+    soft_list.extend(er_warns)
+    all_diags.extend(er_diags)
 
     tight_boxes, box_warns = _check_composite_and_primitive_boxes(sk, hinh, entries)
+    for tb in tight_boxes:
+        if tb.warning:
+            all_diags.append(_vl.Diagnostic(
+                code='TEXT_OVERFLOW',
+                severity='warning',
+                element_id=str(tb.target_id),
+                message=tb.warning,
+                patch={
+                    'op': 'widen',
+                    'id': str(tb.target_id),
+                    'entry_idx': tb.entry_idx,
+                    'needed_w': tb.req_w,
+                    'needed_h': tb.req_h,
+                },
+            ))
+
     overlaps, ov_warns = _check_sibling_overlaps(entries, hinh)
+    for ov in overlaps:
+        all_diags.append(_vl.Diagnostic(
+            code='BOX_OVERLAP',
+            severity='warning',
+            element_id=str(ov.id_a),
+            target_id=str(ov.id_b),
+            message=ov.warning,
+            patch={
+                'op': 'separate',
+                'entry_a': ov.entry_a,
+                'entry_b': ov.entry_b,
+                'ow': round(ov.ow, 1),
+                'oh': round(ov.oh, 1),
+            },
+        ))
+
     neg_bounds, neg_warns = _check_negative_coords(spec, entries)
+    if neg_bounds is not None and neg_warns:
+        all_diags.append(_vl.Diagnostic(
+            code='BAD_COORD',
+            severity='warning',
+            element_id='canvas',
+            message=neg_warns[0],
+            patch={'op': 'shift_canvas', 'min_x': round(neg_bounds[0], 1), 'min_y': round(neg_bounds[1], 1)},
+        ))
 
     scale_metrics = _compute_scale_metrics(spec, conv, active_ctx)
     width_warns: list[str] = []
     if scale_metrics.smallest_px < _vc.CHU_MIN:
-        hard_list.append(
+        sf_msg = (
             f"smallest text {scale_metrics.smallest_px:.1f}px (“{scale_metrics.min_font_text}”) "
             f"is below the {_vc.CHU_MIN}px limit: figure is {scale_metrics.diagram_w:.0f} wide, "
             f"stack it vertically or split the figure, do not shrink the text"
         )
+        hard_list.append(sf_msg)
+        all_diags.append(_vl.Diagnostic(
+            code='SMALL_FONT',
+            severity='error',
+            message=sf_msg,
+            patch={
+                'op': 'compact_width',
+                'diagram_w': round(scale_metrics.diagram_w, 1),
+                'smallest_px': round(scale_metrics.smallest_px, 2),
+                'min_limit': _vc.CHU_MIN,
+            },
+        ))
     if scale_metrics.diagram_w > scale_metrics.max_w:
+        kt_diags: list[_vl.Diagnostic] = []
         width_warns.extend(_vl.kich_thuoc(
             conv, scale_metrics.diagram_w, scale_metrics.diagram_h,
             int(round(scale_metrics.col)),
             max_w=scale_metrics.max_w, max_h=10**9, ctx=active_ctx,
+            diagnostics_out=kt_diags,
         ))
+        all_diags.extend(kt_diags)
+
+    # Deduplicate diagnostics by (severity, message) while preserving first-seen structured metadata
+    dedup_diags: list[_vl.Diagnostic] = []
+    seen_diag_keys: set[tuple[str, str]] = set()
+    for d in all_diags:
+        key = (d.severity, d.message)
+        if key not in seen_diag_keys:
+            seen_diag_keys.add(key)
+            dedup_diags.append(d)
+
+    metrics = _vm.compute_diagram_metrics(
+        sk, raw, hinh, lint_arrows, goc, diagnostics=dedup_diags, conv=conv,
+    )
 
     return _EvalReport(
         hard_errors=list(dict.fromkeys(hard_list)),
         soft_warnings=list(dict.fromkeys(soft_list)),
         geo_warnings=list(dict.fromkeys(box_warns + ov_warns + neg_warns + width_warns)),
+        diagnostics=dedup_diags,
+        metrics=metrics,
         sk=sk,
         raw=raw,
         conv=conv,
@@ -1143,17 +1224,35 @@ def _fix_tight_boxes(
 
 
 def _infer_card_overflows(cur_eval: _EvalReport) -> list[_TightBoxIssue]:
-    """Detect `card` / `frame` containers whose internal free text crosses their right/bottom edge."""
+    """Detect `card` / `frame` containers whose internal free text crosses their right/bottom edge.
+
+    Consumes structured `LABEL_COLLISION` diagnostics (`patch['border']`) directly, falling back
+    to `_RE_TEXT_BORDER` only when structured metadata is absent.
+    """
     issues: list[_TightBoxIssue] = []
     by_id = {e.resolved_id: e for e in cur_eval.entries if e.resolved_id}
     conv_by_id = {e.get('id'): e for e in cur_eval.conv if e.get('id')}
     seen: set[int] = set()
 
-    for w in cur_eval.soft_warnings:
-        m = _RE_TEXT_BORDER.match(w)
-        if not m:
+    candidates: list[tuple[str | None, str | None, str]] = []
+    for d in cur_eval.diagnostics:
+        p = d.patch if isinstance(d.patch, dict) else None
+        if d.code == 'LABEL_COLLISION' and p and p.get('border') and p.get('shape_id'):
+            candidates.append((str(p['shape_id']), str(p['text_id']) if p.get('text_id') else None, str(p.get('text', ''))))
+        elif p is None:
+            m = _RE_TEXT_BORDER.match(d.message)
+            if m:
+                candidates.append((m.group(2), None, m.group(1)))
+
+    if not cur_eval.diagnostics:
+        for w in cur_eval.soft_warnings:
+            m = _RE_TEXT_BORDER.match(w)
+            if m:
+                candidates.append((m.group(2), None, m.group(1)))
+
+    for sid, text_id, txt_snip in candidates:
+        if not sid:
             continue
-        txt_snip, sid, _ = m.group(1), m.group(2), m.group(3)
         ent = by_id.get(sid)
         if ent is None or ent.entry_idx in seen:
             continue
@@ -1164,11 +1263,16 @@ def _infer_card_overflows(cur_eval: _EvalReport) -> list[_TightBoxIssue]:
             continue
         bx, by, bw, bh = float(box_el['x']), float(box_el['y']), float(box_el['width']), float(box_el['height'])
         req_w, req_h = bw, bh
-        for f in cur_eval.conv:
-            if f.get('type') != 'text' or f.get('containerId'):
-                continue
-            if txt_snip not in str(f.get('text', '')):
-                continue
+        text_matches: list[dict] = []
+        if text_id and text_id in conv_by_id:
+            text_matches = [conv_by_id[text_id]]
+        else:
+            text_matches = [
+                f for f in cur_eval.conv
+                if f.get('type') == 'text' and not f.get('containerId')
+                and txt_snip and txt_snip in str(f.get('text', ''))
+            ]
+        for f in text_matches:
             fx, fy, fw, fh = float(f['x']), float(f['y']), float(f['width']), float(f['height'])
             if bx - 4 <= fx <= bx + bw and by - 4 <= fy <= by + bh:
                 if fx + fw + 14 > bx + bw:
@@ -1429,9 +1533,15 @@ def _polyline_len(pts: list[tuple[float, float]]) -> float:
 
 
 def _find_offending_arrows(cur_eval: _EvalReport) -> list[tuple[int, tuple, dict[str, Any]]]:
-    """Identify every arrow whose label triggers a `soat()` collision/overlap/crowded warning, plus hints."""
+    """Identify every arrow whose label triggers a collision/overlap/crowded diagnostic, plus hints.
+
+    Dispatches primarily on structured `Diagnostic` objects (`code`, `element_id`, `target_id`,
+    `patch`), falling back to regex parsing of legacy message strings only when structured
+    metadata is missing.
+    """
     lab_map = _map_arrow_labels(cur_eval)
     conv_texts = [e for e in cur_eval.conv if e.get('type') == 'text']
+    conv_by_id = {str(e.get('id', '')): e for e in conv_texts}
     out: dict[int, tuple[tuple, dict[str, Any]]] = {}
 
     def _register(eidx: int, la: tuple, hint: dict[str, Any]) -> None:
@@ -1450,7 +1560,51 @@ def _find_offending_arrows(cur_eval: _EvalReport) -> list[tuple[int, tuple, dict
             if hint.get('reason') and not prev_hint.get('reason'):
                 prev_hint['reason'] = hint['reason']
 
-    for w in cur_eval.soft_warnings:
+    fallback_messages: list[str] = []
+
+    for d in cur_eval.diagnostics:
+        p = d.patch if isinstance(d.patch, dict) else None
+        if p is not None and (p.get('text_id') or p.get('other_id')):
+            is_arrow_shaft = (d.code == 'ARROW_CROSS_TEXT' and bool(p.get('arrow_shaft')))
+            is_crowded_short = (d.code == 'ARROW_TOO_SHORT' and bool(p.get('crowded')))
+            is_arrowhead = (d.code == 'LABEL_COLLISION' and bool(p.get('arrowhead_overlap')))
+            is_er_end = (d.code == 'LABEL_COLLISION' and bool(p.get('er_end')))
+            is_text_hit = (d.code == 'LABEL_COLLISION' and bool(p.get('obstacle')))
+            if not (is_arrow_shaft or is_crowded_short or is_arrowhead or is_er_end or is_text_hit):
+                continue
+
+            reason = (
+                'give crowded arrow label room or float clear of short arrow' if is_crowded_short else
+                'move arrow label clear of arrow shaft' if is_arrow_shaft else
+                'float arrow label clear of arrowhead' if is_arrowhead else
+                'move arrow label clear of ER endpoint marker' if is_er_end else
+                'move arrow label clear of overlapping text/shape'
+            )
+            tid_candidates = [str(x) for x in (p.get('text_id'), p.get('other_id')) if x is not None]
+            for tid in tid_candidates:
+                if tid not in lab_map:
+                    continue
+                eidx, la = lab_map[tid]
+                _register(eidx, la, {
+                    'min_dy': float(p.get('min_dy', 0.0)),
+                    'min_dx': float(p.get('min_dx', 0.0)),
+                    'span_doc': float(p.get('span_doc', 0.0)),
+                    'arrow_len': float(p.get('arrow_len', 0.0)),
+                    'crowded': bool(is_crowded_short or is_arrowhead),
+                    'too_short': is_crowded_short,
+                    'er_end': is_er_end,
+                    'obstacle': is_text_hit,
+                    'reason': reason,
+                    'label_el': conv_by_id.get(tid),
+                })
+        elif d.severity == 'warning' and p is None:
+            fallback_messages.append(d.message)
+
+    if not cur_eval.diagnostics:
+        fallback_messages = list(cur_eval.soft_warnings)
+
+    # Regex fallback ONLY for unstructured / legacy warning messages
+    for w in fallback_messages:
         w_low = w.lower()
         is_arrow_shaft = w.startswith('arrow label “') and "rests on an arrow's line" in w
         is_crowded_short = (
@@ -1466,7 +1620,6 @@ def _find_offending_arrows(cur_eval: _EvalReport) -> list[tuple[int, tuple, dict
         if not (is_arrow_shaft or is_crowded_short or is_arrowhead or is_er_end or is_text_hit):
             continue
 
-        # Extract the quoted snippet(s) from the warning (supports both curly “...” and ASCII "...")
         quoted = re.findall(r'“([^”]+)”', w) or re.findall(r'"([^"]+)"', w)
         if not quoted:
             continue
@@ -1498,7 +1651,6 @@ def _find_offending_arrows(cur_eval: _EvalReport) -> list[tuple[int, tuple, dict
                 if t_norm.startswith(snip_norm) or snip_norm in t_norm:
                     eidx, la = lab_map[tid]
                     matched_te.append((eidx, la, te))
-            # If multiple arrows share the same label text and warning reported arrow length, pinpoint closest match
             if arrow_len > 0.0 and len(matched_te) > 1:
                 close = [m for m in matched_te if abs(_polyline_len(m[1][2]) - arrow_len) <= 18.0]
                 if close:
@@ -1874,18 +2026,39 @@ def _fix_arrow_labels_and_routes(
             working = best_cand
             cur_eval = best_eval
 
-    # 2. Fix very short arrows hiding arrowheads (Rule 2: `arrow a → b is only N long for D head(s)`)
-    for w in list(cur_eval.soft_warnings):
-        m_sh = _RE_ARROW_TOO_SHORT.match(w)
-        if not m_sh:
-            continue
-        fa, fb, dai_s, dau_s = m_sh.groups()
-        dau_n = int(dau_s)
+    # 2. Fix very short arrows hiding arrowheads (primary: structured `ARROW_TOO_SHORT`, fallback: regex)
+    short_items: list[tuple[str, str, float, int]] = []
+    for d in list(cur_eval.diagnostics):
+        p = d.patch if isinstance(d.patch, dict) else None
+        if (
+            d.code == 'ARROW_TOO_SHORT'
+            and p is not None
+            and p.get('op') == 'grow_gap'
+            and not p.get('crowded')
+            and p.get('from') is not None
+            and p.get('to') is not None
+        ):
+            short_items.append((
+                str(p['from']),
+                str(p['to']),
+                float(p.get('length', 0.0)),
+                int(p.get('heads', 1)),
+            ))
+        elif p is None and d.severity == 'warning' and d.code in ('ARROW_TOO_SHORT', 'GENERIC_WARNING'):
+            m_sh = _RE_ARROW_TOO_SHORT.match(d.message)
+            if m_sh:
+                short_items.append((m_sh.group(1), m_sh.group(2), float(m_sh.group(3)), int(m_sh.group(4))))
+    if not cur_eval.diagnostics:
+        for w in list(cur_eval.soft_warnings):
+            m_sh = _RE_ARROW_TOO_SHORT.match(w)
+            if m_sh:
+                short_items.append((m_sh.group(1), m_sh.group(2), float(m_sh.group(3)), int(m_sh.group(4))))
+
+    for fa, fb, dai_val, dau_n in short_items:
         needed_gap = 84 if dau_n >= 2 else 44
-        eidx = _find_arrow_entry_by_endpoints(cur_eval, fa, fb)
         la_match = next((x for x in cur_eval.lint_arrows if str(x[0]) == fa and str(x[1]) == fb), None)
         pts_m = la_match[2] if la_match is not None else []
-        reason_sh = f"lengthen short arrow {fa}->{fb} ({dai_s}px) for arrowheads"
+        reason_sh = f"lengthen short arrow {fa}->{fb} ({dai_val:.0f}px) for arrowheads"
 
         dag_res = _try_widen_dag_gap_for_arrow(
             working, cur_eval, pts_m, needed_gap, reason_sh, round_num,
@@ -1918,7 +2091,7 @@ def _fix_arrow_labels_and_routes(
                 ha, hb = cur_eval.hinh[fa], cur_eval.hinh[fb]
                 acx, acy = float(ha['x']) + float(ha['w']) / 2.0, float(ha['y']) + float(ha['h']) / 2.0
                 bcx, bcy = float(hb['x']) + float(hb['w']) / 2.0, float(hb['y']) + float(hb['h']) / 2.0
-                deficit = _snap_up(max(12.0, (needed_gap - 12.0) - float(dai_s) + 8.0), 4)
+                deficit = _snap_up(max(12.0, (needed_gap - 12.0) - dai_val + 8.0), 4)
                 axis = 'x' if abs(bcx - acx) >= abs(bcy - acy) else 'y'
                 sign = 1 if (bcx >= acx if axis == 'x' else bcy >= acy) else -1
                 old_v = eb.elem[axis]
@@ -1932,66 +2105,111 @@ def _fix_arrow_labels_and_routes(
                         actions.append(FixAction(eb.target_label, axis, old_v, new_v, reason_sh, round_num))
                         working, cur_eval = cand, c_eval
 
-    # 3. Fix route-slide (`hv`/`vh` -> `vhv`/`hvh`) and `_goi_y_duong` crossing detours reported by `soat()`
-    for w in list(cur_eval.soft_warnings):
-        m_slide = _RE_ROUTE_SLIDE.match(w)
-        if m_slide:
-            fa, fb, _old_r, new_r = m_slide.groups()
-            eidx = _find_arrow_entry_by_endpoints(cur_eval, fa, fb)
-            if eidx is not None:
-                cand = copy.deepcopy(working)
-                c_ent = _collect_spec_entries(cand)[eidx]
-                old_v = c_ent.elem.get('route')
-                if old_v != new_r:
-                    c_ent.elem['route'] = new_r
-                    c_eval = _evaluate_spec(cand, ctx=ctx, base_dir=base_dir)
-                    if _is_strictly_better(cur_eval, c_eval):
-                        actions.append(FixAction(
-                            c_ent.target_label, 'route', old_v, new_r,
-                            f"replace border-sliding route '{old_v}' with '{new_r}'", round_num,
-                        ))
-                        working, cur_eval = cand, c_eval
-            continue
+    # 3. Fix route-slide (`ROUTE_SLIDE`) and crossing detours (`ARROW_CROSS_SHAPE`), with regex fallback
+    route_ops: list[tuple[str, str, str, str, dict[str, Any]]] = []
+    for d in list(cur_eval.diagnostics):
+        p = d.patch if isinstance(d.patch, dict) else None
+        if d.code == 'ROUTE_SLIDE' and p is not None and p.get('op') == 'reroute' and p.get('route'):
+            fa, fb = p.get('from') or d.element_id, p.get('to') or d.target_id
+            if fa and fb:
+                route_ops.append(('slide', str(fa), str(fb), '', {'route': str(p['route'])}))
+        elif (
+            d.code == 'ARROW_CROSS_SHAPE'
+            and p is not None
+            and p.get('op') == 'reroute'
+            and isinstance(p.get('route_patch'), dict)
+            and p['route_patch']
+        ):
+            fa, fb = p.get('from') or d.element_id, p.get('to') or d.target_id
+            obs_id = str(p.get('obstacle') or '')
+            clean_patch = {
+                k: v for k, v in p['route_patch'].items()
+                if k in ('route', 'bend', 'shift', 'clearance')
+            }
+            if fa and fb and clean_patch:
+                route_ops.append(('cross', str(fa), str(fb), obs_id, clean_patch))
+        elif p is None and d.severity == 'warning' and d.code in ('ROUTE_SLIDE', 'ARROW_CROSS_SHAPE', 'GENERIC_WARNING'):
+            m_slide = _RE_ROUTE_SLIDE.match(d.message)
+            if m_slide:
+                route_ops.append(('slide', m_slide.group(1), m_slide.group(2), '', {'route': m_slide.group(4)}))
+                continue
+            m_cross = _RE_ARROW_CROSS_SHAPE.match(d.message)
+            if m_cross:
+                fa, fb, obs_id, kv_str = m_cross.groups()
+                parsed_p: dict[str, Any] = {}
+                for km in _RE_QUOTED_KV.finditer(kv_str):
+                    k_name, raw_val = km.group(1), km.group(2)
+                    if k_name in ('route', 'bend', 'shift', 'clearance'):
+                        try:
+                            parsed_p[k_name] = json.loads(raw_val)
+                        except json.JSONDecodeError:
+                            pass
+                if parsed_p:
+                    route_ops.append(('cross', fa, fb, obs_id, parsed_p))
 
-        m_cross = _RE_ARROW_CROSS_SHAPE.match(w)
-        if m_cross:
-            fa, fb, obs_id, kv_str = m_cross.groups()
-            eidx = _find_arrow_entry_by_endpoints(cur_eval, fa, fb)
-            if eidx is None:
+    if not cur_eval.diagnostics:
+        for w in list(cur_eval.soft_warnings):
+            m_slide = _RE_ROUTE_SLIDE.match(w)
+            if m_slide:
+                route_ops.append(('slide', m_slide.group(1), m_slide.group(2), '', {'route': m_slide.group(4)}))
                 continue
-            patch: dict[str, Any] = {}
-            for km in _RE_QUOTED_KV.finditer(kv_str):
-                k_name, raw_val = km.group(1), km.group(2)
-                if k_name in ('route', 'bend', 'shift', 'clearance'):
-                    try:
-                        patch[k_name] = json.loads(raw_val)
-                    except json.JSONDecodeError:
-                        pass
-            if not patch:
-                continue
+            m_cross = _RE_ARROW_CROSS_SHAPE.match(w)
+            if m_cross:
+                fa, fb, obs_id, kv_str = m_cross.groups()
+                parsed_p = {}
+                for km in _RE_QUOTED_KV.finditer(kv_str):
+                    k_name, raw_val = km.group(1), km.group(2)
+                    if k_name in ('route', 'bend', 'shift', 'clearance'):
+                        try:
+                            parsed_p[k_name] = json.loads(raw_val)
+                        except json.JSONDecodeError:
+                            pass
+                if parsed_p:
+                    route_ops.append(('cross', fa, fb, obs_id, parsed_p))
+
+    for kind, fa, fb, obs_id, patch in route_ops:
+        eidx = _find_arrow_entry_by_endpoints(cur_eval, fa, fb)
+        if eidx is None:
+            continue
+        if kind == 'slide':
+            new_r = patch['route']
             cand = copy.deepcopy(working)
             c_ent = _collect_spec_entries(cand)[eidx]
-            old_vals = {k: c_ent.elem.get(k) for k in patch}
-            cleared_keys: dict[str, Any] = {}
-            for rk in ('route', 'bend', 'shift', 'clearance'):
-                if rk not in patch and rk in c_ent.elem:
-                    cleared_keys[rk] = c_ent.elem.pop(rk, None)
-            for k, v in patch.items():
-                c_ent.elem[k] = v
-            c_eval = _evaluate_spec(cand, ctx=ctx, base_dir=base_dir)
-            if _is_strictly_better(cur_eval, c_eval):
-                for rk, rv in cleared_keys.items():
+            old_v = c_ent.elem.get('route')
+            if old_v != new_r:
+                c_ent.elem['route'] = new_r
+                c_eval = _evaluate_spec(cand, ctx=ctx, base_dir=base_dir)
+                if _is_strictly_better(cur_eval, c_eval):
                     actions.append(FixAction(
-                        c_ent.target_label, rk, rv, None,
-                        f"clear conflicting '{rk}' when rerouting arrow clear of shape '{obs_id}'", round_num,
+                        c_ent.target_label, 'route', old_v, new_r,
+                        f"replace border-sliding route '{old_v}' with '{new_r}'", round_num,
                     ))
-                for k, v in patch.items():
-                    if old_vals[k] != v:
-                        actions.append(FixAction(
-                            c_ent.target_label, k, old_vals[k], v,
-                            f"reroute arrow clear of shape '{obs_id}'", round_num,
-                        ))
-                working, cur_eval = cand, c_eval
+                    working, cur_eval = cand, c_eval
+            continue
+
+        cand = copy.deepcopy(working)
+        c_ent = _collect_spec_entries(cand)[eidx]
+        old_vals = {k: c_ent.elem.get(k) for k in patch}
+        cleared_keys: dict[str, Any] = {}
+        for rk in ('route', 'bend', 'shift', 'clearance'):
+            if rk not in patch and rk in c_ent.elem:
+                cleared_keys[rk] = c_ent.elem.pop(rk, None)
+        for k, v in patch.items():
+            c_ent.elem[k] = v
+        c_eval = _evaluate_spec(cand, ctx=ctx, base_dir=base_dir)
+        if _is_strictly_better(cur_eval, c_eval):
+            for rk, rv in cleared_keys.items():
+                actions.append(FixAction(
+                    c_ent.target_label, rk, rv, None,
+                    f"clear conflicting '{rk}' when rerouting arrow clear of shape '{obs_id}'", round_num,
+                ))
+            for k, v in patch.items():
+                if old_vals[k] != v:
+                    actions.append(FixAction(
+                        c_ent.target_label, k, old_vals[k], v,
+                        f"reroute arrow clear of shape '{obs_id}'", round_num,
+                    ))
+            working, cur_eval = cand, c_eval
 
     return working, cur_eval, actions
 
@@ -2003,6 +2221,8 @@ def _clean_coord(v: float) -> int | float:
 
 
 def _is_width_issue(cur_eval: _EvalReport) -> bool:
+    if any(d.code in ('OVERSIZED_WIDTH', 'SMALL_FONT') for d in cur_eval.diagnostics):
+        return True
     sm = cur_eval.scale_metrics
     if sm is not None and (sm.smallest_px < _vc.CHU_MIN or sm.diagram_w > sm.max_w):
         return True
@@ -2481,7 +2701,7 @@ def _fix_free_text_collisions(
     ctx: _vc.RenderContext | None,
     base_dir: pathlib.Path | None,
 ) -> tuple[dict[str, Any], _EvalReport, list[FixAction]]:
-    """Nudge plain `t: 'text'` elements when `soat()` Rule 3 reports overlap or border clipping."""
+    """Nudge plain `t: 'text'` elements when `LABEL_COLLISION` diagnostics report overlap or border clipping."""
     actions: list[FixAction] = []
     text_entries = [
         e for e in cur_eval.entries
@@ -2491,26 +2711,53 @@ def _fix_free_text_collisions(
     if not text_entries:
         return working, cur_eval, actions
 
-    for w in list(cur_eval.soft_warnings):
-        snip = None
-        suggested_coords: list[tuple[str, float]] = []
-        m_ov = _RE_TEXT_OVERLAP.match(w)
-        if m_ov:
-            snip = m_ov.group(1)
-            suggested_coords = [('y', float(m_ov.group(3))), ('y', float(m_ov.group(4)))]
-        else:
-            m_bd = _RE_TEXT_BORDER.match(w)
-            if m_bd:
-                snip = m_bd.group(1)
-                for cm in _RE_COORD_SUGGEST.finditer(m_bd.group(3)):
-                    suggested_coords.append((cm.group(1), float(cm.group(2))))
-        if not snip or not suggested_coords:
-            continue
+    nudge_targets: list[tuple[str | None, str | None, list[tuple[str, float]]]] = []
+    for d in list(cur_eval.diagnostics):
+        p = d.patch if isinstance(d.patch, dict) else None
+        if d.code == 'LABEL_COLLISION' and p is not None and p.get('suggested_coords'):
+            coords = [
+                (str(ax), float(val))
+                for ax, val in p['suggested_coords']
+                if ax in ('x', 'y') and _is_num(val)
+            ]
+            if coords:
+                nudge_targets.append((
+                    str(p['text_id']) if p.get('text_id') else None,
+                    str(p.get('text', '')) or None,
+                    coords,
+                ))
+        elif p is None and d.severity == 'warning' and d.code in ('LABEL_COLLISION', 'GENERIC_WARNING'):
+            m_ov = _RE_TEXT_OVERLAP.match(d.message)
+            if m_ov:
+                nudge_targets.append((None, m_ov.group(1), [('y', float(m_ov.group(3))), ('y', float(m_ov.group(4)))]))
+            else:
+                m_bd = _RE_TEXT_BORDER.match(d.message)
+                if m_bd:
+                    coords = [(cm.group(1), float(cm.group(2))) for cm in _RE_COORD_SUGGEST.finditer(m_bd.group(3))]
+                    if coords:
+                        nudge_targets.append((None, m_bd.group(1), coords))
 
-        matched = [
-            e for e in text_entries
-            if str(e.elem.get('text', '')).startswith(snip) or snip in str(e.elem.get('text', ''))
-        ]
+    if not cur_eval.diagnostics:
+        for w in list(cur_eval.soft_warnings):
+            m_ov = _RE_TEXT_OVERLAP.match(w)
+            if m_ov:
+                nudge_targets.append((None, m_ov.group(1), [('y', float(m_ov.group(3))), ('y', float(m_ov.group(4)))]))
+            else:
+                m_bd = _RE_TEXT_BORDER.match(w)
+                if m_bd:
+                    coords = [(cm.group(1), float(cm.group(2))) for cm in _RE_COORD_SUGGEST.finditer(m_bd.group(3))]
+                    if coords:
+                        nudge_targets.append((None, m_bd.group(1), coords))
+
+    for text_id, snip, suggested_coords in nudge_targets:
+        matched: list[_SpecEntry] = []
+        if text_id:
+            matched = [e for e in text_entries if e.resolved_id == text_id]
+        if not matched and snip:
+            matched = [
+                e for e in text_entries
+                if str(e.elem.get('text', '')).startswith(snip) or snip in str(e.elem.get('text', ''))
+            ]
         if not matched:
             continue
         ent0 = matched[0]
@@ -2570,6 +2817,8 @@ def autofix_spec(
     eff_base = pathlib.Path(base_dir).resolve() if base_dir is not None else None
     eval0 = _evaluate_spec(working, ctx=ctx, base_dir=eff_base)
     warnings_before = list(eval0.all_warnings)
+    diags_before = [d.to_dict() for d in eval0.diagnostics]
+    metrics_before = eval0.metrics.to_dict() if eval0.metrics is not None else None
 
     if eval0.compile_error is not None or not warnings_before or max_rounds <= 0:
         return AutoFixResult(
@@ -2580,6 +2829,10 @@ def autofix_spec(
             rounds=0,
             changed=False,
             compile_error=eval0.compile_error,
+            diagnostics_before=diags_before,
+            diagnostics_after=list(diags_before),
+            metrics_before=metrics_before,
+            metrics_after=dict(metrics_before) if metrics_before is not None else None,
         )
 
     cur_eval = eval0
@@ -2651,6 +2904,10 @@ def autofix_spec(
         warnings_after=warnings_after,
         rounds=rounds_run,
         changed=changed,
+        diagnostics_before=diags_before,
+        diagnostics_after=[d.to_dict() for d in cur_eval.diagnostics],
+        metrics_before=metrics_before,
+        metrics_after=cur_eval.metrics.to_dict() if cur_eval.metrics is not None else None,
     )
 
 

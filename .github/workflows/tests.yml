@@ -32,7 +32,7 @@ jobs:
       - name: Run fast unit & docs/gallery tests
         run: python -m pytest -m "not slow" -v
 
-      - name: Pure-Python dry-run validation of all 35 example specs
+      - name: Pure-Python dry-run validation of all 45 example specs
         run: python scripts/ve.py examples/*.json --dry-run
 
   golden-render:
@@ -85,3 +85,30 @@ jobs:
 
       - name: Run Chromium golden render tests
         run: python -m pytest -m slow -v
+
+      - name: Visual QA gate (@1x golden examples & @2x HiDPI)
+        run: |
+          QA_DIR="${RUNNER_TEMP:-/tmp}/ve-visual-qa"
+          mkdir -p "$QA_DIR/1x" "$QA_DIR/2x"
+          python scripts/ve.py \
+            examples/01-request-flow.json \
+            examples/11-sequence.json \
+            examples/31-cloud-vpc-zones.json \
+            --out "$QA_DIR/1x" \
+            --audit-visual \
+            --strict
+          python scripts/ve.py \
+            examples/01-request-flow.json \
+            --out "$QA_DIR/2x" \
+            --scale 2 \
+            --audit-visual \
+            --strict
+
+      - name: Upload Visual QA renders on failure
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: visual-qa-gate-renders
+          path: ${{ runner.temp }}/ve-visual-qa
+          if-no-files-found: ignore
+          retention-days: 7
