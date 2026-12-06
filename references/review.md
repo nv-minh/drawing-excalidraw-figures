@@ -53,7 +53,7 @@ Answer in <the figure's language>, briefly: the four answers of Part A; then for
 ## Pass 2: Visible Layout Errors
 
 - Clipped, overflowing, or overlapping text; spelling mistakes; inconsistent font sizes (merge near-duplicates like 17 & 18).
-- Arrows crossing boxes, text, axes, or other arrows; short arrows hidden behind arrowheads; pointers landing near arrowheads.
+- Arrows crossing boxes, text, axes, or other arrows; parallel arrows stacking on top of each other in narrow gaps (`ARROW_PARALLEL_OVERLAP`); short arrows hidden behind arrowheads; pointers landing near arrowheads.
 - `cross`/`check` marks overlapping labels; misaligned siblings; lopsided whitespace.
 - Smallest on-screen text `< 12px` (stack vertically or split rather than shrinking).
 
@@ -80,6 +80,6 @@ Stop when: (1) the image retells the Step 1 sentence without a caption and has z
 | Distorted diamond / ellipse | Set `w` and `h` to `~2 ×` text dimensions |
 | Arrow label clips boxes/head | Widen gap, shorten label, float with `labelDy`/`labelDx`, or use `pill`/`note` |
 | Misaligned axis ticks | Set `gap` = exact unit cell/bar width |
-| Winding crossing arrows | Reorder shapes closer, use `elbow: true`, `route: "auto"`, `fanout`/`fanin`, or `jumps: true` |
+| Winding or overlapping parallel arrows | Widen block spacing (`rankGap`/`nodeGap`/`gap`), reorder shapes closer, add `shift`, or use `route: "astar"` / `route: "auto"`, `elbow: true`, `fanout`/`fanin`, or `jumps: true` |
 | Facts right, reader still lost | Add Step 1 glosses, Step 2 normal-case premises, ① ② ③ badges, dashed pointers; run Fresh-eyes Part B |
 | Security diagram reads as how-to | Cut to mechanism + defence only (`SKILL.md` Security) |

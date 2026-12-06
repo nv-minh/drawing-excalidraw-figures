@@ -40,8 +40,8 @@ Distilled from multi-model benchmark runs, blind fresh-eyes reviews, and real-wo
 17. **Use two columns inside one lane** rather than letting a diagram exceed one screen tall.
 18. **Keep labels off borders, lifelines, axes, and arrowheads:** sequence messages crossing multiple lifelines sit in the first gap; short labels fit one gap.
 19. **Enter `db`/`gateway`/`rack`/`person` from top or sides** when they have a below-label so arrows never strike the text.
-20. **Plan width for the reported size (≤780u)** and keep ≥45u between a `note` and its target, ≥25u between stacked nodes, `weight: 2` on short arrows, and stop plot thresholds at `x + w`.
-21. **Separate converging ports** with `fromAt`/`toAt` (always paired with `fromSide`/`toSide`), or rely on `autoSpread` / `fanin` / `fanout`.
+20. **Plan width for the reported size (≤780u)** and keep ≥45u between a `note` and its target, ≥48–60u between stacked or adjacent blocks when connectors pass between them (`rankGap >= 112`, `nodeGap >= 60`, relative `gap >= 64–80`), `weight: 2` on short arrows, and stop plot thresholds at `x + w`.
+21. **Separate converging ports & parallel channels** with `fromAt`/`toAt` (always paired with `fromSide`/`toSide`), `shift`, `route: "astar"`, or `autoSpread` / `fanin` / `fanout` so concurrent lines never stack on top of each other.
 
 ### Iteration & Stopping
 22. **Round 1 is always a draft** even when `ve.py` is silent — inspect both `-light.png` and `-dark.png` after the *final* render.
