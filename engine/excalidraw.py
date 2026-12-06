@@ -307,6 +307,9 @@ _MASK_BLOCK_RE = re.compile(r'<mask id="[^"]*">.*?</mask>', re.S)
 _FILL_ATTR_RE = re.compile(r'fill="[^"]*"')
 
 
+_MASK_CUTOUT_FILLS = frozenset({'fill="var(--ink)"', 'fill="black"', 'fill="#000"', 'fill="#000000"'})
+
+
 def _fix_mask_luminance(svg):
     def fix_block(m):
         block = m.group(0)
@@ -316,8 +319,8 @@ def _fix_mask_luminance(svg):
         def sub_fill(fm):
             idx = i[0]
             i[0] += 1
-            if idx < len(fills):
-                return f'fill="{fills[idx]}"'
+            if idx < len(fills) or fm.group(0).lower() in _MASK_CUTOUT_FILLS:
+                return f'fill="{fills[min(idx, 1)]}"'
             return fm.group(0)
         return _FILL_ATTR_RE.sub(sub_fill, block)
     return _MASK_BLOCK_RE.sub(fix_block, svg)
@@ -543,17 +546,17 @@ def render(items, theme=None):
         return {}, [], {}, []
     bdir, _full_b, _slim_b = _active_bundle_paths()
     _ensure_bundle()
-    page = ROOT / f'_exca-{os.getpid()}.html'
-    page.write_text(_make_bundle_page('exca.bundle.js', bundle_dir=bdir), encoding='utf-8')
+    page_html = _make_bundle_page('exca.bundle.js', bundle_dir=bdir)
     pal = dict(theme or T.LIGHT)
     out, fallback, scenes, icon_warnings = {}, [], {}, []
-    try:
-        with serve(ROOT, bundle_dir=bdir) as base, sync_playwright() as p:
-            b = p.chromium.launch()
+    with serve(ROOT, bundle_dir=bdir) as base, sync_playwright() as p:
+        b = p.chromium.launch()
+        try:
             pg = b.new_page()
             errs = []
             pg.on('pageerror', lambda e: errs.append(str(e)))
-            pg.goto(f'{base}/{page.name}')
+            pg.route('**/__exca_render.html', lambda r: r.fulfill(body=page_html, content_type='text/html'))
+            pg.goto(f'{base}/__exca_render.html')
             try:
                 pg.wait_for_function('window.__ready === true', timeout=60000)
             except Exception:
@@ -815,9 +818,8 @@ def render(items, theme=None):
                 svg = _fix_mask_luminance(T.tokenize(svg))  # VÁ 8
                 out[it['id']] = svg
                 scenes[it['id']] = {'elements': r['elements'], 'files': r['files']}
+        finally:
             b.close()
-    finally:
-        page.unlink(missing_ok=True)
     return out, fallback, scenes, icon_warnings
 
 

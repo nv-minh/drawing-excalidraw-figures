@@ -57,6 +57,22 @@ CLOUD_ZONE_META = {
     'k8s-namespace': {'pill': 'k8s ns', 'icon': 'kubernetes', 'color': 'l7', 'fill': 'l7'},
 }
 
+_CLOUDZONE_PROVIDER_MAP = {
+    'aws': 'aws-vpc', 'gcp': 'gcp-vpc', 'google': 'gcp-vpc',
+    'azure': 'azure-vnet', 'k8s': 'k8s-namespace', 'kubernetes': 'k8s-namespace',
+}
+
+
+def resolve_cloud_zone(f: dict) -> str | None:
+    """Resolve effective `zone` key for a `frame` or `cloudzone` container (handling `provider -> zone`)."""
+    z = f.get('zone')
+    if z:
+        return z
+    if f.get('t') == 'cloudzone':
+        prov = str(f.get('provider', 'aws')).strip().lower()
+        return _CLOUDZONE_PROVIDER_MAP.get(prov, 'aws-vpc')
+    return None
+
 
 # ───────────────────────── bounding box helpers ─────────────────────────
 def _measure_expanded_bounds(elem, bung_fn, shapes):
@@ -78,8 +94,10 @@ def _measure_expanded_bounds(elem, bung_fn, shapes):
     x0_in = tmp.get('x', 0)
     y0_in = tmp.get('y', 0)
     if et != 'group':
-        tmp['x'] = x0_in
-        tmp['y'] = y0_in
+        if 'x' not in tmp and 'cx' not in tmp and 'x1' not in tmp:
+            tmp['x'] = 0
+        if 'y' not in tmp and 'cy' not in tmp and 'y1' not in tmp:
+            tmp['y'] = 0
     if et not in ('text', 'arrow', 'line', 'axis', 'span', 'boundary', 'callout', 'group') and not tmp.get('id'):
         tmp['id'] = '_meas'
     try:
@@ -207,16 +225,27 @@ def resolve_layout(spec_els, bung_fn, shapes, chet):
                 if rk is not None:
                     probe = copy.deepcopy(rk)
                     probe['id'] = sid
-                    probe['x'], probe['y'] = bx[0], bx[1]
-                    kb, kf = _measure_expanded_bounds(probe, bung_fn, shapes)
-                    placed[sid] = (kb, kf)
+                    if probe.get('t') == 'group':
+                        probe['dx'], probe['dy'] = 0, 0
+                    else:
+                        probe['x'], probe['y'] = 0, 0
+                    kb0, kf0 = _measure_expanded_bounds(probe, bung_fn, shapes)
+                    sh_x = bx[0] - kb0[0]
+                    sh_y = bx[1] - kb0[1]
+                    placed[sid] = (_shift_box(kb0, sh_x, sh_y), _shift_full(kf0, sh_x, sh_y))
                 else:
                     placed[sid] = (bx, (bx[0], bx[1], bx[0] + bx[2], bx[1] + bx[3]))
             if e.get('id'):
                 body, full = _measure_expanded_bounds(e, bung_fn, shapes)
                 placed[e['id']] = (body, full)
             return
-        if 'x' not in e or 'y' not in e:
+        has_pos = (
+            ('x' in e and 'y' in e)
+            or ('cx' in e and 'cy' in e)
+            or ('x1' in e and 'y' in e)
+            or ('y1' in e and 'x' in e)
+        )
+        if not has_pos:
             return
         body, full = _measure_expanded_bounds(e, bung_fn, shapes)
         if e.get('id'):
@@ -401,7 +430,9 @@ def resolve_layout(spec_els, bung_fn, shapes, chet):
                 px = float(f['padX'])
             if 'padY' in f:
                 py = float(f['padY'])
-            has_cloud_meta = bool(CLOUD_ZONE_META.get(f.get('zone')))
+            eff_zone = resolve_cloud_zone(f)
+            cmeta = CLOUD_ZONE_META.get(eff_zone) or {}
+            has_cloud_meta = bool(cmeta)
             ft = f.get('t')
             head_title = f.get('title') or (f.get('text') if ft in ('k8s', 'state', 'c4', 'cloudzone') else None) or f.get('name')
             has_head = bool(head_title or f.get('icon') or f.get('logo') or f.get('sub') or f.get('tag')
@@ -416,7 +447,6 @@ def resolve_layout(spec_els, bung_fn, shapes, chet):
             fw = round(max(b[2] for b in fulls) + pr - fx, 2)
             fh = round(max(b[3] for b in fulls) + pb - fy, 2)
             # Ensure auto-fit frame is always wide enough for its top-left pill/title/icon + top-right sub/tag
-            cmeta = CLOUD_ZONE_META.get(f.get('zone')) or {}
             pill_txt = cmeta.get('pill') or ('ns' if ft == 'k8s' else '')
             pill_w = (len(pill_txt) * 13 * 0.62 + 24) if pill_txt else 0
             title_w = len(str(head_title or '')) * f.get('size', 16) * 0.58 if head_title else 0
@@ -437,6 +467,8 @@ def resolve_layout(spec_els, bung_fn, shapes, chet):
                 f['kind'] = 'composite'
             elif ft == 'k8s' and not f.get('kind'):
                 f['kind'] = 'namespace'
+            elif ft == 'c4' and not f.get('kind'):
+                f['kind'] = 'boundary'
             depth = 1 + max((frame_depth.get(k, 0) for k in kids), default=0)
             if f.get('id'):
                 frame_depth[f['id']] = depth
@@ -551,17 +583,22 @@ def resolve_layout(spec_els, bung_fn, shapes, chet):
             tb, tf = placed[tid]
             tcx, tcy = tb[0] + tb[2] / 2, tb[1] + tb[3] / 2
             # Auto-position bubble centered above target if x/y omitted (avoids adjacent DAG ranks)
-            if 'x' not in e or 'y' not in e:
+            bw = float(e['w']) if e.get('w') is not None else None
+            bh = float(e['h']) if e.get('h') is not None else None
+            if 'x' not in e or 'y' not in e or (not e.get('tail') and not e.get('tailSide') and (bw is None or bh is None)):
                 probe = copy.deepcopy(e)
                 probe.pop('to', None)
                 probe['x'], probe['y'] = 0, 0
                 b0, _ = _measure_expanded_bounds(probe, bung_fn, shapes)
-                bw, bh = max(b0[2], 140), max(b0[3], 56)
+                if bw is None:
+                    bw = max(b0[2], 140.0)
+                if bh is None:
+                    bh = max(b0[3], 56.0)
                 e.setdefault('x', round(tcx - bw / 2, 2))
                 e.setdefault('y', round(tf[1] - bh - 24, 2))
             if not e.get('tail') and not e.get('tailSide'):
-                bx = float(e['x']) + float(e.get('w', 160)) / 2
-                by = float(e['y']) + float(e.get('h', 64)) / 2
+                bx = float(e['x']) + (bw if bw is not None else 160.0) / 2
+                by = float(e['y']) + (bh if bh is not None else 64.0) / 2
                 dx_b, dy_b = tcx - bx, tcy - by
                 if abs(dx_b) <= max(24.0, tb[2] * 0.35):
                     e['tail'] = 'bottom' if dy_b >= 0 else 'top'

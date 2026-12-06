@@ -33,8 +33,10 @@ import ve_autolayout as VAUTO  # noqa: E402
 import ve_components as VC  # noqa: E402
 import ve_connectors as VCONN  # noqa: E402
 import ve_extended as VEXT  # noqa: E402
+import ve_fs_guard as VFS  # noqa: E402
 import ve_layout as VLAY  # noqa: E402
 import ve_schema as VS  # noqa: E402
+import ve_svg_sanitize as VSAN  # noqa: E402
 
 
 # ───────────────────────── constants & presets ─────────────────────────
@@ -301,7 +303,8 @@ class RenderContext:
                   cli_col: int | None = None, cli_pal: dict | None = None,
                   scale: float | None = None, svg_only: bool | None = None,
                   libs: list[str] | None = None, base_dir: pathlib.Path | None = None,
-                  base_ctx: RenderContext | None = None) -> RenderContext:
+                  base_ctx: RenderContext | None = None,
+                  root_dir: pathlib.Path | str | None = None) -> RenderContext:
         co = cli_flags or {}
         ic_style = spec.get('iconStyle', base_ctx.icon_style if base_ctx else 'brand')
         if ic_style not in ('brand', 'vector', 'none'):
@@ -326,10 +329,20 @@ class RenderContext:
             pal = cli_pal
         elif spec.get('palette'):
             pv = spec['palette']
-            if isinstance(pv, str) and pv not in VS.PALETTES and not pathlib.Path(pv).is_file() and base_dir is not None:
-                rel = pathlib.Path(base_dir) / pv
-                if rel.is_file():
-                    pv = str(rel)
+            if isinstance(pv, str) and pv not in VS.PALETTES:
+                if root_dir is not None:
+                    eff_bdir = pathlib.Path(base_dir) if base_dir is not None else pathlib.Path(root_dir)
+                    try:
+                        resolved_pal = VFS.resolve_confined_path(
+                            pv, base_dir=eff_bdir, root_dir=root_dir, label='palette'
+                        )
+                    except ValueError as exc:
+                        chet(f"palette path escapes allowed root directory: {exc}")
+                    pv = str(resolved_pal)
+                elif not pathlib.Path(pv).is_file() and base_dir is not None:
+                    rel = pathlib.Path(base_dir) / pv
+                    if rel.is_file():
+                        pv = str(rel)
             pal = VS.load_palette(pv, chet)
         elif base_ctx is not None:
             pal = copy.deepcopy(base_ctx.palette)
@@ -340,6 +353,19 @@ class RenderContext:
         )
         eff_scale = scale if scale is not None else (base_ctx.scale if base_ctx is not None else 1.0)
         eff_svg_only = bool(svg_only) if svg_only is not None else (base_ctx.svg_only if base_ctx is not None else False)
+        inh_layout, inh_gap, inh_rgap, inh_align = _resolve_inherited_layout(spec, base_dir=base_dir, root_dir=root_dir)
+        eff_layout = spec['layout'] if 'layout' in spec else (
+            inh_layout if inh_layout is not None else (base_ctx.layout if base_ctx else None)
+        )
+        eff_lgap = spec['layoutGap'] if 'layoutGap' in spec else (
+            inh_gap if inh_gap is not None else (base_ctx.layout_gap if base_ctx else None)
+        )
+        eff_lrgap = spec['layoutRankGap'] if 'layoutRankGap' in spec else (
+            inh_rgap if inh_rgap is not None else (base_ctx.layout_rank_gap if base_ctx else None)
+        )
+        eff_lalign = spec['layoutAlign'] if 'layoutAlign' in spec else (
+            inh_align if inh_align is not None else (base_ctx.layout_align if base_ctx else None)
+        )
         return cls(
             style=st,
             target=tgt,
@@ -358,11 +384,62 @@ class RenderContext:
             scale=eff_scale,
             svg_only=eff_svg_only,
             libs=list(libs) if libs is not None else (list(base_ctx.libs) if base_ctx else []),
-            layout=spec.get('layout', base_ctx.layout if base_ctx else None),
-            layout_gap=spec.get('layoutGap', base_ctx.layout_gap if base_ctx else None),
-            layout_rank_gap=spec.get('layoutRankGap', base_ctx.layout_rank_gap if base_ctx else None),
-            layout_align=spec.get('layoutAlign', base_ctx.layout_align if base_ctx else None),
+            layout=eff_layout,
+            layout_gap=eff_lgap,
+            layout_rank_gap=eff_lrgap,
+            layout_align=eff_lalign,
         )
+
+
+def _resolve_inherited_layout(spec: dict, *, base_dir: pathlib.Path | None = None,
+                              root_dir: pathlib.Path | str | None = None):
+    """Walk `extends` ancestors to inherit `layout` (and gap/align hints) when omitted by child spec."""
+    if not isinstance(spec, dict) or 'layout' in spec or not spec.get('extends') or base_dir is None:
+        return None, None, None, None
+    cur_spec = spec
+    cur_dir = pathlib.Path(base_dir).resolve()
+    root_res = pathlib.Path(root_dir).resolve() if root_dir is not None else None
+    seen: set[pathlib.Path] = set()
+    inh_layout = None
+    inh_gap = None
+    inh_rgap = None
+    inh_align = None
+    while isinstance(cur_spec, dict) and cur_spec.get('extends'):
+        raw_ext = cur_spec['extends']
+        if not isinstance(raw_ext, str) or not raw_ext.strip() or '\x00' in raw_ext:
+            break
+        if root_res is not None:
+            if pathlib.Path(raw_ext).is_absolute():
+                chet(f"extends path escapes allowed root directory: {raw_ext}")
+            try:
+                ext_path = VFS.resolve_confined_path(raw_ext, base_dir=cur_dir, root_dir=root_res, label='extends')
+            except ValueError as exc:
+                chet(f"extends path escapes allowed root directory: {exc}")
+            if ext_path == root_res:
+                chet(f"extends path escapes allowed root directory: {raw_ext}")
+        else:
+            ext_path = (cur_dir / raw_ext).resolve()
+        if ext_path in seen or not ext_path.is_file():
+            break
+        seen.add(ext_path)
+        try:
+            parent_spec = json.loads(ext_path.read_text(encoding='utf-8'))
+        except (OSError, json.JSONDecodeError):
+            break
+        if not isinstance(parent_spec, dict):
+            break
+        if inh_gap is None and 'layoutGap' in parent_spec:
+            inh_gap = parent_spec['layoutGap']
+        if inh_rgap is None and 'layoutRankGap' in parent_spec:
+            inh_rgap = parent_spec['layoutRankGap']
+        if inh_align is None and 'layoutAlign' in parent_spec:
+            inh_align = parent_spec['layoutAlign']
+        if 'layout' in parent_spec:
+            inh_layout = parent_spec['layout']
+            break
+        cur_spec = parent_spec
+        cur_dir = ext_path.parent
+    return inh_layout, inh_gap, inh_rgap, inh_align
 
 
 _ACTIVE_CTX: contextvars.ContextVar[RenderContext | None] = contextvars.ContextVar('_ACTIVE_CTX', default=None)
@@ -526,7 +603,7 @@ def mep(b, side, at=0.5):
     if side not in ('top', 'bottom', 'left', 'right'):
         chet(f"side '{side}' is not valid. Use: top bottom left right")
     x, y, w, h = b['x'], b['y'], b['w'], b['h']
-    pr, pt = b.get('padR', 0), b.get('padT', 0)
+    pr, pt, pb = b.get('padR', 0), b.get('padT', 0), b.get('padB', 0)
     kind = b.get('shape', b.get('t'))
     if kind in ('ellipse', 'diamond'):
         cx, cy = x + w / 2, y + h / 2
@@ -538,13 +615,13 @@ def mep(b, side, at=0.5):
         else:
             fac = max(0.0, 1.0 - abs(2 * u - 1))
         if side == 'top':
-            return (x + w * u, cy - ry * fac)
+            return (x + w * u, cy - ry * fac - pt)
         if side == 'bottom':
-            return (x + w * u, cy + ry * fac)
+            return (x + w * u, cy + ry * fac + pb)
         if side == 'left':
             return (cx - rx * fac, y + h * u)
-        return (cx + rx * fac, y + h * u)
-    return {'top': (x + w * at, y - pt), 'bottom': (x + w * at, y + h),
+        return (cx + rx * fac + pr, y + h * u)
+    return {'top': (x + w * at, y - pt), 'bottom': (x + w * at, y + h + pb),
             'left': (x, y + h * at), 'right': (x + w + pr, y + h * at)}[side]
 
 
@@ -555,14 +632,17 @@ def cat(b, tx, ty):
     if not dx and not dy:
         return cx, cy
     hw, hh = b['w'] / 2, b['h'] / 2
+    pb = b.get('padB', 0)
     kind = b.get('shape', b.get('t'))
     if kind == 'ellipse':
-        k = 1 / math.hypot(dx / hw, dy / hh)
+        ry = (hh + pb) if (dy > 0 and pb) else hh
+        k = 1 / math.hypot(dx / hw, dy / ry)
     elif kind == 'diamond':
-        k = 1 / (abs(dx) / hw + abs(dy) / hh)
+        ry = (hh + pb) if (dy > 0 and pb) else hh
+        k = 1 / (abs(dx) / hw + abs(dy) / ry)
     else:
         kx = ((hw + b.get('padR', 0)) if dx > 0 else hw) / abs(dx) if dx else 1e9
-        ky = ((hh + b.get('padT', 0)) if dy < 0 else hh) / abs(dy) if dy else 1e9
+        ky = ((hh + b.get('padT', 0)) if dy < 0 else (hh + pb)) / abs(dy) if dy else 1e9
         k = min(kx, ky)
     return cx + dx * k, cy + dy * k
 
@@ -855,7 +935,7 @@ def m_span(e):
                {'t': 'line', 'points': [[x - 8, y2], [x + 8, y2]], 'color': c}]
         tc = e.get('textColor', c)
         if e.get('text'):
-            out.append({'t': 'text', 'x': x + 12 if dr else x - 12 - rong_chu(e['text'], s),
+            out.append({'t': 'text', 'x': x + 12 if dr else x - 12,
                         'y': (y1 + y2) / 2 - cao_chu(e['text'], s) / 2, 'text': e['text'], 'size': s, 'color': tc,
                         'align': 'left' if dr else 'right'})
         return out
@@ -903,8 +983,9 @@ def m_plot(e):
             if b.get('text'):
                 out.append({'t': 'text', 'x': bx + bw / 2 - rong_chu(b['text'], 15) / 2, 'y': y - bh - 24,
                             'text': b['text'], 'size': 15, 'color': b.get('textColor', b.get('color', 'l4'))})
-    for s in e.get('lines', []):
-        xm = e.get('xmax') or max(p[0] for p in s['points'])
+    lines_spec = e.get('lines', [])
+    xm = e.get('xmax') or max([p[0] for s in lines_spec for p in s['points']] + [1e-9])
+    for s in lines_spec:
         pts = [[x + w * p[0] / xm, y - h * p[1] / vmax] for p in s['points']]
         out.append({'t': 'line', 'points': pts, 'color': s.get('color', 'l4'), 'weight': 3, 'smooth': s.get('smooth', True)})
         if s.get('label'):
@@ -2006,13 +2087,16 @@ def m_person(e):
     w = h * 0.5
     r = h * 0.2
     cx = x + w / 2
+    anc = {'t': 'anchor', 'id': e['id'], 'x': x - 6, 'y': y, 'w': w + 12, 'h': h}
     out = [{'t': 'ellipse', 'x': cx - r, 'y': y, 'w': 2 * r, 'h': 2 * r, 'color': c, 'fill': e.get('fill')},
            {'t': 'line', 'points': [[cx, y + 2 * r], [cx, y + h * 0.7]], 'color': c},
            {'t': 'line', 'points': [[x, y + h * 0.5], [x + w, y + h * 0.5]], 'color': c},
            {'t': 'line', 'points': [[x + 2, y + h], [cx, y + h * 0.7], [x + w - 2, y + h]], 'color': c},
-           {'t': 'anchor', 'id': e['id'], 'x': x - 6, 'y': y, 'w': w + 12, 'h': h}]
+           anc]
     if e.get('text'):
         s = e.get('size', 16)
+        th = round((str(e['text']).count('\n') + 1) * s * 1.35)
+        anc['padB'] = 6 + th
         out.append({'t': 'text', 'x': cx, 'y': y + h + 6, 'align': 'center', 'text': e['text'],
                     'size': s, 'color': e.get('textColor') or c})
     return out
@@ -2062,6 +2146,44 @@ def m_window(e):
     return VC.m_window_plus(e, _vc_ctx())
 
 
+def _dim_expanded_elem(c, *, copy_el: bool = True):
+    """Apply `dim: true` muted styling to one already-expanded element (shared by `m_group` and `extends` `dimBase`)."""
+    if copy_el:
+        c = copy.deepcopy(c)
+    if c.get('t') == 'raw':
+        for r in c.get('elements', []):
+            if r.get('strokeColor') not in (None, 'transparent'):
+                r['strokeColor'] = MAU['muted']
+                r['opacity'] = min(r.get('opacity', 100), 50)
+            if r.get('backgroundColor') not in (None, 'transparent'):
+                r['backgroundColor'] = NEN['fill-soft']
+    if c.get('t') == 'image':
+        c['opacity'] = min(c.get('opacity', 100), 45)
+    elif '~ico~bg' in str(c.get('id', '')):
+        c['opacity'] = min(c.get('opacity', 100), 45)
+    elif c.get('color') == 'code-fg':
+        c['opacity'] = min(c.get('opacity', 100), 65)
+    else:
+        c['color'] = 'muted'
+        for ck in ('textColor', 'labelColor', 'reqColor', 'resColor', 'stepColor', 'pillColor'):
+            if c.get(ck):
+                c[ck] = 'muted'
+        if c.get('pillFill'):
+            c['pillFill'] = 'soft'
+        if c.get('fill') and c['fill'] != 'code':
+            c['fill'] = 'soft'
+        for lk in ('to', 'from'):
+            if isinstance(c.get(lk), list):
+                for item in c[lk]:
+                    if isinstance(item, dict):
+                        for ck in ('color', 'pillColor', 'stepColor', 'labelColor'):
+                            if item.get(ck):
+                                item[ck] = 'muted'
+                        if item.get('pillFill'):
+                            item['pillFill'] = 'soft'
+    return c
+
+
 def m_group(e):
     """Shift a whole cluster by (dx,dy); dim=true turns it muted so it backs the new parts."""
     out = []
@@ -2071,7 +2193,7 @@ def m_group(e):
         for k in ('x', 'x1', 'x2', 'cx'):
             if k in c:
                 c[k] += dx
-        for k in ('y', 'cy'):
+        for k in ('y', 'y1', 'y2', 'cy'):
             if k in c:
                 c[k] += dy
         if 'points' in c:
@@ -2079,40 +2201,11 @@ def m_group(e):
         if c.get('t') == 'raw':
             for r in c['elements']:
                 r['x'], r['y'] = r.get('x', 0) + dx, r.get('y', 0) + dy
-                if e.get('dim'):
-                    if r.get('strokeColor') not in (None, 'transparent'):
-                        r['strokeColor'] = MAU['muted']
-                        r['opacity'] = min(r.get('opacity', 100), 50)
-                    if r.get('backgroundColor') not in (None, 'transparent'):
-                        r['backgroundColor'] = NEN['fill-soft']
                 if e.get('prefix') and r.get('groupIds'):
                     pref = e['prefix']
                     r['groupIds'] = [f'grp_{pref}{g[4:]}' if g.startswith('grp_') else pref + g for g in r['groupIds']]
         if e.get('dim'):
-            if c.get('t') == 'image':
-                c['opacity'] = min(c.get('opacity', 100), 45)
-            elif '~ico~bg' in str(c.get('id', '')):
-                c['opacity'] = min(c.get('opacity', 100), 45)
-            elif c.get('color') == 'code-fg':
-                c['opacity'] = min(c.get('opacity', 100), 65)
-            else:
-                c['color'] = 'muted'
-                for ck in ('textColor', 'labelColor', 'reqColor', 'resColor', 'stepColor', 'pillColor'):
-                    if c.get(ck):
-                        c[ck] = 'muted'
-                if c.get('pillFill'):
-                    c['pillFill'] = 'soft'
-                if c.get('fill') and c['fill'] != 'code':
-                    c['fill'] = 'soft'
-                for lk in ('to', 'from'):
-                    if isinstance(c.get(lk), list):
-                        for item in c[lk]:
-                            if isinstance(item, dict):
-                                for ck in ('color', 'pillColor', 'stepColor', 'labelColor'):
-                                    if item.get(ck):
-                                        item[ck] = 'muted'
-                                if item.get('pillFill'):
-                                    item['pillFill'] = 'soft'
+            _dim_expanded_elem(c, copy_el=False)
         if e.get('prefix'):
             pref = e['prefix']
             for k in ('id', 'from', 'to'):
@@ -2134,10 +2227,13 @@ def m_group(e):
     return out
 
 
-def _co_phan_tu(k):
-    """Width and height of a child inside row/col: measure expanded macro geometry (including below-labels & stack offsets)."""
+def _co_phan_tu(k, *, with_overhang=False):
+    """Width and height of a child inside row/col: measure expanded macro geometry (including below-labels & stack offsets).
+
+    Returns `(w, h)` by default, or `(w, h, left_over, top_over)` when `with_overhang=True`.
+    """
     if k.get('t') in SHAPES and 'w' in k and 'h' in k and not k.get('tag') and not k.get('tags'):
-        return k['w'], k['h']
+        return (k['w'], k['h'], 0, 0) if with_overhang else (k['w'], k['h'])
     tmp = dict(k, x=0, y=0)
     if tmp.get('t') in ('db', 'pipe', 'queue', 'stack', 'person', 'cloud', 'doc', 'window',
                         'cache', 'bucket', 'gateway', 'lb', 'service', 'monitor', 'ai', 'node',
@@ -2151,7 +2247,7 @@ def _co_phan_tu(k):
         ct = c.get('t')
         if ct in SHAPES + ('anchor', 'image'):
             xs += [c['x'], c['x'] + c['w'] + c.get('padR', 0)]
-            ys += [c['y'] - c.get('padT', 0), c['y'] + c['h']]
+            ys += [c['y'] - c.get('padT', 0), c['y'] + c['h'] + c.get('padB', 0)]
         elif ct == 'text' and c.get('text'):
             sz = c.get('size', 16)
             tw = rong_chu(c['text'], sz)
@@ -2163,9 +2259,12 @@ def _co_phan_tu(k):
         elif c.get('points'):
             xs += [p[0] for p in c['points']]
             ys += [p[1] for p in c['points']]
+    left_over = max(0, -min(xs)) if xs else 0
+    top_over = max(0, -min(ys)) if ys else 0
     mw = (max(xs) - min(xs)) if xs else 0
     mh = (max(ys) - min(ys)) if ys else 0
-    return max(k.get('w', 0), mw), max(k.get('h', 0), mh)
+    w_res, h_res = max(k.get('w', 0), mw), max(k.get('h', 0), mh)
+    return (w_res, h_res, left_over, top_over) if with_overhang else (w_res, h_res)
 
 
 def m_row(e):
@@ -2173,17 +2272,17 @@ def m_row(e):
     col, gap = e['t'] == 'col', e.get('gap', 60)
     chay, out = (e['y'] if col else e['x']), []
     kids = e['elements']
-    sizes = [_co_phan_tu(k) for k in kids]
+    sizes = [_co_phan_tu(k, with_overhang=True) for k in kids]
     lon = max((s[0] if col else s[1]) for s in sizes) if sizes else 0
-    for k, (kw, kh) in zip(kids, sizes):
+    for k, (kw, kh, lo, to) in zip(kids, sizes):
         k = dict(k)
         if col:
-            k['y'] = chay
-            k['x'] = e['x'] + (lon - kw) / 2 if e.get('align', 'center') == 'center' else e['x']
+            k['y'] = chay + to
+            k['x'] = (e['x'] + (lon - kw) / 2 if e.get('align', 'center') == 'center' else e['x']) + lo
             chay += kh + gap
         else:
-            k['x'] = chay
-            k['y'] = e['y'] + (lon - kh) / 2 if e.get('align', 'center') == 'center' else e['y']
+            k['x'] = chay + lo
+            k['y'] = (e['y'] + (lon - kh) / 2 if e.get('align', 'center') == 'center' else e['y']) + to
             chay += kw + gap
         out.append(k)
     return bung(out)
@@ -2217,6 +2316,11 @@ def m_icon(e):
             out = [{'t': 'raw', 'elements': raw}, {'t': 'anchor', 'id': pid, 'x': e['x'], 'y': e['y'], 'w': w, 'h': h}]
     if e.get('text'):
         sz = e.get('size', 16)
+        th = round((str(e['text']).count('\n') + 1) * sz * 1.35)
+        for item in out:
+            if item.get('t') == 'anchor' and item.get('id') == pid:
+                item['padB'] = 6 + th
+                break
         out.append({'t': 'text', 'x': e['x'] + w / 2, 'y': e['y'] + h + 6, 'align': 'center',
                     'text': e['text'], 'size': sz, 'color': c})
     return out
@@ -2315,6 +2419,41 @@ CAN = {'box': 'x y w h', 'ellipse': 'x y w h', 'diamond': 'x y w h', 'text': 'x 
        'fanout': 'from to', 'fanin': 'from to', 'pair': 'from to', 'callout': 'from to'}
 
 
+_BUILTIN_LOGO_URLS: frozenset[str] | None = None
+
+
+def _builtin_logo_urls() -> frozenset[str]:
+    global _BUILTIN_LOGO_URLS
+    if _BUILTIN_LOGO_URLS is None:
+        logos = VC._nap_logos().get('icons', {})
+        _BUILTIN_LOGO_URLS = frozenset(
+            VC._svg_data_url(ic['w'], ic['h'], ic['body'])
+            for ic in logos.values()
+            if isinstance(ic, dict) and 'w' in ic and 'h' in ic and 'body' in ic
+        )
+    return _BUILTIN_LOGO_URLS
+
+
+def _is_allowed_image_data_url(url) -> bool:
+    if VSAN.is_safe_data_image_url(url):
+        return True
+    return isinstance(url, str) and url in _builtin_logo_urls()
+
+
+def _kiem_raw_links(e, i):
+    """Validate optional `link` attributes inside `t: "raw"` elements against safe URL schemes."""
+    raw_els = e.get('elements')
+    if not isinstance(raw_els, list):
+        chet(f"{_ten(e, i)}: raw element requires an 'elements' list")
+    for r_el in raw_els:
+        if not isinstance(r_el, dict):
+            continue
+        if 'link' in r_el and r_el['link'] not in (None, ''):
+            lnk = r_el['link']
+            if not isinstance(lnk, str) or not VSAN.is_safe_svg_href(lnk, tag='a'):
+                chet(f"{_ten(e, i)}: unsafe link '{str(lnk)[:60]}' on raw element (only https://, #fragment, or relative paths are allowed)")
+
+
 def _kiem_goc(e, i):
     """Check a primitive before it is built, so a missing or wrong-typed property names its element
     instead of surfacing as a bare KeyError/TypeError from deep inside the builder."""
@@ -2324,6 +2463,12 @@ def _kiem_goc(e, i):
     for k in ('x', 'y', 'w', 'h', 'size', 'weight', 'bend', 'opacity'):
         if k in e and e[k] is not None and (isinstance(e[k], bool) or not isinstance(e[k], (int, float))):
             chet(f'{_ten(e, i)}: {k} must be a number, got {json.dumps(e[k], ensure_ascii=False)}')
+    if e['t'] == 'raw':
+        _kiem_raw_links(e, i)
+    elif e['t'] == 'image':
+        data_url = e.get('dataURL')
+        if data_url is not None and data_url != '' and not _is_allowed_image_data_url(data_url):
+            chet(f"{_ten(e, i)}: unsafe image dataURL (only safe base64 data:image/* URLs are allowed)")
     if e['t'] in ('arrow', 'line'):
         if 'points' in e:
             pts = e['points']
@@ -2460,6 +2605,43 @@ def _assign_primary_roles(out, raw):
             primary['customData'] = {**primary['customData'], 'veRole': 'primary'}
 
 
+_AUTO_ID_PREFIXES = (
+    'note@', 'badge@', 'icon@', 'frame@', 'bnd@',
+    'c4@', 'k8s@', 'uml@', 'state@', 'sticky@', 'bubble@', 'brace@',
+    'gantt@', 'mindmap@', 'bar@', 'donut@', 'cloudzone@',
+)
+
+_COMPOSITE_OUTER_ANCHOR_MACROS = frozenset({
+    'swimlane', 'sequence', 'lanes', 'tree', 'flow', 'plot', 'steps', 'row', 'col',
+})
+
+
+def _kids_outer_bbox(kids):
+    """Compute `(min_x, min_y, max_x, max_y)` across expanded base elements for composite macro outer anchors."""
+    xs, ys = [], []
+    for c in kids:
+        if not isinstance(c, dict):
+            continue
+        ct = c.get('t')
+        if ct in SHAPES + ('anchor', 'image'):
+            xs += [c['x'], c['x'] + c['w'] + c.get('padR', 0)]
+            ys += [c['y'] - c.get('padT', 0), c['y'] + c['h'] + c.get('padB', 0)]
+        elif ct == 'text' and c.get('text'):
+            sz = c.get('size', 16)
+            tw = rong_chu(c['text'], sz)
+            th = (str(c['text']).count('\n') + 1) * sz * 1.35
+            al = c.get('align', 'left')
+            tx = c['x'] - (tw / 2 if al == 'center' else (tw if al == 'right' else 0))
+            xs += [tx, tx + tw]
+            ys += [c['y'], c['y'] + th]
+        elif c.get('points'):
+            xs += [p[0] for p in c['points']]
+            ys += [p[1] for p in c['points']]
+    if not xs or not ys:
+        return None
+    return min(xs), min(ys), max(xs), max(ys)
+
+
 def bung(els, *, ctx: RenderContext | None = None):
     tok = _ACTIVE_CTX.set(ctx) if ctx is not None else None
     is_top = not _IN_BUNG.get()
@@ -2479,52 +2661,71 @@ def bung(els, *, ctx: RenderContext | None = None):
         els = VLAY.resolve_layout(els, bung, SHAPES, chet)
         out = []
         for i, e in enumerate(els):
-            t = e.get('t') if isinstance(e, dict) else None
-            has_tags = isinstance(e, dict) and t not in ('frame', 'cloudzone') and (e.get('tag') is not None or bool(e.get('tags')))
-            if t == 'box' and (e.get('icon') or e.get('logo')):
-                _kiem_goc(e, i)
-                e_clean = {k: v for k, v in e.items() if k not in ('tag', 'tags')} if has_tags else e
+            is_dim_base = isinstance(e, dict) and bool(e.get('_dim_base'))
+            e_work = {k: v for k, v in e.items() if k != '_dim_base'} if is_dim_base else e
+            t = e_work.get('t') if isinstance(e_work, dict) else None
+            has_tags = isinstance(e_work, dict) and t not in ('frame', 'cloudzone') and (e_work.get('tag') is not None or bool(e_work.get('tags')))
+            if t == 'box' and (e_work.get('icon') or e_work.get('logo')):
+                _kiem_goc(e_work, i)
+                e_clean = {k: v for k, v in e_work.items() if k not in ('tag', 'tags')} if has_tags else e_work
                 kids = bung(_box_co_icon(e_clean))
                 if has_tags:
-                    kids.extend(VLAY.build_component_tags(e, _body_box_of(kids, e), ACCENT))
-                if e.get('id'):
-                    _tag_group(kids, f"grp_{e['id']}")
-                    _tag_ve_id(kids, str(e['id']))
+                    kids.extend(VLAY.build_component_tags(e_work, _body_box_of(kids, e_work), ACCENT))
+                if e_work.get('id'):
+                    _tag_group(kids, f"grp_{e_work['id']}")
+                    _tag_ve_id(kids, str(e_work['id']))
+                if is_dim_base:
+                    kids = [_dim_expanded_elem(c) for c in kids]
                 out.extend(kids)
             elif t in MACRO:
                 try:
-                    e_clean = {k: v for k, v in e.items() if k not in ('tag', 'tags')} if has_tags else e
+                    e_clean = {k: v for k, v in e_work.items() if k not in ('tag', 'tags')} if has_tags else e_work
                     kids = bung(MACRO[t](e_clean))
+                    if (t in _COMPOSITE_OUTER_ANCHOR_MACROS and e_work.get('id')
+                            and not any(isinstance(c, dict) and c.get('id') == e_work['id']
+                                        and c.get('t') in SHAPES + ('anchor',) for c in kids)):
+                        bbox = _kids_outer_bbox(kids)
+                        if bbox is not None:
+                            bx0, by0, bx1, by1 = bbox
+                            kids.append({'t': 'anchor', 'id': e_work['id'], 'x': bx0, 'y': by0,
+                                         'w': max(1.0, bx1 - bx0), 'h': max(1.0, by1 - by0), 'under': True})
                     if has_tags:
-                        kids.extend(VLAY.build_component_tags(e, _body_box_of(kids, e), ACCENT))
-                    if t in GROUPED_MACROS and e.get('id'):
-                        _tag_group(kids, f"grp_{e['id']}")
-                    if t not in ('group', 'row', 'col') and e.get('id'):
-                        _tag_ve_id(kids, str(e['id']), preserve_distinct_ids=(t in MULTI_ID_MACROS))
+                        kids.extend(VLAY.build_component_tags(e_work, _body_box_of(kids, e_work), ACCENT))
+                    if t in GROUPED_MACROS and e_work.get('id'):
+                        _tag_group(kids, f"grp_{e_work['id']}")
+                    if t not in ('group', 'row', 'col') and e_work.get('id'):
+                        _tag_ve_id(kids, str(e_work['id']), preserve_distinct_ids=(t in MULTI_ID_MACROS))
+                    if is_dim_base:
+                        kids = [_dim_expanded_elem(c) for c in kids]
                     out.extend(kids)
                 except KeyError as k:
-                    chet(f"{_ten(e, i)}: missing property {k}. See references/spec.md")
+                    chet(f"{_ten(e_work, i)}: missing property {k}. See references/spec.md")
                 except (TypeError, ValueError, AttributeError, IndexError, ZeroDivisionError) as x:
-                    chet(f"{_ten(e, i)}: a property has the wrong type or value ({type(x).__name__}: {x}). "
+                    chet(f"{_ten(e_work, i)}: a property has the wrong type or value ({type(x).__name__}: {x}). "
                          f"Compare it with references/spec.md")
             elif t in GOC:
-                _kiem_goc(e, i)
+                _kiem_goc(e_work, i)
                 if has_tags and t in SHAPES:
-                    e_clean = {k: v for k, v in e.items() if k not in ('tag', 'tags')}
-                    kids = [e_clean] + VLAY.build_component_tags(e, (e['x'], e['y'], e['w'], e['h']), ACCENT)
-                    if e.get('id'):
-                        _tag_group(kids, f"grp_{e['id']}")
-                        _tag_ve_id(kids, str(e['id']))
+                    e_clean = {k: v for k, v in e_work.items() if k not in ('tag', 'tags')}
+                    kids = [e_clean] + VLAY.build_component_tags(e_work, (e_work['x'], e_work['y'], e_work['w'], e_work['h']), ACCENT)
+                    if e_work.get('id'):
+                        _tag_group(kids, f"grp_{e_work['id']}")
+                        _tag_ve_id(kids, str(e_work['id']))
+                    if is_dim_base:
+                        kids = [_dim_expanded_elem(c) for c in kids]
                     out.extend(kids)
                 else:
-                    eid = e.get('id')
-                    if (isinstance(eid, str) and eid and '_ve_id' not in e
-                            and '~' not in eid and not eid.startswith(('note@', 'badge@', 'icon@', 'frame@'))):
-                        out.append(dict(e, _ve_id=eid))
+                    eid = e_work.get('id')
+                    if (isinstance(eid, str) and eid and '_ve_id' not in e_work
+                            and '~' not in eid and not eid.startswith(_AUTO_ID_PREFIXES)):
+                        item_out = dict(e_work, _ve_id=eid)
                     else:
-                        out.append(e)
+                        item_out = e_work
+                    if is_dim_base:
+                        item_out = _dim_expanded_elem(item_out)
+                    out.append(item_out)
             else:
-                chet(f"{_ten(e, i)}: t='{t}' is not supported. Available: {' '.join(GOC[:6])} {' '.join(MACRO)}")
+                chet(f"{_ten(e_work, i)}: t='{t}' is not supported. Available: {' '.join(GOC[:6])} {' '.join(MACRO)}")
         return out
     finally:
         if bung_tok is not None:
@@ -2533,20 +2734,54 @@ def bung(els, *, ctx: RenderContext | None = None):
             _ACTIVE_CTX.reset(tok)
 
 
+def _filter_remove(items, bo):
+    """Recursively filter IDs in `bo` out of `items` and any unprefixed `group` wrappers (dropping empty groups)."""
+    if not bo:
+        return list(items)
+    res = []
+    for x in items:
+        if not isinstance(x, dict):
+            res.append(x)
+            continue
+        if x.get('id') in bo:
+            continue
+        if x.get('t') == 'group' and not x.get('prefix'):
+            sub = _filter_remove(x.get('elements', []), bo)
+            if sub:
+                gx = dict(x)
+                gx['elements'] = sub
+                res.append(gx)
+            continue
+        res.append(x)
+    return res
+
+
 def nap(path, seen=(), preloaded=None, *, root_dir=None):
     """Read a spec and resolve `extends` (progressively built figures).
     Pass `preloaded` to reuse an already-parsed spec dict without re-reading disk.
     When `root_dir` is provided, every resolved `extends` file in the recursive chain
-    must stay strictly within `Path(root_dir).resolve()`."""
-    path = pathlib.Path(path).resolve()
+    must stay strictly within `Path(root_dir).resolve()` without traversing symlinks."""
+    raw_path = pathlib.Path(path)
     root_resolved = pathlib.Path(root_dir).resolve() if root_dir is not None else None
-    if path in seen:
-        chet(f'circular extends at {path.name}')
     if preloaded is not None:
+        path = raw_path.resolve()
+        if path in seen:
+            chet(f'circular extends at {path.name}')
         spec = preloaded
     else:
-        if root_resolved is not None and (path == root_resolved or not path.is_relative_to(root_resolved)):
-            chet(f"extends path escapes allowed root directory: {path.name}")
+        if root_resolved is not None:
+            try:
+                path = VFS.resolve_confined_path(
+                    raw_path, base_dir=pathlib.Path.cwd(), root_dir=root_resolved, label='extends'
+                )
+            except ValueError as exc:
+                chet(f"extends path escapes allowed root directory: {exc}")
+            if path == root_resolved:
+                chet(f"extends path escapes allowed root directory: {path.name}")
+        else:
+            path = raw_path.resolve()
+        if path in seen:
+            chet(f'circular extends at {path.name}')
         try:
             spec = json.loads(path.read_text(encoding='utf-8'))
         except json.JSONDecodeError as e:
@@ -2557,18 +2792,26 @@ def nap(path, seen=(), preloaded=None, *, root_dir=None):
         if not isinstance(raw_ext, str) or not raw_ext.strip() or '\x00' in raw_ext:
             chet(f"invalid extends path in {path.name}")
         ext_cand = pathlib.Path(raw_ext)
-        if root_resolved is not None and ext_cand.is_absolute():
-            chet(f"extends path escapes allowed root directory: {raw_ext}")
-        ext_path = (path.parent / ext_cand).resolve()
-        if root_resolved is not None and (ext_path == root_resolved or not ext_path.is_relative_to(root_resolved)):
-            chet(f"extends path escapes allowed root directory: {raw_ext}")
+        if root_resolved is not None:
+            if ext_cand.is_absolute():
+                chet(f"extends path escapes allowed root directory: {raw_ext}")
+            try:
+                ext_path = VFS.resolve_confined_path(
+                    raw_ext, base_dir=path.parent, root_dir=root_resolved, label='extends'
+                )
+            except ValueError as exc:
+                chet(f"extends path escapes allowed root directory: {exc}")
+            if ext_path == root_resolved:
+                chet(f"extends path escapes allowed root directory: {raw_ext}")
+        else:
+            ext_path = (path.parent / ext_cand).resolve()
         if not ext_path.is_file():
             chet(f"extends file not found: {spec['extends']} (from {path.name})")
         goc = nap(ext_path, seen + (path,), root_dir=root_resolved)
         bo = set(spec.get('remove', []))
-        base = [x for x in goc if x.get('id') not in bo]
+        base = _filter_remove(goc, bo)
         if spec.get('dimBase', True):
-            base = [{'t': 'group', 'dim': True, 'elements': base}]
+            base = [dict(x, _dim_base=True) if isinstance(x, dict) else x for x in base]
         els = base + els
     return els
 
@@ -2680,7 +2923,7 @@ def dung(spec_els, *, ctx: RenderContext | None = None):
         for e in els:
             eid = e.get('id')
             if e['t'] in SHAPES + ('anchor',) and eid:
-                is_auto = str(eid).startswith(('note@', 'badge@', 'icon@', 'frame@'))
+                is_auto = str(eid).startswith(_AUTO_ID_PREFIXES)
                 if eid in user_ids and not is_auto:
                     chet(f"duplicate id '{eid}'")
                 if '~' not in str(eid) and not is_auto:
@@ -2712,6 +2955,7 @@ def dung(spec_els, *, ctx: RenderContext | None = None):
             if t == 'anchor':
                 continue
             if t == 'raw':
+                _kiem_raw_links(e, i)
                 for r_el in e['elements']:
                     rc = dict(r_el)
                     _attach_ve_meta(rc, ve_id)
@@ -2811,11 +3055,14 @@ def dung(spec_els, *, ctx: RenderContext | None = None):
                 if t == 'arrow' and e.get('double') and len(draw_pts) >= 2:
                     rail_w = max(1.2, chung['strokeWidth'] * 0.75)
                     rail_chung = dict(chung, strokeWidth=rail_w)
+                    has_st_head = bool(o.get('startArrowhead'))
+                    has_end_head = bool(o.get('endArrowhead'))
+                    rail_meta = []
                     for rk, off_d in enumerate((-2.2, 2.2)):
                         rpts = VCONN.offset_polyline(draw_pts, off_d)
-                        if o.get('endArrowhead') and len(rpts) >= 2:
+                        if has_end_head and len(rpts) >= 2:
                             rpts[-1] = lui(rpts[-1], rpts[-2], 6)
-                        if o.get('startArrowhead') and len(rpts) >= 2:
+                        if has_st_head and len(rpts) >= 2:
                             rpts[0] = lui(rpts[0], rpts[1], 6)
                         rx0, ry0 = rpts[0]
                         rail_el = {'type': 'line', 'id': f'{el_id}~gly~d{rk}', 'x': rx0, 'y': ry0,
@@ -2823,7 +3070,10 @@ def dung(spec_els, *, ctx: RenderContext | None = None):
                                    'roundness': o['roundness'], **rail_chung}
                         if grps:
                             rail_el['groupIds'] = grps
+                        rail_meta.append((len(out), off_d, has_st_head, has_end_head))
                         out.append(_attach_ve_meta(rail_el, ve_id))
+                    if not cong and lint_idx is not None:
+                        arrow_draw_meta.append((rail_meta, pts, corner_r, e.get('from'), e.get('to'), e, lint_idx))
                     if o.get('endArrowhead'):
                         tip, prev = draw_pts[-1], draw_pts[-2]
                         t0 = lui(tip, prev, min(18, math.hypot(tip[0] - prev[0], tip[1] - prev[1]) * 0.5))
@@ -2887,18 +3137,7 @@ def dung(spec_els, *, ctx: RenderContext | None = None):
                     for d_el in deco_els:
                         out.append(_attach_ve_meta(d_el, ve_id))
                 if t == 'arrow' and e.get('text') and tu_do and not suppress_label:
-                    segs = [(pts[k], pts[k + 1], math.hypot(pts[k + 1][0] - pts[k][0], pts[k + 1][1] - pts[k][1]))
-                            for k in range(len(pts) - 1)]
-                    tong = sum(sg[2] for sg in segs) or 1
-                    at = e.get('labelAt', 0.5)
-                    con = at * tong if at <= 1 else min(at, tong)
-                    for p0, p1, L in segs:
-                        if con <= L or (p0, p1, L) == segs[-1]:
-                            f = con / (L or 1)
-                            lx, ly = p0[0] + (p1[0] - p0[0]) * f, p0[1] + (p1[1] - p0[1]) * f
-                            ngang = abs(p1[0] - p0[0]) >= abs(p1[1] - p0[1])
-                            break
-                        con -= L
+                    lx, ly, ngang = VCONN.point_along(pts, e.get('labelAt', 0.5), curved=cong)
                     sz = e.get('size', 16)
                     tw, th = rong_chu(e['text'], sz), (str(e['text']).count('\n') + 1) * sz * 1.35
                     dx = e.get('labelDx', 0 if ngang else tw / 2 + 8)
@@ -2916,10 +3155,13 @@ def dung(spec_els, *, ctx: RenderContext | None = None):
                     o['_mono'] = True
                 out.append(_attach_ve_meta(o, ve_id))
             elif t == 'image':
+                data_url = e.get('dataURL', '')
+                if data_url is not None and data_url != '' and not _is_allowed_image_data_url(data_url):
+                    chet(f"{_ten(e, i)}: unsafe image dataURL (only safe base64 data:image/* URLs are allowed)")
                 o = {'type': 'image', 'id': e.get('id') or f'_img{i}', 'x': e['x'], 'y': e['y'],
                      'width': e['w'], 'height': e['h'], 'fileId': e['fileId'],
                      'status': 'saved', 'scale': [1, 1], 'opacity': e.get('opacity', 100),
-                     '_dataURL': e.get('dataURL', '')}
+                     '_dataURL': data_url or ''}
                 if grps:
                     o['groupIds'] = grps
                 out.append(_attach_ve_meta(o, ve_id))
@@ -2947,9 +3189,20 @@ def dung(spec_els, *, ctx: RenderContext | None = None):
                     if jump_idx:
                         final_pts = (VCONN.fillet_corners(jpts, c_rad, skip_indices=jump_idx)
                                      if (c_rad and len(jpts) >= 3) else jpts)
-                        jx0, jy0 = final_pts[0]
-                        out[out_idx]['x'], out[out_idx]['y'] = jx0, jy0
-                        out[out_idx]['points'] = [[px - jx0, py - jy0] for px, py in final_pts]
+                        if isinstance(out_idx, list):
+                            for rail_i, off_d, has_st_head, has_end_head in out_idx:
+                                rpts = VCONN.offset_polyline(final_pts, off_d)
+                                if has_end_head and len(rpts) >= 2:
+                                    rpts[-1] = lui(rpts[-1], rpts[-2], 6)
+                                if has_st_head and len(rpts) >= 2:
+                                    rpts[0] = lui(rpts[0], rpts[1], 6)
+                                rx0, ry0 = rpts[0]
+                                out[rail_i]['x'], out[rail_i]['y'] = rx0, ry0
+                                out[rail_i]['points'] = [[px - rx0, py - ry0] for px, py in rpts]
+                        else:
+                            jx0, jy0 = final_pts[0]
+                            out[out_idx]['x'], out[out_idx]['y'] = jx0, jy0
+                            out[out_idx]['points'] = [[px - jx0, py - jy0] for px, py in final_pts]
                         for l_idx2 in hit_tags:
                             if l_idx2 is not None:
                                 lint_arrows[l_idx1][4].setdefault('_jumped_with', set()).add(l_idx2)
@@ -2977,16 +3230,22 @@ def _tach_files(sk):
     for o in sk:
         if o.get('type') == 'image' and '_dataURL' in o:
             url = o.pop('_dataURL')
+            if url is not None and url != '' and not _is_allowed_image_data_url(url):
+                chet(f"image '{o.get('id', '?')}': unsafe image dataURL (only safe base64 data:image/* URLs are allowed)")
             fid = o['fileId']
             if url and fid not in files:
-                files[fid] = {'id': fid, 'mimeType': 'image/svg+xml', 'dataURL': url,
+                mime = 'image/svg+xml'
+                m_mime = re.match(r'^data:(image/[a-z0-9+.-]+);base64,', url.strip(), re.I)
+                if m_mime:
+                    mime = m_mime.group(1).lower()
+                files[fid] = {'id': fid, 'mimeType': mime, 'dataURL': url,
                               'created': 1, 'lastRetrieved': 1}
     return files
 
 
 # ───────────────────────── labels in another language ─────────────────────────
 CAU_TRUC = {'t', 'id', 'from', 'to', 'color', 'fill', 'fillStyle', 'titleColor', 'textColor', 'numColor', 'edgeColor', 'labelColor', 'badgeColor',
-            'kind', 'shape', 'lane', 'over', 'extends', 'remove', 'route', 'align', 'valign', 'dir', 'fromSide', 'toSide',
+            'kind', 'subKind', 'shape', 'lane', 'over', 'extends', 'remove', 'route', 'align', 'valign', 'dir', 'fromSide', 'toSide',
             'tail', 'labelPos', 'prefix', 'side', '_',
             'preset', 'icon', 'logo', 'iconStyle', 'iconPos', 'iconSize', 'replicas', 'bolt', 'tiers', 'fileId', 'dataURL',
             'corner', 'elbow', 'clearance', 'jumps', 'jump', 'jumpRadius', 'double', 'step', 'edgeBadge', 'stepAt', 'badgeAt',
@@ -3020,6 +3279,8 @@ def _chu(v, f, key=None, owner=None):
     if isinstance(v, list):
         return [_chu(x, f, key, owner) for x in v]
     if isinstance(v, str) and (any(c.isalpha() for c in v) or re.search(r'\d[.,]\d', v)):
+        if key == 'items' and isinstance(owner, dict) and owner.get('t') == 'queue' and (v in MAU or v in LIT):
+            return v
         return f(v)
     return v
 
@@ -3032,7 +3293,14 @@ def rut_nhan(src, lang):
     """Write <spec>.<lang>.labels.json: {"label in the spec": "its translation"}."""
     spec = json.loads(src.read_text(encoding='utf-8'))
     thay = []
-    _chu({'caption': spec.get('caption'), 'elements': nap(src, preloaded=spec)}, lambda s: thay.append(s) or s)
+    extract_obj = {'caption': spec.get('caption'), 'elements': nap(src, preloaded=spec)}
+    if spec.get('title'):
+        extract_obj['title'] = spec['title']
+    if isinstance(spec.get('steps'), list):
+        step_titles = [st.get('title') for st in spec['steps'] if isinstance(st, dict) and st.get('title')]
+        if step_titles:
+            extract_obj['step_titles'] = step_titles
+    _chu(extract_obj, lambda s: thay.append(s) or s)
     f = file_nhan(src, lang)
     cu = json.loads(f.read_text(encoding='utf-8')) if f.exists() else {}
     moi = {k: cu.get(k, k) for k in dict.fromkeys(thay)}
@@ -3131,7 +3399,7 @@ def build_spec(spec, ctx: RenderContext | None = None, *, base_dir=None, lang: s
     )
     if validate and schema_errs:
         chet('; '.join(schema_errs))
-    active_ctx = ctx.copy() if ctx is not None else RenderContext.from_spec(spec_dict, base_dir=eff_base)
+    active_ctx = ctx.copy() if ctx is not None else RenderContext.from_spec(spec_dict, base_dir=eff_base, root_dir=root_dir)
     strat = spec_dict.get('strategy')
     if strat is not None and strat not in STRATEGIES:
         chet(f"strategy '{strat}' is not known. Use one of: {' '.join(STRATEGIES)} (references/strategies.md)")

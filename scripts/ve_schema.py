@@ -19,6 +19,7 @@ import theme as T  # noqa: E402
 import ve_components as VC  # noqa: E402
 import ve_connectors as VCONN  # noqa: E402
 import ve_layout as VLAY  # noqa: E402
+import ve_svg_sanitize as _SVGSAN  # noqa: E402
 
 
 # ───────────────────────── Curated Color Palettes ─────────────────────────
@@ -234,6 +235,7 @@ def palette_css(pal, scoped_svg=False):
     if scoped_svg:
         return (f'svg[data-ve-fig]{{{l_css}}}'
                 f'@media (prefers-color-scheme:dark){{svg[data-ve-fig]{{{d_css}}}}}'
+                f'[data-theme="light"] svg[data-ve-fig],svg[data-ve-fig][data-theme="light"]{{{l_css}}}'
                 f'[data-theme="dark"] svg[data-ve-fig],svg[data-ve-fig][data-theme="dark"]{{{d_css}}}')
     return (f':root,:root[data-theme="light"]{{{l_css}}}'
             f'@media (prefers-color-scheme:dark){{:root:not([data-theme="light"]){{{d_css}}}}}'
@@ -294,6 +296,8 @@ TYPE_KEYS: dict[str, frozenset[str]] = {
     'diamond': COMMON_KEYS,
     'text': COMMON_KEYS | {'mono'},
     'image': COMMON_KEYS | {'fileId', 'dataURL'},
+    'raw': COMMON_KEYS | {'elements'},
+    'anchor': COMMON_KEYS | {'shape'},
     'line': COMMON_KEYS | {'points', 'closed', 'smooth', 'corner', 'elbow'},
     'arrow': COMMON_KEYS | {
         'from', 'to', 'points', 'fromSide', 'toSide', 'fromAt', 'toAt',
@@ -317,7 +321,7 @@ TYPE_KEYS: dict[str, frozenset[str]] = {
     'pair': COMMON_KEYS | {
         'from', 'to', 'req', 'res', 'reqColor', 'resColor', 'reqDashed', 'resDashed', 'resWeight',
         'reqHead', 'resHead', 'reqStep', 'resStep', 'reqPill', 'resPill',
-        'spread', 'curved', 'bend', 'fromSide', 'toSide', 'route', 'clearance', 'elbow', 'corner', 'double', 'jump', 'labelColor',
+        'spread', 'curved', 'bend', 'fromSide', 'toSide', 'route', 'clearance', 'elbow', 'corner', 'double', 'jump', 'labelColor', 'labelStyle',
     },
     'callout': COMMON_KEYS | {'from', 'to', 'fromSide', 'toSide', 'fromAt', 'toAt', 'title', 'titleColor', 'corner', 'elbow', 'labelColor'},
     'frame': COMMON_KEYS | {'title', 'titleColor', 'subColor', 'zone', 'provider', 'contains', 'padding', 'padX', 'padY', 'padTop', 'padBottom', 'padLeft', 'padRight'},
@@ -411,7 +415,7 @@ VALID_BUBBLE_TAILS = ('bl', 'br', 'tl', 'tr', 'left', 'right', 'top', 'bottom', 
 VALID_MINDMAP_LAYOUTS = ('radial', 'right', 'left')
 VALID_BAR_DIRS = ('vertical', 'horizontal', 'v', 'h', 'x', 'y')
 VALID_ANIMATE_MODES = ('flow', 'pulse', 'steps')
-VALID_STEP_OBJ_KEYS = frozenset({'title', 'show', 'highlight', 'dim', 'hide', 'cumulative', 'replace'})
+VALID_STEP_OBJ_KEYS = frozenset({'title', 'notes', 'show', 'highlight', 'dim', 'hide', 'cumulative', 'replace'})
 
 
 def _suggest(val, pool):
@@ -461,6 +465,23 @@ def _collect_declared_ids(els, out_ids):
             pid = eid or 'plot'
             for bi in range(len(e['bars'])):
                 out_ids.add(f'{pid}.{bi}')
+        elif t == 'bar' and eid:
+            blist = e.get('bars') or e.get('items') or e.get('data')
+            if isinstance(blist, list):
+                stacked = bool(e.get('stacked')) or any(
+                    isinstance(b, dict) and ('segments' in b or 'values' in b) for b in blist
+                )
+                for bi, b in enumerate(blist):
+                    if isinstance(b, dict) and b.get('gap'):
+                        continue
+                    out_ids.add(f'{eid}.{bi}')
+                    if stacked and isinstance(b, dict):
+                        segs = b.get('segments') if isinstance(b.get('segments'), list) else (
+                            b.get('values') if isinstance(b.get('values'), list) else None
+                        )
+                        if segs is not None:
+                            for si in range(len(segs)):
+                                out_ids.add(f'{eid}.{bi}.{si}')
         elif t == 'ring':
             out_ids.add(eid or 'ring')
             for nd in e.get('nodes') or []:
@@ -587,8 +608,8 @@ def validate_spec(spec, ve_mod, strict_keys=False, base_dir=None, libs=None):
     if spec.get('layoutAlign') is not None and spec['layoutAlign'] not in VALID_LAYOUT_ALIGNS:
         errors.append(f"layoutAlign '{spec['layoutAlign']}' is invalid (use: {' '.join(VALID_LAYOUT_ALIGNS)}).")
     for lnk in ('layoutGap', 'layoutRankGap'):
-        if spec.get(lnk) is not None and (not _is_finite_num(spec[lnk]) or spec[lnk] <= 0):
-            errors.append(f"{lnk} must be a positive finite number, got {spec[lnk]!r}")
+        if spec.get(lnk) is not None and (not _is_finite_num(spec[lnk]) or spec[lnk] < 0):
+            errors.append(f"{lnk} must be a non-negative finite number, got {spec[lnk]!r}")
     anim_v = spec.get('animate')
     if anim_v is not None and not isinstance(anim_v, bool):
         if not isinstance(anim_v, str) or anim_v not in VALID_ANIMATE_MODES:
@@ -611,6 +632,8 @@ def validate_spec(spec, ve_mod, strict_keys=False, base_dir=None, libs=None):
                         (errors if strict_keys else warnings).append(msg)
                 if 'title' in st_obj and st_obj['title'] is not None and not isinstance(st_obj['title'], str):
                     errors.append(f"steps[{si}].title must be a string")
+                if 'notes' in st_obj and st_obj['notes'] is not None and not isinstance(st_obj['notes'], str):
+                    errors.append(f"steps[{si}].notes must be a string")
                 for lk in ('show', 'highlight', 'dim', 'hide'):
                     lv = st_obj.get(lk)
                     if lv is not None:
@@ -646,7 +669,10 @@ def validate_spec(spec, ve_mod, strict_keys=False, base_dir=None, libs=None):
         if active_ctx is not None and getattr(active_ctx, 'libs', None):
             eff_libs = active_ctx.libs
     nap_icon_fn = (lambda: ve_mod._nap_icon(libs=eff_libs)) if eff_libs is not None else ve_mod._nap_icon
-    logo_pool = set(VC._nap_logos().get('icons', {})) | set(VC._nap_logos().get('aliases', {})) | set(nap_icon_fn())
+    vec_db = nap_icon_fn()
+    vec_pool = set(vec_db) | {k for k, v in VC.VECTOR_FALLBACK.items() if v in vec_db}
+    logo_pool = set(VC._nap_logos().get('icons', {})) | set(VC._nap_logos().get('aliases', {})) | set(vec_db)
+    top_icon_style = spec.get('iconStyle') if spec.get('iconStyle') in VALID_ICON_STYLES else 'brand'
 
     declared_ids: set[str] = set()
     _collect_declared_ids(els or [], declared_ids)
@@ -654,13 +680,13 @@ def validate_spec(spec, ve_mod, strict_keys=False, base_dir=None, libs=None):
     lay_mode = lay_v.get('mode', 'dag-lr') if isinstance(lay_v, dict) else (lay_v if isinstance(lay_v, str) else 'manual')
     has_dag_layout = lay_mode in ('dag-lr', 'dag-tb', 'dag-auto')
     _COORDS_OPTIONAL_TYPES = frozenset({
-        'arrow', 'line', 'fanout', 'fanin', 'pair', 'callout', 'note',
+        'arrow', 'line', 'fanout', 'fanin', 'pair', 'callout',
         'group', 'boundary', 'anchor', 'donut', 'brace', 'bubble',
     })
     _AUTO_POS_KEYS = (
         'rightOf', 'leftOf', 'below', 'above', 'alignX', 'alignY',
         'alignLeft', 'alignRight', 'alignTop', 'alignBottom', 'centerX', 'centerY',
-        'contains', 'between', 'targets', 'target', 'for', 'to', 'cx', 'cy', 'x1', 'y1', 'points',
+        'contains', 'between', 'targets', 'target', 'for', 'cx', 'cy', 'x1', 'y1', 'points',
     )
 
     def _check_color(val, key, where):
@@ -706,10 +732,18 @@ def validate_spec(spec, ve_mod, strict_keys=False, base_dir=None, libs=None):
                 if not _is_finite_num(e[dk]) or (e[dk] < 0 if allow_zero else e[dk] <= 0):
                     errors.append(f"{path} (t='{t}'): {dk} must be a positive finite number, got {e[dk]!r}")
         for nk in ('x', 'y', 'x1', 'x2', 'y1', 'y2', 'cx', 'cy', 'dx', 'dy', 'shift', 'bend', 'weight', 'corner',
-                   'gap', 'relGap', 'gapX', 'gapY', 'padding', 'padX', 'padY', 'fromAt', 'toAt', 'labelAt', 'stepAt', 'pillAt'):
+                   'gap', 'relGap', 'gapX', 'gapY', 'padX', 'padY', 'padTop', 'padBottom', 'padLeft', 'padRight',
+                   'fromAt', 'toAt', 'labelAt', 'stepAt', 'pillAt'):
             if nk in e and e[nk] is not None:
                 if not _is_finite_num(e[nk]):
                     errors.append(f"{path} (t='{t}'): {nk} must be a finite number, got {e[nk]!r}")
+        if 'padding' in e and e['padding'] is not None:
+            pv_pad = e['padding']
+            ok_pad = _is_finite_num(pv_pad) or (
+                isinstance(pv_pad, list) and len(pv_pad) == 2 and all(_is_finite_num(v) for v in pv_pad)
+            )
+            if not ok_pad:
+                errors.append(f"{path} (t='{t}'): padding must be a finite number or [px, py] pair, got {pv_pad!r}")
         if 'weight' in e and _is_finite_num(e['weight']) and e['weight'] < 0:
             errors.append(f"{path} (t='{t}'): weight must be >= 0, got {e['weight']!r}")
         if 'opacity' in e and e['opacity'] is not None:
@@ -752,8 +786,16 @@ def validate_spec(spec, ve_mod, strict_keys=False, base_dir=None, libs=None):
             errors.append(f"{path} (t='{t}'): route='{e['route']}' is invalid.{_suggest(e['route'], VALID_ROUTES)}")
         if t in ('arrow', 'fanout', 'fanin', 'note'):
             for hk in ('head', 'tail'):
-                if e.get(hk) is not None and isinstance(e[hk], str) and e[hk] not in head_tokens:
-                    errors.append(f"{path} (t='{t}'): {hk}='{e[hk]}' is invalid.{_suggest(e[hk], head_tokens)}")
+                hv = e.get(hk)
+                if hv is not None:
+                    if not isinstance(hv, str) or hv not in head_tokens:
+                        errors.append(f"{path} (t='{t}'): {hk}='{hv}' is invalid.{_suggest(hv, head_tokens)}")
+        if t == 'pair':
+            for hk in ('reqHead', 'resHead'):
+                hv = e.get(hk)
+                if hv is not None:
+                    if not isinstance(hv, str) or hv not in head_tokens:
+                        errors.append(f"{path} (t='pair'): {hk}='{hv}' is invalid.{_suggest(hv, head_tokens)}")
         if t in ('fanout', 'fanin') and e.get('dir') is not None and e['dir'] not in VALID_BUS_DIRS:
             errors.append(f"{path} (t='{t}'): dir='{e['dir']}' is invalid.{_suggest(e['dir'], VALID_BUS_DIRS)}")
         if e.get('zone') is not None and e['zone'] not in zone_tokens:
@@ -798,16 +840,29 @@ def validate_spec(spec, ve_mod, strict_keys=False, base_dir=None, libs=None):
                 errors.append(f"{path} (t='node'): missing required 'preset'")
             elif VC.resolve_preset(pre)[0] is None:
                 errors.append(f"{path} (t='node'): preset='{pre}' does not exist.{_suggest(str(pre).lower(), preset_tokens)}")
+        eff_ic_style = e.get('iconStyle') if e.get('iconStyle') is not None else top_icon_style
         for ik in ('icon', 'logo'):
             iv = e.get(ik)
-            if iv and e.get('iconStyle') != 'none':
+            if iv and eff_ic_style != 'none':
                 key = str(iv).strip().lower()
-                if key not in logo_pool and VC._giai_icon(iv, e.get('iconStyle', 'brand'), nap_icon_fn, ve_mod._engine_icons()) is None:
-                    errors.append(f"{path} (t='{t}'): {ik}='{iv}' does not exist.{_suggest(key, logo_pool)}")
-        if t == 'icon' and e.get('name'):
+                if eff_ic_style == 'vector':
+                    if VC._giai_icon(iv, 'vector', nap_icon_fn, ve_mod._engine_icons()) is None:
+                        errors.append(
+                            f"{path} (t='{t}'): {ik}='{iv}' has no vector icon (iconStyle='vector').{_suggest(key, vec_pool)}"
+                        )
+                else:
+                    if key not in logo_pool and VC._giai_icon(iv, eff_ic_style, nap_icon_fn, ve_mod._engine_icons()) is None:
+                        errors.append(f"{path} (t='{t}'): {ik}='{iv}' does not exist.{_suggest(key, logo_pool)}")
+        if t == 'icon' and e.get('name') and eff_ic_style != 'none':
             nv = str(e['name']).strip().lower()
-            if nv not in logo_pool and VC._giai_icon(nv, e.get('iconStyle', 'brand'), nap_icon_fn, ve_mod._engine_icons()) is None:
-                errors.append(f"{path} (t='icon'): name='{e['name']}' does not exist.{_suggest(nv, logo_pool)}")
+            if eff_ic_style == 'vector':
+                if nv not in vec_db and VC._giai_icon(nv, 'vector', nap_icon_fn, ve_mod._engine_icons()) is None:
+                    errors.append(
+                        f"{path} (t='icon'): name='{e['name']}' has no vector icon (iconStyle='vector').{_suggest(nv, vec_pool)}"
+                    )
+            else:
+                if nv not in logo_pool and VC._giai_icon(nv, eff_ic_style, nap_icon_fn, ve_mod._engine_icons()) is None:
+                    errors.append(f"{path} (t='icon'): name='{e['name']}' does not exist.{_suggest(nv, logo_pool)}")
 
         # Relative & connector reference ID checks (skip when `extends` brings external IDs)
         if not has_extends:
@@ -816,6 +871,13 @@ def validate_spec(spec, ve_mod, strict_keys=False, base_dir=None, libs=None):
                 rv = e.get(rk)
                 if isinstance(rv, str) and not _has_id(rv, local_prefix):
                     errors.append(f"{path} (t='{t}'): {rk}='{rv}' references unknown id.{_suggest(rv, declared_ids)}")
+                elif rk in ('centerX', 'centerY') and isinstance(rv, list):
+                    for r_idx, rid in enumerate(rv):
+                        if isinstance(rid, str) and rid:
+                            if not _has_id(rid, local_prefix):
+                                errors.append(f"{path} (t='{t}'): {rk}[{r_idx}]='{rid}' references unknown id.{_suggest(rid, declared_ids)}")
+                        else:
+                            errors.append(f"{path} (t='{t}'): {rk}[{r_idx}] must be a non-empty id string, got {rid!r}")
             if isinstance(e.get('contains'), list):
                 for ci, cid in enumerate(e['contains']):
                     if isinstance(cid, str) and not _has_id(cid, local_prefix):
@@ -852,6 +914,38 @@ def validate_spec(spec, ve_mod, strict_keys=False, base_dir=None, libs=None):
                 if isinstance(rv, str) and not _has_id(rv, local_prefix):
                     errors.append(f"{path} (t='fanin'): to='{rv}' references unknown id.{_suggest(rv, declared_ids)}")
 
+        # Security checks on image dataURL and raw element links/dataURLs
+        if t == 'image':
+            durl = e.get('dataURL')
+            if durl is not None:
+                if not isinstance(durl, str) or not _SVGSAN.is_safe_data_image_url(durl):
+                    errors.append(
+                        f"{path} (t='image'): unsafe or invalid dataURL (must be a safe base64 data:image/ URL)"
+                    )
+        elif t == 'raw':
+            raw_els = e.get('elements')
+            if raw_els is not None and not isinstance(raw_els, list):
+                errors.append(f"{path} (t='raw'): 'elements' must be a list")
+            elif isinstance(raw_els, list):
+                for ri, r_el in enumerate(raw_els):
+                    if not isinstance(r_el, dict):
+                        errors.append(f"{path}.elements[{ri}]: raw element must be an object")
+                        continue
+                    link_v = r_el.get('link')
+                    if link_v is not None:
+                        if not isinstance(link_v, str) or (
+                            link_v.strip() and not _SVGSAN.is_safe_svg_href(link_v, tag='a')
+                        ):
+                            errors.append(
+                                f"{path}.elements[{ri}]: unsafe link URL {link_v!r} (only https://, relative paths, or #fragments are allowed)"
+                            )
+                    r_durl = r_el.get('dataURL')
+                    if r_durl is not None:
+                        if not isinstance(r_durl, str) or not _SVGSAN.is_safe_data_image_url(r_durl):
+                            errors.append(
+                                f"{path}.elements[{ri}]: unsafe or invalid dataURL (must be a safe base64 data:image/ URL)"
+                            )
+
         # Nested containers & sub-items
         if t in ('group', 'row', 'col') and isinstance(e.get('elements'), list):
             next_pref = (local_prefix + e.get('prefix', '')) if t == 'group' else local_prefix
@@ -863,6 +957,12 @@ def validate_spec(spec, ve_mod, strict_keys=False, base_dir=None, libs=None):
                 for ci, cw in enumerate(cols):
                     if not _is_finite_num(cw) or cw <= 0:
                         errors.append(f"{path}.cols[{ci}]: column width must be positive, got {cw!r}")
+            head = e.get('head')
+            if head is not None:
+                if not isinstance(head, list):
+                    errors.append(f"{path}.head: header must be a list")
+                elif isinstance(cols, list) and len(head) > len(cols):
+                    errors.append(f"{path}.head: header has {len(head)} cells, exceeds {len(cols)} columns")
             rows = e.get('rows')
             if isinstance(rows, list):
                 for ri, row in enumerate(rows):
@@ -1095,8 +1195,8 @@ def generate_json_schema(ve_mod) -> dict:
                 ],
                 'default': 'manual',
             },
-            'layoutGap': {'type': 'number', 'minimum': 8},
-            'layoutRankGap': {'type': 'number', 'minimum': 16},
+            'layoutGap': {'type': 'number', 'minimum': 0},
+            'layoutRankGap': {'type': 'number', 'minimum': 0},
             'layoutAlign': {'type': 'string', 'enum': ['center', 'start', 'end']},
             'steps': {
                 'type': 'array',
@@ -1106,6 +1206,7 @@ def generate_json_schema(ve_mod) -> dict:
                     'additionalProperties': False,
                     'properties': {
                         'title': {'type': 'string'},
+                        'notes': {'type': 'string'},
                         'show': {
                             'type': 'array',
                             'items': {'oneOf': [{'type': 'string'}, {'type': 'integer', 'minimum': 0}]},
@@ -1183,11 +1284,26 @@ def generate_json_schema(ve_mod) -> dict:
                     'route': {'$ref': '#/$defs/route'},
                     'head': {'oneOf': [{'$ref': '#/$defs/head'}, {'type': 'array'}]},
                     'tail': {'oneOf': [{'$ref': '#/$defs/head'}, {'type': 'string', 'enum': list(VALID_BUBBLE_TAILS)}]},
+                    'reqHead': {'$ref': '#/$defs/head'},
+                    'resHead': {'$ref': '#/$defs/head'},
+                    'labelStyle': {'type': 'string', 'enum': list(VALID_LABEL_STYLES)},
                     'rightOf': {'type': 'string'},
                     'leftOf': {'type': 'string'},
                     'below': {'type': 'string'},
                     'above': {'type': 'string'},
+                    'centerX': {'oneOf': [{'type': 'string'}, {'type': 'array', 'items': {'type': 'string'}, 'minItems': 1}]},
+                    'centerY': {'oneOf': [{'type': 'string'}, {'type': 'array', 'items': {'type': 'string'}, 'minItems': 1}]},
                     'contains': {'type': 'array', 'items': {'type': 'string'}},
+                    'padding': {
+                        'oneOf': [
+                            {'type': 'number'},
+                            {'type': 'array', 'items': {'type': 'number'}, 'minItems': 2, 'maxItems': 2},
+                        ],
+                    },
+                    'padTop': {'type': 'number'},
+                    'padBottom': {'type': 'number'},
+                    'padLeft': {'type': 'number'},
+                    'padRight': {'type': 'number'},
                     'step': {
                         'description': 'Storytelling step number(s) (>= 1), edge step badge, or sequence row spacing in px.',
                         'anyOf': [

@@ -210,8 +210,8 @@ def _u_route_pts(e, a, b, mep, lui):
     # Only honor explicit user-pinned sides; auto-spread sides must never force a U-turn to slide along a border
     fs = side if (e.get('_spread_from') or not e.get('fromSide')) else e['fromSide']
     ts = side if (e.get('_spread_to') or not e.get('toSide')) else e['toSide']
-    fa = 0.5 if e.get('_spread_from') else e.get('fromAt', 0.5)
-    ta = 0.5 if e.get('_spread_to') else e.get('toAt', 0.5)
+    fa = e.get('fromAt', 0.5) if (not e.get('_spread_from') or e.get('fromSide') == side) else 0.5
+    ta = e.get('toAt', 0.5) if (not e.get('_spread_to') or e.get('toSide') == side) else 0.5
     p = mep(a, fs, fa)
     q = mep(b, ts, ta)
     clr = e.get('clearance', 36)
@@ -220,7 +220,7 @@ def _u_route_pts(e, a, b, mep, lui):
         my = min(a['y'] - a.get('padT', 0), b['y'] - b.get('padT', 0), p[1], q[1]) - clr + sh
         mid = [(p[0], my), (q[0], my)]
     elif r == 'u-bottom':
-        my = max(a['y'] + a['h'], b['y'] + b['h'], p[1], q[1]) + clr + sh
+        my = max(a['y'] + a['h'] + a.get('padB', 0), b['y'] + b['h'] + b.get('padB', 0), p[1], q[1]) + clr + sh
         mid = [(p[0], my), (q[0], my)]
     elif r == 'u-left':
         mx = min(a['x'], b['x'], p[0], q[0]) - clr + sh
@@ -647,6 +647,16 @@ def _expand_bus(e, hinh, mep, lui, chet, mode='fanout'):
             if e.get('step') is not None:
                 out.append({'t': 'badge', 'x': hp[0] - 11, 'y': (hp_c[1] + sy) / 2 - 11, 'd': 22,
                             'n': e['step'], 'size': 13, 'color': e.get('stepColor', c)})
+            if e.get('pill') or e.get('protocol'):
+                ptxt = str(e.get('pill') or e.get('protocol'))
+                psz = e.get('pillSize', 14)
+                pw = max(sum(0.66 if ch.isupper() else 0.54 for ch in l) for l in ptxt.split('\n')) * psz + 20
+                ph = max(24, round((ptxt.count('\n') + 1) * psz * 1.35 + 10))
+                out.append({'t': 'box', 'id': f'fo_{hub_id}~gly~pl',
+                            'x': hp[0] - pw / 2 + e.get('pillDx', 0),
+                            'y': (hp_c[1] + sy) / 2 - ph / 2 + e.get('pillDy', 0), 'w': pw, 'h': ph,
+                            'text': ptxt, 'size': psz, 'color': e.get('pillColor', c),
+                            'fill': e.get('pillFill', 'soft'), 'weight': 1.5, 'rough': 0})
         else:
             trunk_arr = {'t': 'arrow', 'points': [[hp[0], sy], [hp_c[0], hp_c[1]]],
                          'color': c, 'weight': w, 'dashed': dashed, 'dotted': dotted,
@@ -723,6 +733,16 @@ def _expand_bus(e, hinh, mep, lui, chet, mode='fanout'):
                 if spec.get('step') is not None:
                     out.append({'t': 'badge', 'x': q[0] - 11, 'y': (qc[1] + sy) / 2 - 11, 'd': 22,
                                 'n': spec['step'], 'size': 13, 'color': spec.get('stepColor', bc)})
+                if spec.get('pill') or spec.get('protocol'):
+                    ptxt = str(spec.get('pill') or spec.get('protocol'))
+                    psz = spec.get('pillSize', 14)
+                    pw = max(sum(0.66 if ch.isupper() else 0.54 for ch in l) for l in ptxt.split('\n')) * psz + 20
+                    ph = max(24, round((ptxt.count('\n') + 1) * psz * 1.35 + 10))
+                    out.append({'t': 'box', 'id': f"fi_{spec['id']}~gly~pl",
+                                'x': q[0] - pw / 2 + spec.get('pillDx', 0),
+                                'y': (qc[1] + sy) / 2 - ph / 2 + spec.get('pillDy', 0), 'w': pw, 'h': ph,
+                                'text': ptxt, 'size': psz, 'color': spec.get('pillColor', bc),
+                                'fill': spec.get('pillFill', 'soft'), 'weight': 1.5, 'rough': 0})
     return out
 
 
@@ -827,10 +847,12 @@ def _expand_pair(e, hinh, chet):
     for k, dst_k in (('resStep', 'step'), ('resPill', 'pill'), ('resHead', 'head'), ('labelStyle', 'labelStyle')):
         if k in e:
             res[dst_k] = e[k]
+    _ROUTE_INV = {'hv': 'vh', 'vh': 'hv'}
     for k in ('route', 'elbow', 'corner', 'double', 'jump', 'opacity', 'labelColor', 'clearance'):
         if k in e:
             req.setdefault(k, e[k])
-            res.setdefault(k, e[k])
+            res_v = _ROUTE_INV.get(e[k], e[k]) if k == 'route' else e[k]
+            res.setdefault(k, res_v)
     return [req, res]
 
 

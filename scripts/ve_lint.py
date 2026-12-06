@@ -44,6 +44,28 @@ DO = """() => {
 }"""
 
 
+def _is_curved_3pt(pts, spec) -> bool:
+    if len(pts) != 3 or not isinstance(spec, dict) or spec.get('sharp'):
+        return False
+    if 'smooth' in spec:
+        return bool(spec['smooth'])
+    return bool(spec.get('bend')) or ('points' not in spec)
+
+
+def _sample_arrow_pts(pts, spec, steps: int = 8):
+    """Sample a curved 3-point quadratic Bezier arrow into `steps` chords for accurate collision checks."""
+    if not _is_curved_3pt(pts, spec):
+        return pts
+    p0, p1, p2 = pts
+    return [
+        (
+            ((1.0 - k / steps) ** 2) * p0[0] + 2 * (1.0 - k / steps) * (k / steps) * p1[0] + ((k / steps) ** 2) * p2[0],
+            ((1.0 - k / steps) ** 2) * p0[1] + 2 * (1.0 - k / steps) * (k / steps) * p1[1] + ((k / steps) ** 2) * p2[1],
+        )
+        for k in range(steps + 1)
+    ]
+
+
 def _goi_y_duong(e, A, B, than):
     """Try the usual detours on a crossing `from`/`to` arrow and name the first one that crosses nothing,
     as the exact spec text to add, so the nudge says where the fix is instead of only that there is a problem."""
@@ -53,8 +75,11 @@ def _goi_y_duong(e, A, B, than):
     thu += [{'route': r, 'shift': d} for r in ('hvh', 'vhv') for d in (-60, 60, -120, 120)]
     thu += [{'route': r} for r in ('u-top', 'u-bottom', 'u-left', 'u-right')]
     for t in thu:
-        pts, _ = _duong(dict(goc, **t), A, B)
-        if not _xuyen(pts, A, B, than, co=-10):
+        cand = dict(goc, **t)
+        pts, sharp = _duong(cand, A, B)
+        if sharp:
+            cand['sharp'] = True
+        if not _xuyen(_sample_arrow_pts(pts, cand), A, B, than, co=-10):
             return ', '.join(f'"{k}": {json.dumps(v)}' for k, v in t.items())
     return None
 
@@ -369,7 +394,7 @@ def soat(conv, hinh, lint_arrows, goc, sk=(), strat=None, spec_raw=None, *, ctx:
         if a != b and dai < (22 if dau < 2 else 64):
             nhac.append(f"arrow {a} → {b} is only {dai:.0f} long for {dau} head(s), the heads hide the line: move the two shapes "
                         f"apart (each end stops 6 units off its shape, so leave {(22 if dau < 2 else 64) + 12} or more between them)")
-        h = _xuyen(pts, A, B, than)
+        h = _xuyen(_sample_arrow_pts(pts, spec), A, B, than)
         if h:
             goi = _goi_y_duong(spec, A, B, than) if spec.get('from') and spec['from'] != spec.get('to') else None
             nhac.append(f"arrow {a} → {b} crosses shape '{h.get('id')}': "
@@ -446,14 +471,18 @@ def soat(conv, hinh, lint_arrows, goc, sk=(), strat=None, spec_raw=None, *, ctx:
                             f"point at the middle of that arrow's shaft instead")
                 break
     # 2e · two arrows cross each other
-    def _cat_nhau(p1, p2, q1, q2):
+    def _cat_nhau(p1, p2, q1, q2, m1_lo=None, m1_hi=None, m2_lo=None, m2_hi=None):
         d = (p2[0] - p1[0]) * (q2[1] - q1[1]) - (p2[1] - p1[1]) * (q2[0] - q1[0])
         if abs(d) < 1e-9:
             return None
         t = ((q1[0] - p1[0]) * (q2[1] - q1[1]) - (q1[1] - p1[1]) * (q2[0] - q1[0])) / d
         u = ((q1[0] - p1[0]) * (p2[1] - p1[1]) - (q1[1] - p1[1]) * (p2[0] - p1[0])) / d
         L1, L2 = math.hypot(p2[0] - p1[0], p2[1] - p1[1]), math.hypot(q2[0] - q1[0], q2[1] - q1[1])
-        if 4 / (L1 or 1) < t < 1 - 4 / (L1 or 1) and 4 / (L2 or 1) < u < 1 - 4 / (L2 or 1):
+        t_lo = (4 / (L1 or 1)) if m1_lo is None else m1_lo
+        t_hi = (1 - 4 / (L1 or 1)) if m1_hi is None else m1_hi
+        u_lo = (4 / (L2 or 1)) if m2_lo is None else m2_lo
+        u_hi = (1 - 4 / (L2 or 1)) if m2_hi is None else m2_hi
+        if t_lo < t < t_hi and u_lo < u < u_hi:
             return p1[0] + t * (p2[0] - p1[0]), p1[1] + t * (p2[1] - p1[1])
 
     ra = [(idx, *x) for idx, x in enumerate(lint_arrows) if len(x[2]) >= 2 and not x[4].get('axis') and not x[4].get('legend')
@@ -461,14 +490,24 @@ def soat(conv, hinh, lint_arrows, goc, sk=(), strat=None, spec_raw=None, *, ctx:
           and not (x[0] is None and x[4].get('color') == 'muted')]
     for i, (idx1, a1, b1, p1, _d1, sp1) in enumerate(ra):
         jumped1 = sp1.get('_jumped_with') or ()
+        s1 = _sample_arrow_pts(p1, sp1)
+        c1 = s1 is not p1
+        n1 = len(s1) - 1
         for idx2, a2, b2, p2, _d2, sp2 in ra[i + 1:]:
             if a1 is not None and a1 == a2 or a1 is not None and b1 == b2:
                 continue
             if idx2 in jumped1:
                 continue
-            for k in range(len(p1) - 1):
-                for m in range(len(p2) - 1):
-                    xy = _cat_nhau(p1[k], p1[k + 1], p2[m], p2[m + 1])
+            s2 = _sample_arrow_pts(p2, sp2)
+            c2 = s2 is not p2
+            n2 = len(s2) - 1
+            for k in range(n1):
+                m1_lo = None if (not c1 or k == 0) else -1e-6
+                m1_hi = None if (not c1 or k == n1 - 1) else 1.0 + 1e-6
+                for m in range(n2):
+                    m2_lo = None if (not c2 or m == 0) else -1e-6
+                    m2_hi = None if (not c2 or m == n2 - 1) else 1.0 + 1e-6
+                    xy = _cat_nhau(s1[k], s1[k + 1], s2[m], s2[m + 1], m1_lo, m1_hi, m2_lo, m2_hi)
                     if xy:
                         nhac.append(f"arrow {a1 or 'points'} → {b1 or 'points'} crosses arrow {a2 or 'points'} → {b2 or 'points'} "
                                     f"at ({xy[0]:.0f},{xy[1]:.0f}): reroute one (bend, route, fromSide) or move a shape")
@@ -507,8 +546,12 @@ def soat(conv, hinh, lint_arrows, goc, sk=(), strat=None, spec_raw=None, *, ctx:
                 nhac.append(f"label “{e['text'][:24]}” ({doc:.0f} along a {dai:.0f}-long arrow) overlaps its own arrowhead: "
                             f"use labelDy/labelDx to float it beside the line, shorten it, or widen the gap")
     # 2c · an arrowhead straddles the border of a box it does not land on
-    for a, b, pts, dau, _ in lint_arrows:
-        ends = ([(pts[-1], pts[-2])] if dau >= 1 else []) + ([(pts[0], pts[1])] if dau >= 2 else [])
+    for a, b, pts, _dau_cnt, sp in lint_arrows:
+        if len(pts) < 2:
+            continue
+        has_head = sp.get('head', 'arrow') != 'none'
+        has_tail = sp.get('tail', 'arrow' if sp.get('both') else 'none') not in ('none', 'dot')
+        ends = ([(pts[-1], pts[-2])] if has_head else []) + ([(pts[0], pts[1])] if has_tail else [])
         for (px, py), (qx, qy) in ends:
             L = math.hypot(qx - px, qy - py) or 1
             ux, uy = (qx - px) / L, (qy - py) / L

@@ -42,10 +42,12 @@ if _SCR_DIR not in sys.path:
 import ve_autolayout as VAUTO  # noqa: E402
 import ve_core as _vc  # noqa: E402
 from ve_core import ROOT, RenderContext  # noqa: E402
+import ve_fs_guard as _fsg  # noqa: E402
 import ve_layout as VLAY  # noqa: E402
 import ve_lint as _vl  # noqa: E402
 import ve_render as _vr  # noqa: E402
 import ve_schema as VS  # noqa: E402
+import ve_svg_sanitize as _svgsan  # noqa: E402
 
 __all__ = [
     'ANIMATE_MODES',
@@ -111,6 +113,7 @@ class StepPlan:
     show_indices: list[int] = field(default_factory=list)
     highlight_indices: list[int] = field(default_factory=list)
     dim_indices: list[int] = field(default_factory=list)
+    notes: str = ''
 
     @property
     def show_ids(self) -> list[str]:
@@ -136,6 +139,7 @@ class StepSpec:
     spec: dict
     plan: StepPlan
     bounds: tuple[float, float, float, float]
+    notes: str = ''
 
 
 # ───────────────────────── spec loading & element helpers ─────────────────────────
@@ -643,6 +647,7 @@ def _extract_explicit_steps_array(spec_dict: dict, els: list[dict], cont_kids: d
         title = str(entry.get('title') or '').strip()
         if not title:
             title = _summarize_step_title(step_i, hi_idx or cur_show, els)
+        notes = str(entry.get('notes') or '').strip()
 
         plans.append(StepPlan(
             step=step_i,
@@ -654,6 +659,7 @@ def _extract_explicit_steps_array(spec_dict: dict, els: list[dict], cont_kids: d
             show_indices=cur_show,
             highlight_indices=hi_idx,
             dim_indices=step_dim_raw,
+            notes=notes,
         ))
     return plans
 
@@ -863,10 +869,13 @@ def extract_steps(spec, *, base_dir=None, max_waves: int = 8) -> list[StepPlan]:
 
 
 # ───────────────────────── Feature A.2: Cumulative Step Spec Generation ─────────────────────────
-def _sanitize_element_for_schema(e: dict) -> dict:
+def _sanitize_element_for_schema(e: dict, *, keep_story_refs: bool = False) -> dict:
     """Strip non-schema storytelling keys (like `step` on non-arrow elements or list-valued `step`)."""
     out = copy.deepcopy(e)
     out.pop('_story_idx', None)
+    if not keep_story_refs:
+        out.pop('_story_to', None)
+        out.pop('_story_targets', None)
     t = out.get('t')
     if 'step' in out and t != 'sequence':
         if t not in _ARROW_STEP_SCHEMA_TYPES or isinstance(out['step'], (list, tuple)):
@@ -874,7 +883,7 @@ def _sanitize_element_for_schema(e: dict) -> dict:
     # Recurse into container element lists (`group`, `row`, `col`)
     if t in ('group', 'row', 'col') and isinstance(out.get('elements'), list):
         out['elements'] = [
-            _sanitize_element_for_schema(c) if isinstance(c, dict) else c
+            _sanitize_element_for_schema(c, keep_story_refs=keep_story_refs) if isinstance(c, dict) else c
             for c in out['elements']
         ]
     return out
@@ -1003,9 +1012,18 @@ def _freeze_layout_once(els: list[dict], active_ctx: RenderContext) -> list[dict
     for idx, e in enumerate(els):
         clean = _sanitize_element_for_schema(e)
         clean['_story_idx'] = idx
+        if e.get('t') == 'bubble' and isinstance(e.get('to'), str) and e['to']:
+            clean['_story_to'] = e['to']
+        elif e.get('t') == 'brace':
+            raw_tgts = e.get('targets') or e.get('target') or e.get('for')
+            if isinstance(raw_tgts, list):
+                clean['_story_targets'] = [x for x in raw_tgts if isinstance(x, str) and x]
+            elif isinstance(raw_tgts, str) and raw_tgts:
+                clean['_story_targets'] = [raw_tgts]
         tagged.append(clean)
 
     tok = _vc._ACTIVE_CTX.set(active_ctx)
+    bung_tok = _vc._IN_BUNG.set(True)
     try:
         lcfg = VAUTO.parse_layout_config(
             active_ctx.layout,
@@ -1018,6 +1036,7 @@ def _freeze_layout_once(els: list[dict], active_ctx: RenderContext) -> list[dict
             tagged = VAUTO.apply_dag_layout(tagged, lcfg, _vc.bung, _vc.SHAPES, _vc.chet)
         tagged = VLAY.resolve_layout(tagged, _vc.bung, _vc.SHAPES, _vc.chet)
     finally:
+        _vc._IN_BUNG.reset(bung_tok)
         _vc._ACTIVE_CTX.reset(tok)
     return tagged
 
@@ -1101,6 +1120,39 @@ def _filter_dangling_connectors(step_els: list[dict]) -> list[dict]:
             else:
                 ne = copy.deepcopy(e)
                 ne.pop('to', None)
+                out.append(ne)
+        elif t == 'bubble':
+            to_ref = e.get('to') if isinstance(e.get('to'), str) else (
+                e.get('_story_to') if isinstance(e.get('_story_to'), str) else None
+            )
+            if to_ref is None or to_ref in present_ids:
+                ne = copy.deepcopy(e)
+                ne.pop('_story_to', None)
+                out.append(ne)
+        elif t == 'brace':
+            tgt_key = next((k for k in ('targets', 'target', 'for') if e.get(k)), None)
+            if tgt_key is not None:
+                raw_tgts = e[tgt_key]
+                if isinstance(raw_tgts, list):
+                    kept = [tid for tid in raw_tgts if isinstance(tid, str) and tid in present_ids]
+                    if kept:
+                        ne = copy.deepcopy(e)
+                        ne[tgt_key] = kept
+                        ne.pop('_story_targets', None)
+                        out.append(ne)
+                elif isinstance(raw_tgts, str):
+                    if raw_tgts in present_ids:
+                        ne = copy.deepcopy(e)
+                        ne.pop('_story_targets', None)
+                        out.append(ne)
+            elif isinstance(e.get('_story_targets'), list) and e['_story_targets']:
+                if any(tid in present_ids for tid in e['_story_targets']):
+                    ne = copy.deepcopy(e)
+                    ne.pop('_story_targets', None)
+                    out.append(ne)
+            else:
+                ne = copy.deepcopy(e)
+                ne.pop('_story_targets', None)
                 out.append(ne)
         else:
             out.append(e)
@@ -1240,9 +1292,10 @@ def build_step_specs(
         dim_set = _indices_for(p.dim_indices, p.dim)
 
         body_els: list[dict] = []
+        keep_refs = not dim_future
         for elem in resolved_tagged:
             orig_i = elem.get('_story_idx', -1)
-            clean = _sanitize_element_for_schema(elem)
+            clean = _sanitize_element_for_schema(elem, keep_story_refs=keep_refs)
             if orig_i in show_set:
                 if orig_i in dim_set:
                     body_els.append(_dim_element(clean, is_future=False))
@@ -1255,6 +1308,9 @@ def build_step_specs(
 
         if not dim_future:
             body_els = _filter_dangling_connectors(body_els)
+            for item in body_els:
+                item.pop('_story_to', None)
+                item.pop('_story_targets', None)
 
         step_els: list[dict] = [copy.deepcopy(bounds_el)]
         if show_header:
@@ -1282,6 +1338,7 @@ def build_step_specs(
             spec=step_spec_dict,
             plan=p,
             bounds=locked_bounds,
+            notes=p.notes,
         ))
     return out_specs
 
@@ -1603,113 +1660,23 @@ def animate_svg(
 
 
 # ───────────────────────── Feature A.3: Self-Contained HTML Slide Deck ─────────────────────────
-_UNSAFE_SVG_TAGS = frozenset({
-    'script', 'foreignobject', 'iframe', 'object', 'embed',
-    'animate', 'set', 'animatetransform', 'animatemotion', 'handler',
-})
-_URL_REF_ATTRS = frozenset({
-    'mask', 'clip-path', 'fill', 'stroke', 'filter',
-    'marker', 'marker-start', 'marker-mid', 'marker-end', 'style',
-})
-_URL_HASH_RE = re.compile(r'url\(\s*(["\']?)#([^)"\'\s]+)\1\s*\)', re.I)
+# Delegate strict SVG-namespace allowlist sanitization & XML attribute-only ID prefixing
+# to the shared `scripts/ve_svg_sanitize.py` module (single source of truth).
+_sanitize_svg_for_html = _svgsan.sanitize_svg_for_html
+_prefix_svg_ids = _svgsan.prefix_svg_ids
+
+_SAFE_STEP_NAME_RE = re.compile(r'^[A-Za-z0-9._-]+$')
+_SAFE_LANG_RE = re.compile(r'^[A-Za-z0-9_-]{1,24}$')
+_STANDALONE_STYLE_RE = re.compile(r'<style(?:\s+[^>]*)?>[^<]*svg\[data-ve-fig\][^<]*</style>', re.S)
 
 
-def _attr_local_name(attr_name: str) -> str:
-    if '}' in attr_name:
-        return attr_name.rsplit('}', 1)[-1]
-    if ':' in attr_name:
-        return attr_name.rsplit(':', 1)[-1]
-    return attr_name
-
-
-def _is_safe_svg_href(val: str) -> bool:
-    cleaned = re.sub(r'[\x00-\x1f\x7f]+', '', str(val or '')).strip()
-    low = cleaned.lower()
-    if not low:
-        return True
-    if low.startswith(('javascript:', 'vbscript:', 'data:text/html')):
-        return False
-    return cleaned.startswith('#') or low.startswith('data:image/')
-
-
-def _parse_svg_xml(svg: str) -> ET.Element | None:
-    if not isinstance(svg, str) or not svg.strip():
-        return None
-    cleaned = _XML_DECL_RE.sub('', svg).strip()
-    if not cleaned:
-        return None
-    try:
-        root = ET.fromstring(cleaned)
-    except ET.ParseError as exc:
-        if 'unbound prefix' in str(exc) and 'xlink:' in cleaned and 'xmlns:xlink' not in cleaned:
-            patched = re.sub(r'(<svg\b)', r'\1 xmlns:xlink="http://www.w3.org/1999/xlink"', cleaned, count=1)
-            try:
-                root = ET.fromstring(patched)
-            except ET.ParseError:
-                return None
-        else:
-            return None
-    if _local_tag(root).lower() != 'svg':
-        return None
-    return root
-
-
-def _sanitize_svg_for_html(svg: str) -> str:
-    """Parse SVG with XML ElementTree and strip dangerous tags, `on*` handlers, and unsafe URI schemes."""
-    root = _parse_svg_xml(svg)
-    if root is None:
-        return ''
-
-    def _clean_node(el: ET.Element) -> None:
-        for ch in list(el):
-            if _local_tag(ch).lower() in _UNSAFE_SVG_TAGS:
-                el.remove(ch)
-            else:
-                _clean_node(ch)
-        for k, v in list(el.attrib.items()):
-            lname = _attr_local_name(k).lower()
-            if lname.startswith('on'):
-                el.attrib.pop(k, None)
-            elif lname in ('href', 'src'):
-                if not _is_safe_svg_href(v):
-                    el.attrib.pop(k, None)
-
-    _clean_node(root)
-    return ET.tostring(root, encoding='unicode')
-
-
-def _prefix_svg_ids(svg: str, prefix: str) -> str:
-    """Prefix SVG element IDs and internal attribute references via XML ElementTree.
-
-    Rewrites ONLY element `id` attributes and `url(#...)` / `#...` references inside SVG
-    attributes (`href`, `xlink:href`, `mask`, `clip-path`, `fill`, `stroke`, `filter`,
-    `marker-*`, `style`), never touching literal `<text>` character data.
-    """
-    if not svg or not prefix:
-        return svg
-    root = _parse_svg_xml(svg)
-    if root is None:
-        return ''
-
-    def _rewrite_url(m: re.Match[str]) -> str:
-        quote, ident = m.group(1), m.group(2)
-        return f'url({quote}#{prefix}{ident}{quote})'
-
-    for el in root.iter():
-        for k, v in list(el.attrib.items()):
-            if not v:
-                continue
-            lname = _attr_local_name(k).lower()
-            if lname == 'id':
-                el.set(k, f'{prefix}{v}')
-            elif lname == 'href' and v.startswith('#') and len(v) > 1:
-                el.set(k, f'#{prefix}{v[1:]}')
-            elif lname in _URL_REF_ATTRS and 'url(' in v.lower():
-                updated = _URL_HASH_RE.sub(_rewrite_url, v)
-                if updated != v:
-                    el.set(k, updated)
-
-    return ET.tostring(root, encoding='unicode')
+def _strip_standalone_tokens_for_deck(svg_text: str) -> str:
+    """Remove standalone scoped token `<style>` from a deck-embedded SVG so the HTML theme toggle stays in control."""
+    if not svg_text or 'svg[data-ve-fig]' not in svg_text:
+        return svg_text
+    cleaned = _STANDALONE_STYLE_RE.sub('', svg_text)
+    cleaned = re.sub(r'\s+data-ve-fig="[^"]*"', '', cleaned, count=1)
+    return cleaned
 
 
 def _deck_tokens_and_fonts(palette: dict | None, inline_fonts: bool = True) -> tuple[str, str, str]:
@@ -1730,6 +1697,7 @@ _DECK_HTML = """<!doctype html>
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
+%(csp)s
 <title>%(title)s</title>
 <style>
 %(tokens)s
@@ -1896,8 +1864,11 @@ def build_steps_html(
             f'{esc_lbl}</button>'
         )
 
+    raw_lang = str(lang or 'en').strip()
+    safe_lang = _html.escape(raw_lang if _SAFE_LANG_RE.fullmatch(raw_lang) else 'en', quote=True)
     return _DECK_HTML % {
-        'lang': _html.escape(str(lang or 'en'), quote=True),
+        'lang': safe_lang,
+        'csp': _svgsan.HTML_CSP_META,
         'title': _html.escape(str(title or 'Diagram Steps'), quote=True),
         'initial_caption': _html.escape(initial_caption, quote=True),
         'tokens': tokens_css,
@@ -1932,6 +1903,7 @@ def render_steps(
     strict: bool = False,
     base_dir=None,
     lang: str | None = None,
+    labels: dict | None = None,
     quiet: bool = True,
     engine_fn=None,
     _pages=None,
@@ -1942,8 +1914,48 @@ def render_steps(
     through `<name>-step-N.*`, plus optional self-contained `<name>-steps.html` viewer and optional
     PowerPoint `<name>-steps.pptx` deck (`pptx=True`).
     """
-    spec_dict, _els, _src, eff_base = _load_spec_and_elements(spec, base_dir=base_dir)
-    active_ctx = ctx.copy() if ctx is not None else RenderContext.from_spec(spec_dict, base_dir=eff_base)
+    if (
+        not isinstance(name, str)
+        or not _SAFE_STEP_NAME_RE.fullmatch(name)
+        or name in ('.', '..')
+        or '..' in name
+    ):
+        raise ValueError(f"Invalid deck name {name!r}: must match ^[A-Za-z0-9._-]+$ without '..'")
+
+    out_path = _fsg.validate_no_symlink_path(out_dir, label='out_dir')
+
+    spec_dict, els, src_path, eff_base = _load_spec_and_elements(spec, base_dir=base_dir)
+    effective_spec = spec_dict
+    if lang:
+        bang = labels
+        if bang is None and src_path is not None:
+            lbl_file = _vc.file_nhan(src_path, lang)
+            if lbl_file.exists():
+                bang = _vc._load_labels(src_path, lang)
+        if bang:
+            t_els, t_cap, _thieu, _dai = _vc.dich(
+                src_path or pathlib.Path('diagram.json'),
+                lang,
+                els,
+                spec_dict.get('caption'),
+                bang=bang,
+            )
+            effective_spec = copy.deepcopy(spec_dict)
+            effective_spec['elements'] = t_els
+            for _k in ('extends', 'remove', 'dimBase'):
+                effective_spec.pop(_k, None)
+            if t_cap is not None:
+                effective_spec['caption'] = t_cap
+            if isinstance(effective_spec.get('title'), str) and effective_spec['title'] in bang:
+                effective_spec['title'] = bang[effective_spec['title']]
+            if isinstance(effective_spec.get('steps'), list):
+                for st_item in effective_spec['steps']:
+                    if isinstance(st_item, dict):
+                        for fk in ('title', 'notes'):
+                            if isinstance(st_item.get(fk), str) and st_item[fk] in bang:
+                                st_item[fk] = bang[st_item[fk]]
+
+    active_ctx = ctx.copy() if ctx is not None else RenderContext.from_spec(effective_spec, base_dir=eff_base)
     if svg_only is not None:
         active_ctx = active_ctx.copy(svg_only=bool(svg_only))
     if standalone:
@@ -1978,7 +1990,7 @@ def render_steps(
             raise ValueError(f"animate mode '{anim_mode}' is not valid. Use: {', '.join(ANIMATE_MODES)}")
 
     step_specs = build_step_specs(
-        spec,
+        effective_spec,
         dim_future=dim_future,
         highlight_current=highlight_current,
         show_header=show_header,
@@ -1986,7 +1998,6 @@ def render_steps(
         base_dir=eff_base,
     )
 
-    out_path = pathlib.Path(out_dir).resolve()
     out_path.mkdir(parents=True, exist_ok=True)
     # Step specs already have layout frozen; render each step without re-running DAG auto-layout
     step_ctx = active_ctx.copy(layout=None)
@@ -2015,13 +2026,14 @@ def render_steps(
                     step_count=ss.total,
                 )
                 svg_file = out_path / f'{step_name}.svg'
-                svg_file.write_text(svg_text, encoding='utf-8')
+                _fsg.atomic_write_text_nofollow(svg_file, svg_text)
                 rec['svg'] = svg_text
             results.append({
                 'step': ss.step,
                 'total': ss.total,
                 'title': ss.title,
                 'subtitle': ss.subtitle,
+                'notes': ss.notes,
                 'name': step_name,
                 'ok': bool(rec.get('ok')),
                 'width': rec.get('width'),
@@ -2060,17 +2072,21 @@ def render_steps(
                     pass
 
     deck_path: pathlib.Path | None = None
-    deck_title = str(spec_dict.get('title') or name)
+    deck_title = str(effective_spec.get('title') or name)
     if html_deck:
+        deck_slides = [
+            {**sr, 'svg': _strip_standalone_tokens_for_deck(sr.get('svg') or '')}
+            for sr in step_results
+        ]
         deck_html = build_steps_html(
-            step_results,
+            deck_slides,
             title=deck_title,
             palette=step_ctx.palette,
             lang=lang or 'en',
             max_width=max(step_ctx.cot + 66, 920),
         )
         deck_path = out_path / f'{name}-steps.html'
-        deck_path.write_text(deck_html, encoding='utf-8')
+        _fsg.atomic_write_text_nofollow(deck_path, deck_html)
 
     all_ok = all(r['ok'] for r in step_results)
     result = {

@@ -9,6 +9,7 @@ from __future__ import annotations
 import base64
 import copy
 import html as _html
+import inspect
 import json
 import math
 import mimetypes
@@ -21,6 +22,8 @@ import time
 from urllib.parse import unquote, urlparse
 
 import ve_core as _vc
+import ve_fs_guard as _fsg
+import ve_svg_sanitize as _svgsan
 from ve_core import (
     CANH_CHU,
     CANH_NEN,
@@ -117,13 +120,21 @@ _BUNDLE_ROUTE_PATHS = frozenset({
     '/ve_cli/_bundles/ve.bundle.js',
 })
 
+_ALLOWED_WEB_PREFIXES: tuple[str, ...] = (
+    '/assets/',
+    '/dist/',
+    '/node_modules/@excalidraw/',
+)
+
 
 def _phuc_vu(pg, *, bundle_dir=None):
-    """Serve repo files (Excalidraw bundle, fonts, tokens) via route interception (no local HTTP port).
+    """Serve allowlisted repo web assets (Excalidraw bundle, fonts, tokens) via route interception.
 
-    Bundle requests (`/.cache/{ve,exca}.bundle.js` and `/ve_cli/_bundles/{ve,exca}.bundle.js`)
-    are resolved from `bundle_dir` (or `eng.resolve_bundle_dir()` when omitted) BEFORE falling
-    back to `ROOT`, enabling external `VE_BUNDLE_DIR` and XDG user-cache directories seamlessly.
+    Intercepts ALL requests (`**/*`):
+      - Allows inline `data:` URLs (`route.continue_()`).
+      - Aborts ALL non-`http://ve.local/` origins (`route.abort('blockedbyclient')`) to block SSRF.
+      - Serves ONLY resolved bundle routes and `_ALLOWED_WEB_PREFIXES` under `ROOT`,
+        reading every file via `ve_fs_guard.open_readonly_nofollow()` after confinement verification.
     """
     goc = ROOT.resolve()
     if bundle_dir is not None:
@@ -140,30 +151,86 @@ def _phuc_vu(pg, *, bundle_dir=None):
             env_dir = os.environ.get('VE_BUNDLE_DIR', '').strip()
             eff_bundle_dir = pathlib.Path(env_dir).expanduser().resolve() if env_dir else (goc / '.cache').resolve()
 
+    bundle_route_paths = set(_BUNDLE_ROUTE_PATHS)
+    try:
+        rel_b = eff_bundle_dir.relative_to(goc).as_posix().strip('/')
+        if rel_b and rel_b != '.':
+            bundle_route_paths.add(f'/{rel_b}/ve.bundle.js')
+            bundle_route_paths.add(f'/{rel_b}/exca.bundle.js')
+    except ValueError:
+        pass
+
     def tra(route):
-        url_path = unquote(urlparse(route.request.url).path)
-        if url_path in _BUNDLE_ROUTE_PATHS:
-            cand = eff_bundle_dir / pathlib.Path(url_path).name
-            if cand.is_file():
-                route.fulfill(body=cand.read_bytes(), content_type='text/javascript')
-                return
-        f = (goc / url_path.lstrip('/')).resolve()
-        if f.is_file() and goc in f.parents:
-            kieu = mimetypes.guess_type(f.name)[0] or 'application/octet-stream'
-            if f.suffix in ('.js', '.mjs'):
-                kieu = 'text/javascript'
-            route.fulfill(body=f.read_bytes(), content_type=kieu)
-        else:
+        url = str(route.request.url or '')
+        if url.lower().startswith('data:'):
+            route.continue_()
+            return
+        if not url.startswith(GOC_WEB + '/'):
+            route.abort('blockedbyclient')
+            return
+
+        raw_path = unquote(urlparse(url).path)
+        if '\x00' in raw_path or '\\' in raw_path:
             route.fulfill(status=404, body='')
-    pg.route(GOC_WEB + '/**', tra)
+            return
+        parts: list[str] = []
+        for seg in raw_path.split('/'):
+            if seg in ('', '.'):
+                continue
+            if seg == '..':
+                route.fulfill(status=404, body='')
+                return
+            parts.append(seg)
+        norm_path = '/' + '/'.join(parts)
+
+        if norm_path in bundle_route_paths and parts:
+            fname = parts[-1]
+            body = None
+            try:
+                safe_cand = _fsg.resolve_confined_path(
+                    fname, base_dir=eff_bundle_dir, root_dir=eff_bundle_dir, label='bundle'
+                )
+                body = _fsg.open_readonly_nofollow(safe_cand)
+            except (ValueError, OSError):
+                body = None
+            if body is None:
+                try:
+                    safe_root_b = _fsg.resolve_confined_path(
+                        norm_path.lstrip('/'), base_dir=goc, root_dir=goc, label='bundle'
+                    )
+                    body = _fsg.open_readonly_nofollow(safe_root_b)
+                except (ValueError, OSError):
+                    body = None
+            if body is not None:
+                route.fulfill(body=body, content_type='text/javascript')
+                return
+            route.fulfill(status=404, body='')
+            return
+
+        if not any(norm_path.startswith(pfx) for pfx in _ALLOWED_WEB_PREFIXES):
+            route.fulfill(status=404, body='')
+            return
+
+        try:
+            safe_f = _fsg.resolve_confined_path(
+                norm_path.lstrip('/'), base_dir=goc, root_dir=goc, label='web asset'
+            )
+            body = _fsg.open_readonly_nofollow(safe_f)
+        except (ValueError, OSError):
+            route.fulfill(status=404, body='')
+            return
+
+        kieu = mimetypes.guess_type(safe_f.name)[0] or 'application/octet-stream'
+        if safe_f.suffix in ('.js', '.mjs'):
+            kieu = 'text/javascript'
+        route.fulfill(body=body, content_type=kieu)
+
+    pg.route('**/*', tra)
+    return tra
 
 
 # ───────────────────────── browser JS & HTML templates ─────────────────────────
-JS_INIT_RENDERER = """async () => {
-  await document.fonts.load("400 16px Nunito", 'Ăâề đư 100');
-  await document.fonts.ready;
-  window.__ve_render = async (sk, raw, files) => {
-    const F = window.__FF.Nunito, M = window.__FF.Cascadia;
+_JS_RENDER_BODY = """const F = window.__FF.Nunito, M = window.__FF.Cascadia;
     const skGroups = {}, skCustom = {};
     for (const e of sk) {
       if (e.type === 'text') e.fontFamily = e._mono ? M : F;
@@ -172,57 +239,49 @@ JS_INIT_RENDERER = """async () => {
       if (e.id && e.customData) skCustom[e.id] = e.customData;
       delete e._mono;
     }
-    const els = window.__conv(sk, {regenerateIds: false});
-    for (const e of els) {
+    const convEls = window.__conv(sk, {regenerateIds: false});
+    for (const e of convEls) {
       if ((!e.groupIds || !e.groupIds.length) && e.id && skGroups[e.id]) e.groupIds = [...skGroups[e.id]];
       if (!e.customData && e.id && skCustom[e.id]) e.customData = Object.assign({}, skCustom[e.id]);
     }
     const base = {angle: 0, groupIds: [], frameId: null, boundElements: null, link: null, locked: false,
                   isDeleted: false, version: 1, fillStyle: 'solid', strokeStyle: 'solid', opacity: 100,
                   backgroundColor: 'transparent', roundness: null};
-    raw.forEach((r, i) => { const k = r._k; delete r._k;
-      const o = Object.assign({}, base, r, {id: 'ic' + i});
-      if (o.type === 'line' || o.type === 'arrow') { o.lastCommittedPoint = null; o.startArrowhead = o.startArrowhead || null;
-        o.endArrowhead = o.type === 'arrow' ? (o.endArrowhead || 'arrow') : null; }
-      els.push(o); });
+    const rawUnder = [], rawOver = [];
+    raw.forEach((r, i) => {
+      const isUnder = Boolean(r.under || r._under);
+      const rc = Object.assign({}, r);
+      delete rc._k; delete rc.under; delete rc._under;
+      const o = Object.assign({}, base, rc, {id: '_ic_' + i});
+      if (o.type === 'text') { o.fontFamily = o._mono ? M : F; }
+      delete o._mono;
+      if (o.type === 'line' || o.type === 'arrow') {
+        o.lastCommittedPoint = null;
+        o.startArrowhead = o.startArrowhead === undefined ? null : o.startArrowhead;
+        o.endArrowhead = o.type === 'arrow' ? (o.endArrowhead === undefined ? 'arrow' : o.endArrowhead) : null;
+      }
+      (isUnder ? rawUnder : rawOver).push(o);
+    });
+    const els = rawUnder.concat(convEls, rawOver);
     els.forEach((e, i) => { e.seed = 1000 + i * 37; e.versionNonce = 1; e.updated = 1; });
     const hasFiles = files && Object.keys(files).length > 0;
     const svg = await window.__toSvg({elements: els, appState: {exportBackground: false, exportPadding: 16}, files: hasFiles ? files : null});
-    return {els, svg: svg.outerHTML};
-  };
-  return true;
-}"""
+    return {els, svg: svg.outerHTML};"""
 
-JS = """async ([sk, raw, files]) => {
+JS_INIT_RENDERER = f"""async () => {{
+  await document.fonts.load("400 16px Nunito", 'Ăâề đư 100');
+  await document.fonts.ready;
+  window.__ve_render = async (sk, raw, files) => {{
+    {_JS_RENDER_BODY}
+  }};
+  return true;
+}}"""
+
+JS = f"""async ([sk, raw, files]) => {{
   if (window.__ve_render) return await window.__ve_render(sk, raw, files);
   await document.fonts.load("400 16px Nunito", 'Ăâề đư 100'); await document.fonts.ready;
-  const F = window.__FF.Nunito, M = window.__FF.Cascadia;
-  const skGroups = {}, skCustom = {};
-  for (const e of sk) {
-    if (e.type === 'text') e.fontFamily = e._mono ? M : F;
-    if (e.label) e.label.fontFamily = F;
-    if (e.id && e.groupIds && e.groupIds.length) skGroups[e.id] = e.groupIds;
-    if (e.id && e.customData) skCustom[e.id] = e.customData;
-    delete e._mono;
-  }
-  const els = window.__conv(sk, {regenerateIds: false});
-  for (const e of els) {
-    if ((!e.groupIds || !e.groupIds.length) && e.id && skGroups[e.id]) e.groupIds = [...skGroups[e.id]];
-    if (!e.customData && e.id && skCustom[e.id]) e.customData = Object.assign({}, skCustom[e.id]);
-  }
-  const base = {angle: 0, groupIds: [], frameId: null, boundElements: null, link: null, locked: false,
-                isDeleted: false, version: 1, fillStyle: 'solid', strokeStyle: 'solid', opacity: 100,
-                backgroundColor: 'transparent', roundness: null};
-  raw.forEach((r, i) => { const k = r._k; delete r._k;
-    const o = Object.assign({}, base, r, {id: 'ic' + i});
-    if (o.type === 'line' || o.type === 'arrow') { o.lastCommittedPoint = null; o.startArrowhead = o.startArrowhead || null;
-      o.endArrowhead = o.type === 'arrow' ? (o.endArrowhead || 'arrow') : null; }
-    els.push(o); });
-  els.forEach((e, i) => { e.seed = 1000 + i * 37; e.versionNonce = 1; e.updated = 1; });
-  const hasFiles = files && Object.keys(files).length > 0;
-  const svg = await window.__toSvg({elements: els, appState: {exportBackground: false, exportPadding: 16}, files: hasFiles ? files : null});
-  return {els, svg: svg.outerHTML};
-}"""
+  {_JS_RENDER_BODY}
+}}"""
 
 XEM_SHELL = """<!doctype html><html data-theme="light"><meta charset="utf-8">
 <link rel="stylesheet" href="/dist/assets/tokens.css"><link rel="stylesheet" href="/assets/fonts/fonts.css">
@@ -257,9 +316,12 @@ def embed_standalone_tokens(svg, pal=None, *, ctx: RenderContext | None = None):
         parts += [f'--{k}:{v[idx]}' for k, v in T.FILL_TOKENS.items()]
         return ';'.join(parts)
 
-    css = (f'svg[data-ve-fig]{{{_vars(0)}}}'
-           f'@media (prefers-color-scheme:dark){{svg[data-ve-fig]{{{_vars(1)}}}}}'
-           f'[data-theme="dark"] svg[data-ve-fig],svg[data-ve-fig][data-theme="dark"]{{{_vars(1)}}}')
+    light_vars = _vars(0)
+    dark_vars = _vars(1)
+    css = (f'svg[data-ve-fig]{{{light_vars}}}'
+           f'@media (prefers-color-scheme:dark){{svg[data-ve-fig]{{{dark_vars}}}}}'
+           f'[data-theme="light"] svg[data-ve-fig],svg[data-ve-fig][data-theme="light"]{{{light_vars}}}'
+           f'[data-theme="dark"] svg[data-ve-fig],svg[data-ve-fig][data-theme="dark"]{{{dark_vars}}}')
     pal_css = VS.palette_css(active_pal, scoped_svg=True)
     if pal_css:
         css += pal_css
@@ -293,8 +355,11 @@ def mask_rects_to_paths(svg):
 
 _TEXT_G_RE = re.compile(r'<g((?: [\w-]+="[^"]*")*?) transform="translate\(([-\d.e]+) ([-\d.e]+)\) rotate\(0 [^)]*\)"'
                         r'((?: [\w-]+="[^"]*")*)>((?:<text\b[^>]*>.*?</text>)+)</g>', re.S)
-_CODE_G_RE = re.compile(r'<g stroke-linecap="round" transform="translate\(([-\d.e]+) ([-\d.e]+)\) rotate\(0 ([-\d.e]+) ([-\d.e]+)\)">'
-                        r'(?=<path[^>]*fill="var\(--pre-bg\)")')
+_CODE_G_RE = re.compile(
+    r'<g\b([^>]*?)transform="translate\(([-\d.e]+) ([-\d.e]+)\) rotate\(0 ([-\d.e]+) ([-\d.e]+)\)"([^>]*)>'
+    r'(?=<path\b([^>]*fill="var\(--pre-bg\)"[^>]*)>)'
+)
+_OPACITY_ATTR_RE = re.compile(r'\b(?:fill-|stroke-)?opacity="([-\d.e]+)"', re.I)
 
 
 def code_bg_rects(svg):
@@ -308,7 +373,19 @@ def code_bg_rects(svg):
         return f'<g{m.group(1)}{m.group(4)}>' + re.sub(r'<text\b[^>]*>', lambda k: move(k.group(0)), m.group(5)) + '</g>'
 
     def rect(m):
-        x, y, w, h = float(m.group(1)), float(m.group(2)), 2 * float(m.group(3)), 2 * float(m.group(4))
+        g_attrs = m.group(1) + ' ' + m.group(6)
+        p_attrs = m.group(7)
+        if 'stroke-linecap="round"' not in g_attrs:
+            return m.group(0)
+        for om in _OPACITY_ATTR_RE.finditer(g_attrs + ' ' + p_attrs):
+            try:
+                if float(om.group(1)) < 1.0:
+                    return m.group(0)
+            except ValueError:
+                pass
+        x, y, w, h = float(m.group(2)), float(m.group(3)), 2 * float(m.group(4)), 2 * float(m.group(5))
+        if w <= 16 or h <= 16:
+            return m.group(0)
         return (f'<rect x="{x + 8:g}" y="{y + 8:g}" width="{w - 16:g}" height="{h - 16:g}" rx="8" '
                 f'fill="var(--pre-bg)"></rect>' + m.group(0))
     return _CODE_G_RE.sub(rect, _TEXT_G_RE.sub(text_abs, svg))
@@ -367,8 +444,10 @@ def _font_css():
                   + base64.b64encode((d / m.group(1)).read_bytes()).decode() + ')', css)
 
 
+_SAFE_LANG_RE = re.compile(r'^[A-Za-z0-9_-]{1,24}$')
+
 TRANG = """<!doctype html><html lang="%(lang)s"><head><meta charset="utf-8">
-<meta name="viewport" content="width=device-width,initial-scale=1"><title>%(title)s</title>
+<meta name="viewport" content="width=device-width,initial-scale=1">%(csp)s<title>%(title)s</title>
 <style>%(tokens)s%(palette)s
 %(fonts)s
 body{margin:0;background:var(--bg);color:var(--ink);font-family:Nunito,system-ui,sans-serif;line-height:1.5}
@@ -385,19 +464,49 @@ figcaption b{color:var(--ink)}
 </main></body></html>"""
 
 
+def _inject_svg_max_width(svg: str, w: float) -> str:
+    if not svg:
+        return ''
+    m_svg = re.match(r'^<svg\b([^>]*)(/?)>', svg)
+    if not m_svg:
+        return svg
+    attrs, self_close = m_svg.group(1), m_svg.group(2)
+    if re.search(r'\bstyle="', attrs):
+        attrs = re.sub(
+            r'\bstyle="([^"]*)"',
+            lambda mm: f'style="max-width:{w:.0f}px;{mm.group(1)}"',
+            attrs,
+            count=1,
+        )
+    else:
+        attrs = f' style="max-width:{w:.0f}px"{attrs}'
+    return f'<svg{attrs}{self_close}>' + svg[m_svg.end():]
+
+
 def trang(hinh, out, title, caption, lang, pal=None, *, ctx: RenderContext | None = None):
-    """One self-contained HTML page holding every rendered figure, each with prefixed SVG IDs."""
+    """One self-contained HTML page holding every rendered figure, sanitized & with prefixed SVG IDs."""
     active_pal = pal if pal is not None else (ctx.palette if ctx is not None else default_palette())
     cot_val = ctx.cot if ctx is not None else COT
     pal_css = VS.palette_css(active_pal)
+    raw_lang = str(lang or 'vi').strip()
+    safe_lang = _html.escape(raw_lang if _SAFE_LANG_RE.fullmatch(raw_lang) else 'vi', quote=True)
     figs = []
     for n, (ten, svg, w, cap) in enumerate(hinh, 1):
-        svg = re.sub(r'(\bid="|url\(#|href="#)', lambda m, n=n: f'{m.group(1)}h{n}-', svg)
-        svg = svg.replace('<svg ', f'<svg style="max-width:{w:.0f}px" ', 1)
-        nhan = f'<b>{"Hình" if lang == "vi" else "Figure"} {n}.</b> ' + _html.escape(cap) if cap else ''
-        figs.append(f'<figure id="{_html.escape(ten)}">{svg}' + (f'<figcaption>{nhan}</figcaption>' if nhan else '') + '</figure>')
-    head = (f'<h1>{_html.escape(title)}</h1>\n' if title else '') + (f'<p class="lead">{_html.escape(caption)}</p>\n' if caption else '')
-    return TRANG % {'lang': lang, 'title': _html.escape(title or out.stem), 'col': cot_val + 66,
+        svg_safe = _svgsan.sanitize_svg_for_html(str(svg or ''))
+        svg_prefixed = _svgsan.prefix_svg_ids(svg_safe, f'h{n}-') if svg_safe else ''
+        svg_styled = _inject_svg_max_width(svg_prefixed, float(w)) if svg_prefixed else ''
+        nhan = f'<b>{"Hình" if safe_lang == "vi" else "Figure"} {n}.</b> ' + _html.escape(str(cap), quote=True) if cap else ''
+        figs.append(
+            f'<figure id="{_html.escape(str(ten), quote=True)}">{svg_styled}'
+            + (f'<figcaption>{nhan}</figcaption>' if nhan else '')
+            + '</figure>'
+        )
+    head = (
+        (f'<h1>{_html.escape(str(title), quote=True)}</h1>\n' if title else '')
+        + (f'<p class="lead">{_html.escape(str(caption), quote=True)}</p>\n' if caption else '')
+    )
+    return TRANG % {'lang': safe_lang, 'csp': _svgsan.HTML_CSP_META_NOSCRIPT,
+                    'title': _html.escape(str(title or out.stem), quote=True), 'col': cot_val + 66,
                     'tokens': (ROOT / 'dist' / 'assets' / 'tokens.css').read_text(encoding='utf-8'),
                     'palette': ('\n' + pal_css) if pal_css else '',
                     'fonts': _font_css(), 'head': head, 'figs': '\n'.join(figs)}
@@ -538,9 +647,17 @@ def kiem_tra(*, engine_fn=None):
         with sync_playwright() as p:
             _launch(p).close()
         dong(True, 'a browser starts (Playwright Chromium, else the installed Chrome or Edge)')
-    except Loi:
-        dong(False, 'no browser: Playwright has no Chromium and no Chrome or Edge is installed',
-             f'{sys.executable} -m playwright install chromium')
+    except Loi as e:
+        msg = str(e)
+        if 'could not start' in msg or 'sandbox' in msg.lower():
+            clean = msg[2:] if msg.startswith('✗ ') else msg
+            lines = [ln.strip() for ln in clean.splitlines() if ln.strip()]
+            first = lines[0] if lines else 'The browser is installed but could not start'
+            hint = lines[1] if len(lines) > 1 else 'run rendering outside the restricted sandbox'
+            dong(False, first, hint)
+        else:
+            dong(False, 'no browser: Playwright has no Chromium and no Chrome or Edge is installed',
+                 f'{sys.executable} -m playwright install chromium')
     except Exception as e:
         dong(False, f'Chromium does not start: {str(e)[:200]}',
              f'{sys.executable} -m playwright install --with-deps chromium   (Linux: needs sudo for system libraries)')
@@ -602,6 +719,7 @@ def ve(pg, base, ten, els, ra, strat=None, nguon=None, them_nhac=(), *,
     svg = code_bg_rects(mask_rects_to_paths(svg))
     if active.is_sketch:
         svg = digits_to_tspans(svg)
+    static_svg = svg
     if anim_mode:
         import ve_story as _vstory
         svg = _vstory.animate_svg(svg, mode=anim_mode)
@@ -641,7 +759,7 @@ def ve(pg, base, ten, els, ra, strat=None, nguon=None, them_nhac=(), *,
           document.documentElement.dataset.theme = 'light';
           await document.fonts.ready;
           await new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r)));
-        }""", [svg, pal_css, layout_css])
+        }""", [static_svg, pal_css, layout_css])
         do = preview_pg.evaluate(DO)
         if not active.svg_only:
             preview_pg.locator('#fig').screenshot(path=str(ra / f'{ten}-light.png'), omit_background=active.transparent_png)
@@ -663,7 +781,7 @@ def ve(pg, base, ten, els, ra, strat=None, nguon=None, them_nhac=(), *,
         try:
             pg.set_viewport_size({'width': cot_val + 66, 'height': 400})
             pg.goto(f'{base}/__xem.html?{ten}')
-            pg.evaluate("s => { document.getElementById('k').innerHTML = s }", svg)
+            pg.evaluate("s => { document.getElementById('k').innerHTML = s }", static_svg)
             pg.evaluate("""async () => {
               await Promise.all([
                 document.fonts.load("16px 'Patrick Hand'"),
@@ -766,7 +884,7 @@ def _validate_spec_with_libs(spec, ve_mod, *, strict_keys=False, base_dir=None, 
 def _prepare_spec(src, co, cli_col, cli_pal, lang, strict, *,
                   scale: float = 1.0, svg_only: bool = False, libs=None,
                   base_ctx: RenderContext | None = None, schema_mod=None,
-                  preloaded_spec: dict | None = None):
+                  preloaded_spec: dict | None = None, compile_spec: bool = True):
     """Single-pass JSON parse + schema validation + `nap` + `dung` completely without Chromium."""
     schema_warns = []
     ve_mod = schema_mod if schema_mod is not None else _vc
@@ -822,7 +940,7 @@ def _prepare_spec(src, co, cli_col, cli_pal, lang, strict, *,
                 them_nhac.append(
                     f"{len(chua)} labels in {file_nhan(src, lang).name} still have untranslated Vietnamese text: "
                     + ', '.join(f'“{t[:24]}”' for t in chua[:4]) + (' …' if len(chua) > 4 else ''))
-        precomputed = dung(els, ctx=job_ctx)
+        precomputed = dung(els, ctx=job_ctx) if compile_spec else None
         return {
             'ok': True, 'src': src, 'spec': spec, 'els': els, 'cap': cap, 'labels': bang,
             'ctx': job_ctx, 'strat': strat, 'nguon': nguon, 'them_nhac': them_nhac,
@@ -897,15 +1015,17 @@ def _watch_deps(src, lang=None, seen=None, cli_palette=None):
     except Exception:
         return seen
     if isinstance(spec, dict):
-        if isinstance(spec.get('extends'), str):
-            _watch_deps(p.parent / spec['extends'], lang=None, seen=seen)
-        if isinstance(spec.get('source'), str):
-            seen.add((p.parent / spec['source']).resolve())
+        ext_val = spec.get('extends')
+        if isinstance(ext_val, str) and ext_val.strip():
+            _watch_deps(p.parent / ext_val.strip(), lang=None, seen=seen)
+        src_val = spec.get('source')
+        if isinstance(src_val, str) and src_val.strip():
+            seen.add((p.parent / src_val.strip()).resolve())
         pv = spec.get('palette')
-        if isinstance(pv, str) and pv not in VS.PALETTES:
-            pp = pathlib.Path(pv)
+        if isinstance(pv, str) and pv.strip() and pv.strip() not in VS.PALETTES:
+            pp = pathlib.Path(pv.strip())
             if not pp.is_file():
-                pp = p.parent / pv
+                pp = p.parent / pv.strip()
             if pp.is_file():
                 seen.add(pp.resolve())
     return seen
@@ -929,7 +1049,8 @@ def _init_browser_pages(bctx, base, eng, loi, *, cot: int = COT):
     else:
         slim_b = pathlib.Path(getattr(eng, 'VE_BUNDLE', ROOT / '.cache' / 've.bundle.js'))
         bdir = slim_b.parent
-    _phuc_vu(bctx, bundle_dir=bdir)
+    tra = _phuc_vu(bctx, bundle_dir=bdir)
+    bctx.route(base + '/**', tra)
     exca_pg = bctx.new_page()
     exca_pg.on('pageerror', lambda e: loi.append(str(e)))
     bundle_name = 've.bundle.js' if slim_b.is_file() else 'exca.bundle.js'
@@ -1191,6 +1312,49 @@ def _render_via_daemon_batch(jobs_targets, co, cli_col, cli_pal, lang, scale, sv
         return False, 0
 
     import ve_daemon as _vd
+
+    # Pre-check inline dict specs and single-spec --page metadata compatibility BEFORE sending RPCs
+    for src, _out, _ten, _job in jobs_targets:
+        if src in imported_specs:
+            sp_inline = imported_specs[src]
+            cli_pal_opt = co.get('--palette')
+            sp_pal_opt = sp_inline.get('palette') if isinstance(sp_inline, dict) else None
+            has_file_pal = (
+                (isinstance(cli_pal_opt, str) and bool(cli_pal_opt.strip()) and cli_pal_opt.strip() not in VS.PALETTES)
+                or (isinstance(sp_pal_opt, str) and bool(sp_pal_opt.strip()) and sp_pal_opt.strip() not in VS.PALETTES)
+            )
+            has_inline_unsupported = (
+                bool(eff_libs)
+                or bool(co.get('--source'))
+                or bool(isinstance(sp_inline, dict) and (sp_inline.get('source') or sp_inline.get('extends') or sp_inline.get('libs') or sp_inline.get('lib')))
+                or has_file_pal
+                or bool(lang)
+            )
+            if has_inline_unsupported:
+                print(
+                    '  • inline spec with external file/palette/source/lib/lang options is not supported in --daemon mode; '
+                    'falling back to direct render',
+                    file=sys.stderr,
+                )
+                return False, 0
+
+    single_page_title = co.get('--title') if (co.get('--page') and len(jobs_targets) == 1) else None
+    single_page_caption = co.get('--caption') if (co.get('--page') and len(jobs_targets) == 1) else None
+    if single_page_title is not None or single_page_caption is not None:
+        try:
+            sig_params = inspect.signature(_vd.render_via_daemon).parameters
+        except (TypeError, ValueError):
+            sig_params = {}
+        accepts_kw = any(p.kind == inspect.Parameter.VAR_KEYWORD for p in sig_params.values())
+        supports_title = accepts_kw or ('title' in sig_params)
+        supports_caption = accepts_kw or ('caption' in sig_params)
+        if (single_page_title is not None and not supports_title) or (single_page_caption is not None and not supports_caption):
+            print(
+                '  • --page with --title/--caption is not supported by daemon RPC; falling back to direct render',
+                file=sys.stderr,
+            )
+            return False, 0
+
     stream = out_stream if out_stream is not None else sys.stdout
     json_records = [] if json_mode else None
     all_ok = True
@@ -1231,11 +1395,23 @@ def _render_via_daemon_batch(jobs_targets, co, cli_col, cli_pal, lang, scale, sv
         )
         if eff_anim is not None:
             daemon_kw['animate'] = eff_anim
+        if page_opt is not None:
+            if single_page_title is not None:
+                daemon_kw['title'] = single_page_title
+            if single_page_caption is not None:
+                daemon_kw['caption'] = single_page_caption
         try:
             try:
                 resp = _vd.render_via_daemon(spec_arg, **daemon_kw)
             except TypeError as exc:
-                if 'animate' in daemon_kw and 'animate' in str(exc):
+                err_s = str(exc)
+                if ('title' in daemon_kw or 'caption' in daemon_kw) and ('title' in err_s or 'caption' in err_s):
+                    print(
+                        '  • --page with --title/--caption is not supported by daemon RPC; falling back to direct render',
+                        file=sys.stderr,
+                    )
+                    return False, 0
+                if 'animate' in daemon_kw and 'animate' in err_s:
                     daemon_kw.pop('animate', None)
                     resp = _vd.render_via_daemon(spec_arg, **daemon_kw)
                 else:
@@ -1623,8 +1799,10 @@ def _handle_steps_cli(targets_list, imported_specs, co, cli_col, cli_pal, lang, 
                     spec_dict['title'] = bang[spec_dict['title']]
                 if isinstance(spec_dict.get('steps'), list):
                     for st_item in spec_dict['steps']:
-                        if isinstance(st_item, dict) and isinstance(st_item.get('title'), str) and st_item['title'] in bang:
-                            st_item['title'] = bang[st_item['title']]
+                        if isinstance(st_item, dict):
+                            for fk in ('title', 'notes'):
+                                if isinstance(st_item.get(fk), str) and st_item[fk] in bang:
+                                    st_item[fk] = bang[st_item[fk]]
         job_ctx = job['ctx']
         eff_anim = _resolve_animate_mode(cli_animate, spec_dict)
 
@@ -1782,9 +1960,9 @@ def chay(co, specs, *, ctx: RenderContext | None = None, engine_fn=None, legacy_
     """
     sync_legacy = legacy_mod is not None and ctx is None
     cli_col = None
-    if co.get('--col'):
-        if not str(co['--col']).isdigit():
-            chet(f"--col takes a width in px, got '{co['--col']}'")
+    if co.get('--col') is not None:
+        if not str(co['--col']).isdigit() or int(co['--col']) < 100:
+            chet(f"--col takes a width in px >= 100, got '{co['--col']}'")
         cli_col = int(co['--col'])
         if sync_legacy:
             legacy_mod.COT = cli_col
@@ -2130,11 +2308,14 @@ def chay(co, specs, *, ctx: RenderContext | None = None, engine_fn=None, legacy_
     json_records = [] if json_mode else None
 
     # Pre-flight: parse JSON, validate schema, resolve `extends`, and run `dung` BEFORE launching Chromium!
+    # Skip redundant local `dung()` for file-based specs when dispatching to `--daemon`.
     if not watch_mode:
+        use_daemon = bool(co.get('--daemon')) and not dry_run
         jobs = [(src, out, ten, _prepare_spec(src, co, cli_col, cli_pal, lang, strict,
                                               scale=scale, svg_only=svg_only, libs=eff_libs,
                                               base_ctx=ctx, schema_mod=schema_mod,
-                                              preloaded_spec=imported_specs.get(src)))
+                                              preloaded_spec=imported_specs.get(src),
+                                              compile_spec=not (use_daemon and src not in imported_specs)))
                 for src, out, ten in targets_list]
         if dry_run:
             ok = True
@@ -2389,24 +2570,48 @@ def render_spec(spec, out_dir, *, name: str = 'figure', ctx: RenderContext | Non
         return {'ok': False, 'name': name, 'dryRun': dry_run, 'elements': 0,
                 'errors': [msg], 'warnings': [], 'svg': None, 'outputs': {}, 'ctx': ctx or RenderContext()}
 
+    # Enforce root_dir confinement on file-based palette BEFORE schema/context probing
+    if root_dir is not None:
+        pv_raw = spec_dict.get('palette')
+        if isinstance(pv_raw, str) and pv_raw.strip() and pv_raw.strip() not in VS.PALETTES:
+            pal_base = eff_base if eff_base is not None else pathlib.Path(root_dir)
+            try:
+                safe_pal = _fsg.resolve_confined_path(
+                    pv_raw.strip(), base_dir=pal_base, root_dir=root_dir, label='palette'
+                )
+            except ValueError as exc:
+                fb_ctx = ctx.copy() if ctx is not None else RenderContext()
+                return {'ok': False, 'name': name, 'dryRun': dry_run, 'elements': 0,
+                        'style': fb_ctx.style, 'palette': fb_ctx.palette.get('name', 'default'),
+                        'errors': [str(exc)], 'warnings': [], 'svg': None, 'outputs': {}, 'ctx': fb_ctx}
+            if safe_pal.is_file():
+                spec_dict = dict(spec_dict, palette=str(safe_pal))
+
     eff_libs = list(ctx.libs) if ctx is not None else []
     schema_errs, schema_warns = _validate_spec_with_libs(
         spec_dict, _vc, strict_keys=strict, base_dir=eff_base, libs=eff_libs
     )
+    if schema_errs:
+        fb_ctx = ctx.copy() if ctx is not None else RenderContext()
+        return {'ok': False, 'name': name, 'dryRun': dry_run, 'elements': 0,
+                'style': fb_ctx.style, 'palette': fb_ctx.palette.get('name', 'default'),
+                'errors': schema_errs, 'warnings': schema_warns, 'svg': None, 'outputs': {}, 'ctx': fb_ctx}
+
     try:
-        active_ctx = ctx.copy() if ctx is not None else RenderContext.from_spec(spec_dict, base_dir=eff_base)
+        if ctx is not None:
+            active_ctx = ctx.copy()
+        else:
+            from_spec_kw: dict = {'base_dir': eff_base}
+            if 'root_dir' in inspect.signature(RenderContext.from_spec).parameters:
+                from_spec_kw['root_dir'] = root_dir
+            active_ctx = RenderContext.from_spec(spec_dict, **from_spec_kw)
         if standalone:
             active_ctx = active_ctx.copy(standalone_svg=True)
         eff_anim = _resolve_animate_mode(animate, spec_dict)
     except Loi as e:
         msg = str(e)[2:] if str(e).startswith('✗ ') else str(e)
         return {'ok': False, 'name': name, 'dryRun': dry_run, 'elements': 0,
-                'errors': schema_errs + [msg], 'warnings': schema_warns, 'svg': None, 'outputs': {}, 'ctx': ctx}
-
-    if schema_errs:
-        return {'ok': False, 'name': name, 'dryRun': dry_run, 'elements': 0,
-                'style': active_ctx.style, 'palette': active_ctx.palette.get('name', 'default'),
-                'errors': schema_errs, 'warnings': schema_warns, 'svg': None, 'outputs': {}, 'ctx': active_ctx}
+                'errors': [msg], 'warnings': schema_warns, 'svg': None, 'outputs': {}, 'ctx': ctx}
 
     try:
         built = build_spec(src_path if src_path is not None else spec_dict, ctx=active_ctx,
@@ -2423,21 +2628,57 @@ def render_spec(spec, out_dir, *, name: str = 'figure', ctx: RenderContext | Non
         if isinstance(source, tuple) and len(source) == 2:
             nguon = source
         else:
-            fp = pathlib.Path(source)
+            if root_dir is not None:
+                src_base = eff_base if eff_base is not None else pathlib.Path(root_dir)
+                try:
+                    fp = _fsg.resolve_confined_path(source, base_dir=src_base, root_dir=root_dir, label='source')
+                except ValueError as exc:
+                    return {'ok': False, 'name': name, 'dryRun': dry_run, 'elements': 0,
+                            'style': active_ctx.style, 'palette': active_ctx.palette.get('name', 'default'),
+                            'errors': [str(exc)], 'warnings': built['warnings'],
+                            'svg': None, 'outputs': {}, 'ctx': active_ctx}
+            else:
+                fp = pathlib.Path(source)
             if not fp.is_file():
                 return {'ok': False, 'name': name, 'dryRun': dry_run, 'elements': 0,
                         'style': active_ctx.style, 'palette': active_ctx.palette.get('name', 'default'),
                         'errors': [f'source file not found: {source}'], 'warnings': built['warnings'],
                         'svg': None, 'outputs': {}, 'ctx': active_ctx}
-            nguon = (fp.read_text(encoding='utf-8', errors='replace'), fp.name)
-    elif spec_dict.get('source') and eff_base is not None:
-        fp = eff_base / spec_dict['source']
+            try:
+                src_bytes = _fsg.open_readonly_nofollow(fp) if root_dir is not None else fp.read_bytes()
+            except (ValueError, OSError) as exc:
+                return {'ok': False, 'name': name, 'dryRun': dry_run, 'elements': 0,
+                        'style': active_ctx.style, 'palette': active_ctx.palette.get('name', 'default'),
+                        'errors': [str(exc)], 'warnings': built['warnings'],
+                        'svg': None, 'outputs': {}, 'ctx': active_ctx}
+            nguon = (src_bytes.decode('utf-8', errors='replace'), fp.name)
+    elif spec_dict.get('source') and (eff_base is not None or root_dir is not None):
+        if root_dir is not None:
+            src_base = eff_base if eff_base is not None else pathlib.Path(root_dir)
+            try:
+                fp = _fsg.resolve_confined_path(
+                    spec_dict['source'], base_dir=src_base, root_dir=root_dir, label='source'
+                )
+            except ValueError as exc:
+                return {'ok': False, 'name': name, 'dryRun': dry_run, 'elements': 0,
+                        'style': active_ctx.style, 'palette': active_ctx.palette.get('name', 'default'),
+                        'errors': [str(exc)], 'warnings': built['warnings'],
+                        'svg': None, 'outputs': {}, 'ctx': active_ctx}
+        else:
+            fp = eff_base / spec_dict['source']
         if not fp.is_file():
             return {'ok': False, 'name': name, 'dryRun': dry_run, 'elements': 0,
                     'style': active_ctx.style, 'palette': active_ctx.palette.get('name', 'default'),
                     'errors': [f'source file not found: {fp}'], 'warnings': built['warnings'],
                     'svg': None, 'outputs': {}, 'ctx': active_ctx}
-        nguon = (fp.read_text(encoding='utf-8', errors='replace'), fp.name)
+        try:
+            src_bytes = _fsg.open_readonly_nofollow(fp) if root_dir is not None else fp.read_bytes()
+        except (ValueError, OSError) as exc:
+            return {'ok': False, 'name': name, 'dryRun': dry_run, 'elements': 0,
+                    'style': active_ctx.style, 'palette': active_ctx.palette.get('name', 'default'),
+                    'errors': [str(exc)], 'warnings': built['warnings'],
+                    'svg': None, 'outputs': {}, 'ctx': active_ctx}
+        nguon = (src_bytes.decode('utf-8', errors='replace'), fp.name)
 
     if dry_run:
         sk, raw, hinh, lint_arrows, goc = built['precomputed']

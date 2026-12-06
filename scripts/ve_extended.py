@@ -1128,8 +1128,8 @@ def m_gantt(e, ctx):
                 out.append({'t': 'text', 'x': mx + md / 2 + 8, 'y': my - 8, 'text': str(ms_txt),
                             'size': 13, 'color': 'ink' if tc == 'warn' else tc})
         else:
-            bx = tx_of(ts_v)
-            bx2 = tx_of(te_v)
+            bx = max(chart_x, min(chart_x + chart_w - 16.0, tx_of(ts_v)))
+            bx2 = max(bx + 16.0, min(chart_x + chart_w, tx_of(te_v)))
             bw = max(16.0, bx2 - bx)
             bh = max(18.0, rh - 12.0)
             by = ry + (rh - bh) / 2.0
@@ -1660,7 +1660,10 @@ def m_donut(e, ctx):
                 out.append({'t': 'text', 'x': lg_x + 24, 'y': ry, 'text': disp, 'size': 14, 'color': 'ink'})
                 max_tw = max(max_tw, _est_w(disp, 14))
             tot_w = (lg_x + 24.0 + max_tw + 8.0) - x0
-            tot_h = max(tot_h, (lg_y0 + lg_h) - y0)
+            top_y = min(y0, lg_y0)
+            bot_y = max(y0 + tot_h, lg_y0 + lg_h)
+            y0 = top_y
+            tot_h = bot_y - top_y
         else:
             lg_x = x0
             lg_y = cy + r + 18.0

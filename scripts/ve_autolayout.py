@@ -184,15 +184,34 @@ def _ensure_default_dims(e: dict) -> None:
     if t == 'node' and e.get('preset'):
         _, entry = VC.resolve_preset(e['preset'])
         if entry:
-            t_pre, dw, dh, def_lab, _defs, _grp = entry
+            t_pre, dw, dh, def_lab, defs, _grp = entry
+            eff_sz = e.get('size', 16)
             eff_txt = e.get('text', def_lab)
-            etw = _est_text_w(eff_txt, e.get('size', 16))
+            eff_sub = e.get('sub')
+            etw = _est_text_w(eff_txt, eff_sz)
+            sub_sz = max(13, eff_sz - 3)
+            sub_tw = _est_text_w(eff_sub, sub_sz) if eff_sub else 0.0
+            max_tw = max(etw, sub_tw)
             el = max(1, str(eff_txt).count('\n') + 1)
-            below_t = t_pre in ('db', 'bucket', 'gateway', 'lb', 'rack', 'net', 'eip',
-                                'repo', 'lake', 'ledger', 'cluster', 'person')
+            sub_lines = (str(eff_sub).count('\n') + 1) if eff_sub else 0
+            eff_kind = e.get('kind', defs.get('kind'))
+            lp = e.get('labelPos')
+            if lp == 'inside':
+                below_t = False
+            elif lp == 'below':
+                below_t = True
+            elif t_pre == 'gateway':
+                below_t = eff_kind != 'gateway'
+            elif t_pre == 'bus':
+                below_t = eff_kind in ('socket', 'ipc')
+            else:
+                below_t = t_pre in ('db', 'bucket', 'lb', 'rack', 'net', 'eip',
+                                    'repo', 'lake', 'ledger', 'cluster', 'person')
             if t_pre != 'person':
-                e.setdefault('w', max(dw, round(etw + 38)) if (eff_txt and not below_t) else dw)
-            e.setdefault('h', max(dh, round(el * 16 * 1.35 + 24)) if (eff_txt and not below_t) else dh)
+                e.setdefault('w', max(dw, round(max_tw + 38)) if ((eff_txt or eff_sub) and not below_t) else dw)
+            txt_h = el * eff_sz * 1.35 + (sub_lines * sub_sz * 1.35 + 8 if eff_sub else 0)
+            extra_h = 30 if (t_pre == 'gateway' and eff_kind == 'gateway') else 24
+            e.setdefault('h', max(dh, round(txt_h + extra_h)) if ((eff_txt or eff_sub) and not below_t) else dh)
         return
 
     if t == 'box':
@@ -240,10 +259,16 @@ def _ensure_default_dims(e: dict) -> None:
 def _measure_node_bounds(e: dict, bung_fn, shapes):
     """Measure `(body_box, full_box)` of node `e` placed at `(0, 0)`."""
     probe = copy.deepcopy(e)
-    probe['x'] = 0
-    probe['y'] = 0
-    probe.pop('dx', None)
-    probe.pop('dy', None)
+    if probe.get('t') == 'group':
+        probe['dx'] = 0
+        probe['dy'] = 0
+        probe.pop('x', None)
+        probe.pop('y', None)
+    else:
+        probe['x'] = 0
+        probe['y'] = 0
+        probe.pop('dx', None)
+        probe.pop('dy', None)
     return VLAY._measure_expanded_bounds(probe, bung_fn, shapes)
 
 
@@ -802,7 +827,9 @@ def _estimate_canvas_bounds_with_zones(
                 px = py = float(pad_raw)
             px = float(f.get('padX', px))
             py = float(f.get('padY', py))
-            has_cloud_meta = bool(VLAY.CLOUD_ZONE_META.get(f.get('zone')))
+            eff_zone = VLAY.resolve_cloud_zone(f)
+            cmeta = VLAY.CLOUD_ZONE_META.get(eff_zone) or {}
+            has_cloud_meta = bool(cmeta)
             ft = f.get('t')
             head_title = f.get('title') or (f.get('text') if ft in ('k8s', 'state', 'c4', 'cloudzone') else None) or f.get('name')
             has_head = bool(head_title or f.get('icon') or f.get('logo') or f.get('sub') or f.get('tag')
@@ -816,7 +843,6 @@ def _estimate_canvas_bounds_with_zones(
             fy = min(b[1] for b in fulls) - pt
             fw = max(b[2] for b in fulls) + pr - fx
             fh = max(b[3] for b in fulls) + pb - fy
-            cmeta = VLAY.CLOUD_ZONE_META.get(f.get('zone')) or {}
             pill_txt = cmeta.get('pill') or ('ns' if ft == 'k8s' else '')
             pill_w = (len(pill_txt) * 13 * 0.62 + 24.0) if pill_txt else 0.0
             title_w = len(str(head_title or '')) * float(f.get('size', 16)) * 0.58 if head_title else 0.0
@@ -917,17 +943,19 @@ def _place_layered_components(
     """Compute coordinates & full bounding boxes for all components in a given orientation without mutating nodes."""
     global_rank: dict[str, int] = {}
     global_layer_pos: dict[str, int] = {}
+    global_comp: dict[str, int] = {}
     coords: dict[str, tuple[float, float]] = {}
     placed_full: dict[str, tuple[float, float, float, float]] = {}
 
     comp_cross_offset = pad
     comp_gap = max(node_gap + 44.0, 88.0)
 
-    for layers, c_rank in comp_plans:
+    for comp_idx, (layers, c_rank) in enumerate(comp_plans):
         for r, lay in enumerate(layers):
             for pos_i, nid in enumerate(lay):
                 global_rank[nid] = r
                 global_layer_pos[nid] = pos_i
+                global_comp[nid] = comp_idx
 
         n_ranks = len(layers)
         rank_primary = []
@@ -982,7 +1010,10 @@ def _place_layered_components(
             for i, nid in enumerate(lay):
                 g = geom[nid]
                 if nid in pinned_ids:
-                    px, py = float(node_map[nid]['x']), float(node_map[nid]['y'])
+                    if node_map[nid].get('t') == 'group':
+                        px, py = float(node_map[nid]['dx']), float(node_map[nid]['dy'])
+                    else:
+                        px, py = float(node_map[nid]['x']), float(node_map[nid]['y'])
                     full_box = (px - g['left_over'], py - g['top_over'],
                                 px - g['left_over'] + g['fw'], py - g['top_over'] + g['fh'])
                     placed_full[nid] = full_box
@@ -1010,7 +1041,7 @@ def _place_layered_components(
 
         comp_cross_offset = max(comp_max_cross, comp_cross_offset + max_cross_span) + comp_gap
 
-    return coords, placed_full, global_rank, global_layer_pos
+    return coords, placed_full, global_rank, global_layer_pos, global_comp
 
 
 def _place_edgeless(
@@ -1032,7 +1063,10 @@ def _place_edgeless(
     for nid in node_ids:
         g = geom[nid]
         if nid in pinned_ids:
-            px, py = float(node_map[nid]['x']), float(node_map[nid]['y'])
+            if node_map[nid].get('t') == 'group':
+                px, py = float(node_map[nid]['dx']), float(node_map[nid]['dy'])
+            else:
+                px, py = float(node_map[nid]['x']), float(node_map[nid]['y'])
             placed_full[nid] = (px - g['left_over'], py - g['top_over'],
                                 px - g['left_over'] + g['fw'], py - g['top_over'] + g['fh'])
             continue
@@ -1178,7 +1212,7 @@ def _prepare_dag_graph(out: list, bung_fn, shapes):
             _ensure_default_dims(e)
             node_map[nid] = e
             node_ids.append(nid)
-            if 'x' in e and 'y' in e:
+            if ('dx' in e and 'dy' in e) if e.get('t') == 'group' else ('x' in e and 'y' in e):
                 pinned_ids.add(nid)
 
     if not node_ids:
@@ -1302,13 +1336,13 @@ def choose_dag_orientation(
             is_lr=False, rank_gap=tb_gap, pad=lcfg['pad'], align=lcfg['align'],
         )
     else:
-        _, pf_lr, _, _ = _place_layered_components(
+        _, pf_lr, _, _, _ = _place_layered_components(
             prep['comp_plans'], prep['geom'], prep['node_map'], prep['pinned_ids'],
             prep['node_zone_sig'], prep['labeled_edges'],
             is_lr=True, base_rank_gap=lr_gap, node_gap=lcfg['nodeGap'],
             pad=lcfg['pad'], align=lcfg['align'], label_aware=label_aware,
         )
-        _, pf_tb, _, _ = _place_layered_components(
+        _, pf_tb, _, _, _ = _place_layered_components(
             prep['comp_plans'], prep['geom'], prep['node_map'], prep['pinned_ids'],
             prep['node_zone_sig'], prep['labeled_edges'],
             is_lr=False, base_rank_gap=tb_gap, node_gap=lcfg['nodeGap'],
@@ -1376,9 +1410,14 @@ def apply_dag_layout(
 
     def _apply_coords(coords: dict[str, tuple[float, float]]) -> None:
         for nid, (nx, ny) in coords.items():
-            node_map[nid]['x'] = nx
-            node_map[nid]['y'] = ny
-            if node_map[nid].get('t') != 'group':
+            if node_map[nid].get('t') == 'group':
+                node_map[nid]['dx'] = nx
+                node_map[nid]['dy'] = ny
+                node_map[nid].pop('x', None)
+                node_map[nid].pop('y', None)
+            else:
+                node_map[nid]['x'] = nx
+                node_map[nid]['y'] = ny
                 node_map[nid].pop('dx', None)
                 node_map[nid].pop('dy', None)
 
@@ -1448,12 +1487,12 @@ def apply_dag_layout(
         min_fs = _estimate_min_font_size(out)
         tb_gap = rank_gap if rank_gap_explicit else _AUTO_TB_DEFAULT_RANK_GAP
 
-        c_lr, pf_lr, gr_lr, glp_lr = _place_layered_components(
+        c_lr, pf_lr, gr_lr, glp_lr, gc_lr = _place_layered_components(
             comp_plans, geom, node_map, pinned_ids, node_zone_sig, labeled_edges,
             is_lr=True, base_rank_gap=rank_gap, node_gap=node_gap,
             pad=pad, align=align, label_aware=label_aware,
         )
-        c_tb, pf_tb, gr_tb, glp_tb = _place_layered_components(
+        c_tb, pf_tb, gr_tb, glp_tb, gc_tb = _place_layered_components(
             comp_plans, geom, node_map, pinned_ids, node_zone_sig, labeled_edges,
             is_lr=False, base_rank_gap=tb_gap, node_gap=node_gap,
             pad=pad, align=align, label_aware=label_aware,
@@ -1470,8 +1509,8 @@ def apply_dag_layout(
         )
         is_lr = sc_lr >= sc_tb
         best_score = sc_lr if is_lr else sc_tb
-        coords, placed_full, global_rank, global_layer_pos = (
-            (c_lr, pf_lr, gr_lr, glp_lr) if is_lr else (c_tb, pf_tb, gr_tb, glp_tb)
+        coords, placed_full, global_rank, global_layer_pos, global_comp = (
+            (c_lr, pf_lr, gr_lr, glp_lr, gc_lr) if is_lr else (c_tb, pf_tb, gr_tb, glp_tb, gc_tb)
         )
 
         # Ultra-long pure chain fallback: fold into 2+ serpentine rows when LR is too wide AND TB is too tall
@@ -1502,7 +1541,7 @@ def apply_dag_layout(
                         is_lr = True
     else:
         is_lr = (mode == 'dag-lr')
-        coords, placed_full, global_rank, global_layer_pos = _place_layered_components(
+        coords, placed_full, global_rank, global_layer_pos, global_comp = _place_layered_components(
             comp_plans, geom, node_map, pinned_ids, node_zone_sig, labeled_edges,
             is_lr=is_lr, base_rank_gap=rank_gap, node_gap=node_gap,
             pad=pad, align=align, label_aware=label_aware,
@@ -1560,23 +1599,29 @@ def apply_dag_layout(
             if rv > ru:
                 # Forward edge
                 if is_lr:
-                    e.setdefault('fromSide', 'right')
-                    e.setdefault('toSide', 'left')
-                    if not has_user_route:
-                        if rv - ru > 1:
-                            e['route'] = 'auto'
-                            e.setdefault('elbow', True)
-                        elif abs(vcy - ucy) > 10:
+                    if not has_user_route and rv - ru > 1:
+                        e['fromSide'] = 'right'
+                        e['toSide'] = 'left'
+                        e['_spread_from'] = True
+                        e['_spread_to'] = True
+                        e['route'] = 'auto'
+                    else:
+                        e.setdefault('fromSide', 'right')
+                        e.setdefault('toSide', 'left')
+                        if not has_user_route and abs(vcy - ucy) > 10:
                             e['route'] = 'hvh'
                             e.setdefault('elbow', True)
                 else:
-                    e.setdefault('fromSide', 'bottom')
-                    e.setdefault('toSide', 'top')
-                    if not has_user_route:
-                        if rv - ru > 1:
-                            e['route'] = 'auto'
-                            e.setdefault('elbow', True)
-                        elif abs(vcx - ucx) > 10:
+                    if not has_user_route and rv - ru > 1:
+                        e['fromSide'] = 'bottom'
+                        e['toSide'] = 'top'
+                        e['_spread_from'] = True
+                        e['_spread_to'] = True
+                        e['route'] = 'auto'
+                    else:
+                        e.setdefault('fromSide', 'bottom')
+                        e.setdefault('toSide', 'top')
+                        if not has_user_route and abs(vcx - ucx) > 10:
                             e['route'] = 'vhv'
                             e.setdefault('elbow', True)
             elif rv == ru:
@@ -1593,24 +1638,38 @@ def apply_dag_layout(
                         else:
                             e['fromSide'], e['toSide'] = 'left', 'right'
                     if abs(global_layer_pos.get(u, 0) - global_layer_pos.get(v, 0)) > 1:
+                        e['_spread_from'] = True
+                        e['_spread_to'] = True
                         e['route'] = 'auto'
-                        e.setdefault('elbow', True)
             else:
                 # Back-edge (cycle return edge: rv < ru) — route cleanly outside intermediate nodes!
                 if not has_user_route:
                     lo_r, hi_r = rv, ru
-                    inter_boxes = [placed_full[n] for n, rk in global_rank.items() if lo_r <= rk <= hi_r]
+                    comp_u = global_comp.get(u)
+                    inter_boxes = [
+                        placed_full[n] for n, rk in global_rank.items()
+                        if global_comp.get(n) == comp_u and lo_r <= rk <= hi_r
+                    ] or [placed_full[u], placed_full[v]]
+                    comp_boxes = [
+                        placed_full[n] for n, cid in global_comp.items() if cid == comp_u
+                    ] or inter_boxes
                     lane_off = back_edge_lane * 26.0
                     back_edge_lane += 1
+                    u_ox = float(node_map[u]['dx']) if node_map[u].get('t') == 'group' else float(node_map[u]['x'])
+                    u_oy = float(node_map[u]['dy']) if node_map[u].get('t') == 'group' else float(node_map[u]['y'])
+                    v_ox = float(node_map[v]['dx']) if node_map[v].get('t') == 'group' else float(node_map[v]['x'])
+                    v_oy = float(node_map[v]['dy']) if node_map[v].get('t') == 'group' else float(node_map[v]['y'])
                     if is_lr:
                         body_u = geom[u]['body']
                         body_v = geom[v]['body']
-                        ub_top = float(node_map[u]['y']) + body_u[1]
+                        ub_top = u_oy + body_u[1]
                         ub_bot = ub_top + body_u[3]
-                        vb_top = float(node_map[v]['y']) + body_v[1]
+                        vb_top = v_oy + body_v[1]
                         vb_bot = vb_top + body_v[3]
                         has_below_lab = (bu[3] - ub_bot > 8.0) or (bv[3] - vb_bot > 8.0)
-                        mid_y = (all_min_y + all_max_y) / 2.0
+                        comp_min_y = min(b[1] for b in comp_boxes)
+                        comp_max_y = max(b[3] for b in comp_boxes)
+                        mid_y = (comp_min_y + comp_max_y) / 2.0
                         go_top = has_below_lab or (ucy < mid_y - 20 and vcy < mid_y - 20)
                         if go_top:
                             top_lim = min(b[1] for b in inter_boxes)
@@ -1629,8 +1688,8 @@ def apply_dag_layout(
                     else:
                         body_u = geom[u]['body']
                         body_v = geom[v]['body']
-                        ub_right = float(node_map[u]['x']) + body_u[0] + body_u[2]
-                        vb_right = float(node_map[v]['x']) + body_v[0] + body_v[2]
+                        ub_right = u_ox + body_u[0] + body_u[2]
+                        vb_right = v_ox + body_v[0] + body_v[2]
                         right_lim = max(b[2] for b in inter_boxes)
                         clr = max(44.0, right_lim - max(ub_right, vb_right) + 46.0 + lane_off)
                         e['fromSide'] = 'right'

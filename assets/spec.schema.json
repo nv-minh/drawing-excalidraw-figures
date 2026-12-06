@@ -191,11 +191,11 @@
     },
     "layoutGap": {
       "type": "number",
-      "minimum": 8
+      "minimum": 0
     },
     "layoutRankGap": {
       "type": "number",
-      "minimum": 16
+      "minimum": 0
     },
     "layoutAlign": {
       "type": "string",
@@ -213,6 +213,9 @@
         "additionalProperties": false,
         "properties": {
           "title": {
+            "type": "string"
+          },
+          "notes": {
             "type": "string"
           },
           "show": {
@@ -1002,6 +1005,19 @@
             }
           ]
         },
+        "reqHead": {
+          "$ref": "#/$defs/head"
+        },
+        "resHead": {
+          "$ref": "#/$defs/head"
+        },
+        "labelStyle": {
+          "type": "string",
+          "enum": [
+            "plain",
+            "pill"
+          ]
+        },
         "rightOf": {
           "type": "string"
         },
@@ -1014,11 +1030,66 @@
         "above": {
           "type": "string"
         },
+        "centerX": {
+          "oneOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "array",
+              "items": {
+                "type": "string"
+              },
+              "minItems": 1
+            }
+          ]
+        },
+        "centerY": {
+          "oneOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "array",
+              "items": {
+                "type": "string"
+              },
+              "minItems": 1
+            }
+          ]
+        },
         "contains": {
           "type": "array",
           "items": {
             "type": "string"
           }
+        },
+        "padding": {
+          "oneOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "array",
+              "items": {
+                "type": "number"
+              },
+              "minItems": 2,
+              "maxItems": 2
+            }
+          ]
+        },
+        "padTop": {
+          "type": "number"
+        },
+        "padBottom": {
+          "type": "number"
+        },
+        "padLeft": {
+          "type": "number"
+        },
+        "padRight": {
+          "type": "number"
         },
         "step": {
           "description": "Storytelling step number(s) (>= 1), edge step badge, or sequence row spacing in px.",

@@ -386,6 +386,21 @@ def _place_badge(e, pid, def_cx, def_cy, d, c, ctx):
                        ctx['mau'], ctx['nen'], ctx['nap_icon'], ctx['engine_icons'], ctx['chet'])
 
 
+def _below_label_pad_b(e, default_size=16):
+    """Vertical bottom padding (`padB`) covering a below-label (+ optional `sub`) so bottom arrows start clear of text."""
+    if not e.get('text'):
+        return 0
+    s = e.get('size', default_size)
+    th = round((str(e['text']).count('\n') + 1) * s * 1.35)
+    pad = 6 + th
+    sub = e.get('sub')
+    if sub:
+        sub_s = max(13, s - 3)
+        sub_h = round((str(sub).count('\n') + 1) * sub_s * 1.35)
+        pad += 2 + sub_h
+    return pad
+
+
 def m_db(e, ctx):
     """Cylinder data store: 3 stacked rounded discs for `sql`, visual glyphs for search/graph/vector/col/ts/disk,
     and optional integrated brand/vector icon badge."""
@@ -399,11 +414,12 @@ def m_db(e, ctx):
     arc = [[x + w / 2 + (w / 2) * math.cos(math.radians(a)), y + h - ry + ry * math.sin(math.radians(a))]
            for a in range(0, 181, 15)]
     than = [[x + w, y + ry]] + arc + [[x, y + ry]]
+    anc = {'t': 'anchor', 'id': pid, 'x': x, 'y': y, 'w': w, 'h': h}
     out = [{'t': 'line', 'id': f'{pid}~gly~body', 'points': than, 'closed': True, 'fill': f, 'color': c,
             'fillStyle': e.get('fillStyle', 'solid'), 'weight': wt, 'dashed': e.get('dashed'), 'smooth': False},
            {'t': 'ellipse', 'id': f'{pid}~gly~lid', 'x': x, 'y': y, 'w': w, 'h': ry * 2, 'color': c, 'fill': f,
             'fillStyle': e.get('fillStyle', 'solid'), 'weight': wt, 'dashed': e.get('dashed')},
-           {'t': 'anchor', 'id': pid, 'x': x, 'y': y, 'w': w, 'h': h}]
+           anc]
     by0, bh = y + ry * 2, h - ry * 3
     ic_c = ctx['mau_nhan'](e)
     tiers = e.get('tiers') or (3 if kind == 'sql' else 1)
@@ -436,6 +452,7 @@ def m_db(e, ctx):
         lp = e.get('labelPos')
         below = (lp == 'below') if lp in ('below', 'inside') else bool(kind or tiers >= 2)
         if below:
+            anc['padB'] = _below_label_pad_b(e, 17)
             tc = e.get('textColor') or c
             out.append({'t': 'text', 'x': x + w / 2, 'y': y + h + 6, 'align': 'center',
                         'text': e['text'], 'size': s, 'color': tc})
@@ -464,6 +481,7 @@ def m_cache(e, ctx):
     f = e.get('fill', 'soft')
     wt = e.get('weight', 2)
     off = 5
+    anc = {'t': 'anchor', 'id': pid, 'x': x, 'y': y, 'w': w, 'h': h}
     out = [
         # Subtle lower memory layer offset gives an unmistakable stacked-RAM silhouette distinct from a plain box
         {'t': 'box', 'id': f'{pid}~gly~ram', 'x': x + 4, 'y': y + off, 'w': w - 4, 'h': h - off,
@@ -472,7 +490,7 @@ def m_cache(e, ctx):
         {'t': 'box', 'id': f'{pid}~body', 'x': x, 'y': y, 'w': w - 4, 'h': h - off,
          'color': c, 'fill': f, 'fillStyle': e.get('fillStyle', 'solid'), 'weight': wt,
          'dashed': e.get('dashed')},
-        {'t': 'anchor', 'id': pid, 'x': x, 'y': y, 'w': w, 'h': h},
+        anc,
     ]
     raw_pos = str(e.get('iconPos', 'badge')).strip().lower()
     has_left_ic = raw_pos == 'left' and bool(_pick_icon(e))
@@ -485,6 +503,7 @@ def m_cache(e, ctx):
         s = e.get('size', 16)
         sub = e.get('sub')
         if e.get('labelPos') == 'below':
+            anc['padB'] = _below_label_pad_b(e, 16)
             out.append({'t': 'text', 'x': x + w / 2, 'y': y + h + 6, 'align': 'center',
                         'text': e['text'], 'size': s, 'color': e.get('textColor') or c})
             if sub:
@@ -534,6 +553,7 @@ def m_bucket(e, ctx):
                     for a in range(10, 171, 20)]},
         {'t': 'anchor', 'id': pid, 'x': x, 'y': y, 'w': w, 'h': h},
     ]
+    anc = out[-1]
     d = min(30, max(22, round(min(w, h) * 0.34)))
     out.extend(_place_badge(e, pid, x + w - taper + 2, y + h - ry - 4, d, c, ctx))
     if e.get('text'):
@@ -551,6 +571,7 @@ def m_bucket(e, ctx):
                 out.append(ctx['khung']({'x': x + taper, 'y': y + ry * 2 + 4, 'w': bw, 'h': bh,
                                          'text': e['text'], 'size': s, 'color': tc}))
         else:
+            anc['padB'] = _below_label_pad_b(e, 16)
             out.append({'t': 'text', 'x': x + w / 2, 'y': y + h + 6, 'align': 'center',
                         'text': e['text'], 'size': s, 'color': e.get('textColor') or c})
             if sub:
@@ -810,6 +831,7 @@ def m_gateway(e, ctx):
                 out.append(ctx['khung']({'x': x + 4, 'y': y + 12, 'w': w - 8, 'h': h - 24,
                                          'text': e['text'], 'size': s, 'color': tc}))
         else:
+            out[0]['padB'] = _below_label_pad_b(e, 16)
             out.append({'t': 'text', 'x': cx, 'y': y + h + 6, 'align': 'center',
                         'text': e['text'], 'size': s, 'color': e.get('textColor') or c})
             if sub:
@@ -973,7 +995,7 @@ def m_window_plus(e, ctx):
                         'size': 15, 'color': 'muted'})
         if e.get('text'):
             out.append(ctx['khung']({'x': x, 'y': y + 24, 'w': w, 'h': h - 24, 'text': e['text'],
-                                     'size': e.get('size', 16), 'color': e.get('textColor') or c}))
+                                     'size': e.get('size', 16), 'color': e.get('textColor') or ctx['mau_nhan'](e, None)}))
 
     if _pick_icon(e):
         d = min(26, max(20, round(min(w, h) * 0.30)))
@@ -1117,7 +1139,7 @@ def _arrow_chev(pid, x1, y1, x2, y2, c, wt=1.6, head=5.5):
     ]
 
 
-def _below_label(e, x, y, w, h, c, default_size=16):
+def _below_label(e, x, y, w, h, c, default_size=16, anchor=None):
     if not e.get('text'):
         return []
     s = e.get('size', default_size)
@@ -1137,6 +1159,8 @@ def _below_label(e, x, y, w, h, c, default_size=16):
             ]
         return [{'t': 'text', 'x': x + w / 2, 'y': y - th - 6, 'align': 'center',
                  'text': e['text'], 'size': s, 'color': tc}]
+    if anchor is not None:
+        anchor['padB'] = _below_label_pad_b(e, default_size)
     out = [{'t': 'text', 'x': x + w / 2, 'y': y + h + 6, 'align': 'center',
             'text': e['text'], 'size': s, 'color': tc}]
     if sub:
@@ -1243,7 +1267,7 @@ def m_rack(e, ctx):
 
     d = min(28, max(22, round(min(w, h) * 0.32)))
     out.extend(_place_badge(e, pid, badge_cx, badge_cy, d, c, ctx))
-    out.extend(_below_label(e, x, y, w, h, c))
+    out.extend(_below_label(e, x, y, w, h, c, anchor=out[0]))
     return out
 
 
@@ -1341,7 +1365,7 @@ def m_net(e, ctx):
 
     d = min(28, max(22, round(min(w, h) * 0.34)))
     out.extend(_place_badge(e, pid, badge_cx, badge_cy, d, c, ctx))
-    out.extend(_below_label(e, x, y, w, h, c))
+    out.extend(_below_label(e, x, y, w, h, c, anchor=out[0]))
     return out
 
 
@@ -1433,7 +1457,7 @@ def m_eip(e, ctx):
 
     d = min(28, max(22, round(min(w, h) * 0.34)))
     out.extend(_place_badge(e, pid, badge_cx, badge_cy, d, c, ctx))
-    out.extend(_below_label(e, x, y, w, h, c))
+    out.extend(_below_label(e, x, y, w, h, c, anchor=out[0]))
     return out
 
 
@@ -1518,7 +1542,7 @@ def m_repo(e, ctx):
 
     d = min(28, max(22, round(min(w, h) * 0.34)))
     out.extend(_place_badge(e, pid, badge_cx, badge_cy, d, c, ctx))
-    out.extend(_below_label(e, x, y, w, h, c))
+    out.extend(_below_label(e, x, y, w, h, c, anchor=out[0]))
     return out
 
 
@@ -1616,7 +1640,7 @@ def m_lake(e, ctx):
 
     d = min(28, max(22, round(min(w, h) * 0.32)))
     out.extend(_place_badge(e, pid, badge_cx, badge_cy, d, c, ctx))
-    out.extend(_below_label(e, x, y, w, h, c))
+    out.extend(_below_label(e, x, y, w, h, c, anchor=out[0]))
     return out
 
 
@@ -1706,7 +1730,7 @@ def m_ledger(e, ctx):
 
     d = min(26, max(20, round(min(w, h) * 0.44)))
     out.extend(_place_badge(e, pid, badge_cx, badge_cy, d, c, ctx))
-    out.extend(_below_label(e, x, y, w, h, c))
+    out.extend(_below_label(e, x, y, w, h, c, anchor=out[0]))
     return out
 
 
@@ -1772,7 +1796,7 @@ def m_cluster(e, ctx):
 
     d = min(28, max(22, round(min(w, h) * 0.32)))
     out.extend(_place_badge(e, pid, badge_cx, badge_cy, d, c, ctx))
-    out.extend(_below_label(e, x, y, w, h, c))
+    out.extend(_below_label(e, x, y, w, h, c, anchor=out[0]))
     return out
 
 
@@ -1855,7 +1879,7 @@ def m_bus(e, ctx):
                                      'h': max(20, h - 2 * stub_i - 4),
                                      'text': e['text'], 'size': s, 'color': e.get('textColor') or gc}))
         else:
-            out.extend(_below_label(e, x, y, w, h, c, default_size=s))
+            out.extend(_below_label(e, x, y, w, h, c, default_size=s, anchor=out[0]))
     return out
 
 
