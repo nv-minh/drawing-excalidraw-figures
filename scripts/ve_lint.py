@@ -41,6 +41,7 @@ DIAGNOSTIC_CODES: tuple[str, ...] = (
     'ARROW_CROSS_SHAPE',
     'ARROW_CROSS_TEXT',
     'ARROW_CROSS_ARROW',
+    'ARROW_PARALLEL_OVERLAP',
     'ROUTE_SLIDE',
     'BOX_OVERLAP',
     'LABEL_COLLISION',
@@ -639,6 +640,7 @@ def soat(
         L = math.hypot(q[0] - p[0], q[1] - p[1])
         return ((q[0] - p[0]) / L, (q[1] - p[1]) / L, L) if L else (0, 0, 0)
 
+    rule_2d_pairs: set[tuple[int, int]] = set()
     for i, (a1, b1, p1, _d1, sp1) in enumerate(lint_arrows):
         for j in range(i + 1, len(lint_arrows)):
             a2, b2, p2, _d2, sp2 = lint_arrows[j]
@@ -649,6 +651,7 @@ def soat(
                 vx, vy, l2 = _dir(k2, n2)
                 bar = sp1.get('bar') and sp2.get('bar')
                 if not bar and math.hypot(k1[0] - k2[0], k1[1] - k2[1]) < 6 and ux * vx + uy * vy > 0.985 and min(l1, l2) > 12:
+                    rule_2d_pairs.add((i, j))
                     _add_warn(
                         'ROUTE_SLIDE',
                         f"arrows {a1} → {b1} and {a2} → {b2} {ten} ({k1[0]:.0f},{k1[1]:.0f}) in the same direction and "
@@ -761,6 +764,70 @@ def soat(
                 else:
                     continue
                 break
+    # 2g · two arrows run parallel on top of each other along a shared channel
+    for i, (idx1, a1, b1, p1, _d1, sp1) in enumerate(ra):
+        if _is_curved_3pt(p1, sp1):
+            continue
+        segs1 = []
+        for k in range(len(p1) - 1):
+            x0, y0 = float(p1[k][0]), float(p1[k][1])
+            x1, y1 = float(p1[k + 1][0]), float(p1[k + 1][1])
+            if math.hypot(x1 - x0, y1 - y0) < 12.0:
+                continue
+            if abs(y1 - y0) < 1.5:
+                segs1.append(('H', (y0 + y1) * 0.5, min(x0, x1), max(x0, x1)))
+            elif abs(x1 - x0) < 1.5:
+                segs1.append(('V', (x0 + x1) * 0.5, min(y0, y1), max(y0, y1)))
+        if not segs1:
+            continue
+        for idx2, a2, b2, p2, _d2, sp2 in ra[i + 1:]:
+            if (min(idx1, idx2), max(idx1, idx2)) in rule_2d_pairs:
+                continue
+            if _is_curved_3pt(p2, sp2):
+                continue
+            if sp1.get('bar') and sp2.get('bar'):
+                continue
+            best_hit = None
+            for m in range(len(p2) - 1):
+                x0, y0 = float(p2[m][0]), float(p2[m][1])
+                x1, y1 = float(p2[m + 1][0]), float(p2[m + 1][1])
+                if math.hypot(x1 - x0, y1 - y0) < 12.0:
+                    continue
+                if abs(y1 - y0) < 1.5:
+                    ax2, c2, lo2, hi2 = 'H', (y0 + y1) * 0.5, min(x0, x1), max(x0, x1)
+                elif abs(x1 - x0) < 1.5:
+                    ax2, c2, lo2, hi2 = 'V', (x0 + x1) * 0.5, min(y0, y1), max(y0, y1)
+                else:
+                    continue
+                for ax1, c1, lo1, hi1 in segs1:
+                    if ax1 != ax2:
+                        continue
+                    dist = abs(c1 - c2)
+                    if dist >= 8.0:
+                        continue
+                    ov = min(hi1, hi2) - max(lo1, lo2)
+                    if ov > 12.0:
+                        if best_hit is None or ov > best_hit[2]:
+                            best_hit = (ax1, dist, ov)
+            if best_hit is not None:
+                ax_h, dist_h, ov_h = best_hit
+                _add_warn(
+                    'ARROW_PARALLEL_OVERLAP',
+                    f"arrow {a1 or 'points'} → {b1 or 'points'} overlaps arrow {a2 or 'points'} → {b2 or 'points'} "
+                    f"in parallel ({ov_h:.0f} units at {dist_h:.0f}px apart): widen gap, add shift, or use route: \"astar\"",
+                    element_id=a1,
+                    target_id=b1,
+                    patch={
+                        'op': 'separate_parallel',
+                        'from': a1,
+                        'to': b1,
+                        'other_from': a2,
+                        'other_to': b2,
+                        'axis': ax_h,
+                        'dist': round(dist_h, 1),
+                        'overlap': round(ov_h, 1),
+                    },
+                )
     # 2b · label longer than the arrow carrying it, or overlapping its own arrowhead
     _HEAD_LONG = {'arrow', 'triangle', 'triangle_outline', 'diamond', 'diamond_outline'}
     for e in conv:

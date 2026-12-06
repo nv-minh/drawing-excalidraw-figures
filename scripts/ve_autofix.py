@@ -1732,9 +1732,9 @@ def _try_widen_dag_gap_for_arrow(
     is_dict_lay = isinstance(lay, dict)
     if is_cross_rank:
         dict_k, top_k = 'rankGap', 'layoutRankGap'
-        default_g = VAL._AUTO_TB_DEFAULT_RANK_GAP if (lay_mode == 'dag-auto' and not is_lr) else 90.0
+        default_g = VAL._AUTO_TB_DEFAULT_RANK_GAP if (lay_mode == 'dag-auto' and not is_lr) else VAL._DEFAULT_RANK_GAP
     else:
-        dict_k, top_k, default_g = 'nodeGap', 'layoutGap', 44.0
+        dict_k, top_k, default_g = 'nodeGap', 'layoutGap', VAL._DEFAULT_NODE_GAP
 
     if is_dict_lay and _is_num(lay.get(dict_k)):
         cur_gap = float(lay[dict_k])
@@ -2211,6 +2211,103 @@ def _fix_arrow_labels_and_routes(
                     ))
             working, cur_eval = cand, c_eval
 
+    # 4. Separate parallel-overlapping arrows (`ARROW_PARALLEL_OVERLAP`) via shift, A*, or widening gap
+    par_ops: list[tuple[str | None, str | None, str | None, str | None, str]] = []
+    for d in list(cur_eval.diagnostics):
+        p = d.patch if isinstance(d.patch, dict) else None
+        if d.code == 'ARROW_PARALLEL_OVERLAP' and p is not None and p.get('op') == 'separate_parallel':
+            par_ops.append((
+                str(p['from']) if p.get('from') else None,
+                str(p['to']) if p.get('to') else None,
+                str(p['other_from']) if p.get('other_from') else None,
+                str(p['other_to']) if p.get('other_to') else None,
+                str(p.get('axis') or 'V'),
+            ))
+
+    for fa, fb, ofa, ofb, _ax in par_ops:
+        still_par = any(
+            d.code == 'ARROW_PARALLEL_OVERLAP'
+            and isinstance(d.patch, dict)
+            and d.patch.get('from') == fa and d.patch.get('to') == fb
+            and d.patch.get('other_from') == ofa and d.patch.get('other_to') == ofb
+            for d in cur_eval.diagnostics
+        )
+        if not still_par:
+            continue
+        fixed_par = False
+        # Try shifting or A*-routing one of the two overlapping arrows first
+        for cand_from, cand_to in ((ofa, ofb), (fa, fb)):
+            if not cand_from or not cand_to:
+                continue
+            eidx = _find_arrow_entry_by_endpoints(cur_eval, cand_from, cand_to)
+            if eidx is None:
+                continue
+            ent_a = cur_eval.entries[eidx]
+            cur_r = ent_a.elem.get('route')
+            trials_p: list[dict[str, Any]] = []
+            if cur_r in ('hvh', 'vhv'):
+                cur_sh = float(ent_a.elem.get('shift', 0.0)) if _is_num(ent_a.elem.get('shift')) else 0.0
+                for dsh in (16, -16, 32, -32, 48, -48):
+                    trials_p.append({'shift': int(round(cur_sh + dsh))})
+            trials_p.append({'route': 'astar'})
+            for tp in trials_p:
+                cand = copy.deepcopy(working)
+                c_ent = _collect_spec_entries(cand)[eidx]
+                old_map = {k: c_ent.elem.get(k) for k in tp}
+                if tp.get('route') == 'astar':
+                    c_ent.elem.pop('shift', None)
+                    c_ent.elem.pop('bend', None)
+                for k, v in tp.items():
+                    c_ent.elem[k] = v
+                c_eval = _evaluate_spec(cand, ctx=ctx, base_dir=base_dir)
+                if _is_strictly_better(cur_eval, c_eval):
+                    for k, v in tp.items():
+                        if old_map[k] != v:
+                            actions.append(FixAction(
+                                c_ent.target_label, k, old_map[k], v,
+                                f"separate parallel overlapping arrows {fa}->{fb} and {ofa}->{ofb}",
+                                round_num,
+                            ))
+                    working, cur_eval = cand, c_eval
+                    fixed_par = True
+                    break
+            if fixed_par:
+                break
+
+        if fixed_par:
+            continue
+
+        # Fallback: widen DAG or relative gap if corridor is too narrow for parallel lanes
+        la_match = next(
+            (x for x in cur_eval.lint_arrows if str(x[0]) == str(fa) and str(x[1]) == str(fb)),
+            None,
+        )
+        pts_m = la_match[2] if la_match is not None else []
+        reason_par = f"widen corridor to separate parallel arrows {fa}->{fb} and {ofa}->{ofb}"
+        lay_mode = _get_dag_layout_mode(working)
+        if lay_mode is not None:
+            lay = working.get('layout')
+            is_dict_l = isinstance(lay, dict)
+            cur_rg = float(lay['rankGap']) if (is_dict_l and _is_num(lay.get('rankGap'))) else (
+                float(working['layoutRankGap']) if _is_num(working.get('layoutRankGap')) else VAL._DEFAULT_RANK_GAP
+            )
+            needed_g = min(220, int(round(cur_rg + 32)))
+            dag_res = _try_widen_dag_gap_for_arrow(
+                working, cur_eval, pts_m, needed_g, reason_par, round_num,
+                ctx=ctx, base_dir=base_dir,
+            )
+            if dag_res is not None:
+                working, cur_eval, gap_acts = dag_res
+                actions.extend(gap_acts)
+        elif fa and fb:
+            rel_res = _try_widen_relative_gap_for_arrow(
+                working, cur_eval, fa, fb, 112, reason_par, round_num,
+                ctx=ctx, base_dir=base_dir,
+            )
+            if rel_res is not None:
+                working, cur_eval, gap_acts = rel_res
+                actions.extend(gap_acts)
+
     return working, cur_eval, actions
 
 
@@ -2377,17 +2474,17 @@ def _fix_oversized_width(
         lay = working.get('layout')
         is_dict = isinstance(lay, dict)
         cur_ng = float(lay['nodeGap']) if (is_dict and _is_num(lay.get('nodeGap'))) else (
-            float(working['layoutGap']) if _is_num(working.get('layoutGap')) else 44.0
+            float(working['layoutGap']) if _is_num(working.get('layoutGap')) else VAL._DEFAULT_NODE_GAP
         )
-        if cur_ng > 64.0:
+        if cur_ng > 76.0:
             cand = copy.deepcopy(working)
             if is_dict:
                 old_v = cand['layout'].get('nodeGap')
-                cand['layout']['nodeGap'] = 44
+                cand['layout']['nodeGap'] = 56
                 fld = 'layout.nodeGap'
             else:
                 old_v = cand.get('layoutGap')
-                cand['layoutGap'] = 44
+                cand['layoutGap'] = 56
                 fld = 'layoutGap'
             c_eval = _evaluate_spec(cand, ctx=ctx, base_dir=base_dir)
             if (
@@ -2396,7 +2493,7 @@ def _fix_oversized_width(
                 and c_eval.scale_metrics.diagram_w < sm0.diagram_w - 8.0
                 and _is_strictly_better(cur_eval, c_eval)
             ):
-                act = FixAction('layout', fld, old_v, 44, 'compact oversized dag-tb horizontal nodeGap', round_num)
+                act = FixAction('layout', fld, old_v, 56, 'compact oversized dag-tb horizontal nodeGap', round_num)
                 return cand, c_eval, [act]
         return working, cur_eval, []
 
@@ -2404,10 +2501,10 @@ def _fix_oversized_width(
         lay = working.get('layout')
         is_dict = isinstance(lay, dict)
         cur_ng = float(lay['nodeGap']) if (is_dict and _is_num(lay.get('nodeGap'))) else (
-            float(working['layoutGap']) if _is_num(working.get('layoutGap')) else 44.0
+            float(working['layoutGap']) if _is_num(working.get('layoutGap')) else VAL._DEFAULT_NODE_GAP
         )
         cur_rg = float(lay['rankGap']) if (is_dict and _is_num(lay.get('rankGap'))) else (
-            float(working['layoutRankGap']) if _is_num(working.get('layoutRankGap')) else 64.0
+            float(working['layoutRankGap']) if _is_num(working.get('layoutRankGap')) else VAL._AUTO_TB_DEFAULT_RANK_GAP
         )
 
         def _make_dag_auto_cand(switch_tb: bool, tighten_gaps: bool) -> tuple[dict[str, Any], list[FixAction]] | None:
@@ -2423,33 +2520,39 @@ def _fix_oversized_width(
                     cand['layout'] = 'dag-tb'
                     acts.append(FixAction('layout', 'layout', old_m, 'dag-tb', '', round_num))
             if tighten_gaps:
-                if cur_ng > 64.0:
+                if cur_ng > 76.0:
                     if is_dict:
                         old_ng = cand['layout'].get('nodeGap')
-                        cand['layout']['nodeGap'] = 44
-                        acts.append(FixAction('layout', 'layout.nodeGap', old_ng, 44, 'compact oversized dag-auto horizontal nodeGap', round_num))
+                        cand['layout']['nodeGap'] = 56
+                        acts.append(FixAction('layout', 'layout.nodeGap', old_ng, 56, 'compact oversized dag-auto horizontal nodeGap', round_num))
                     else:
                         old_ng = cand.get('layoutGap')
-                        cand['layoutGap'] = 44
-                        acts.append(FixAction('layout', 'layoutGap', old_ng, 44, 'compact oversized dag-auto layoutGap', round_num))
-                if cur_rg > 84.0:
+                        cand['layoutGap'] = 56
+                        acts.append(FixAction('layout', 'layoutGap', old_ng, 56, 'compact oversized dag-auto layoutGap', round_num))
+                if cur_rg > 100.0:
                     if is_dict:
                         old_rg = cand['layout'].get('rankGap')
-                        cand['layout']['rankGap'] = 64
-                        acts.append(FixAction('layout', 'layout.rankGap', old_rg, 64, 'compact oversized dag-auto rankGap', round_num))
+                        cand['layout']['rankGap'] = 84
+                        acts.append(FixAction('layout', 'layout.rankGap', old_rg, 84, 'compact oversized dag-auto rankGap', round_num))
                     else:
                         old_rg = cand.get('layoutRankGap')
-                        cand['layoutRankGap'] = 64
-                        acts.append(FixAction('layout', 'layoutRankGap', old_rg, 64, 'compact oversized dag-auto layoutRankGap', round_num))
+                        cand['layoutRankGap'] = 84
+                        acts.append(FixAction('layout', 'layoutRankGap', old_rg, 84, 'compact oversized dag-auto layoutRankGap', round_num))
             return (cand, acts) if acts else None
 
         best_dag: tuple[tuple[int, int, int, int, float], dict[str, Any], _EvalReport, list[FixAction]] | None = None
+        cur_par_cnt = sum(1 for d in cur_eval.diagnostics if d.code == 'ARROW_PARALLEL_OVERLAP')
         for pref_rank, (sw_tb, tig) in enumerate(((False, True), (True, False), (True, True))):
             built = _make_dag_auto_cand(sw_tb, tig)
             if built is None:
                 continue
             cand, cand_acts = built
             c_eval = _evaluate_spec(cand, ctx=ctx, base_dir=base_dir)
+            if (
+                c_eval.compile_error is None
+                and sum(1 for d in c_eval.diagnostics if d.code == 'ARROW_PARALLEL_OVERLAP') > cur_par_cnt
+            ):
+                continue
             if (
                 c_eval.compile_error is not None
                 or c_eval.scale_metrics is None
