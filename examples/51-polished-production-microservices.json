@@ -1,0 +1,76 @@
+{
+  "$schema": "../assets/spec.schema.json",
+  "title": "Polished Production Microservices & Named Ports",
+  "strategy": "architecture",
+  "caption": "Style polished (gradient + silhouette elevation + auto-halo), rich metrics/tech cards, named ports & metro trunk-bus.",
+  "style": "polished",
+  "palette": "cloud-vivid",
+  "colorMode": "cloud",
+  "target": "wide",
+  "header": {
+    "title": "Production Checkout Microservices",
+    "subtitle": "Rich architecture cards with live SLO metrics, named interface ports & metro event trunk",
+    "badge": "v7 · Polished",
+    "color": "orange"
+  },
+  "footer": {
+    "text": "Style: polished · Surface: gradient · Elevation: 1 · Auto-halo edge labels",
+    "right": "drawing-excalidraw-figures v7"
+  },
+  "autoLegend": "bottom",
+  "elements": [
+    {
+      "t": "node", "id": "edge", "preset": "aws-apigateway", "variant": "card",
+      "x": 16, "y": 82, "w": 234,
+      "text": "Edge API GW", "sub": "TLS 1.3 · Rate Limit",
+      "statusDot": "healthy", "ribbon": "PUBLIC",
+      "metrics": [["p99", "6ms"], ["RPS", "42k"]],
+      "tech": ["Envoy", "JWT"],
+      "ports": {"right": ["HTTP", "gRPC"]}
+    },
+    {
+      "t": "node", "id": "orders", "preset": "aws-eks", "variant": "card",
+      "x": 424, "y": 64, "w": 264,
+      "text": "Order Service", "sub": "3 AZs · Multi-Region",
+      "statusDot": "healthy", "ribbon": "v2.4", "replicas": 3,
+      "metrics": [["p99", "14ms"], ["RPS", "18k"], ["SLO", "99.95%"]],
+      "tech": ["Go", "gRPC", "OTel"],
+      "ports": {"left": ["HTTP", "gRPC"], "right": ["SQL", "MQ"]}
+    },
+    {
+      "t": "node", "id": "aurora", "preset": "aws-aurora", "variant": "card",
+      "x": 856, "y": 10, "w": 236,
+      "text": "Orders Aurora", "sub": "Primary + 2 Replicas",
+      "statusDot": "healthy",
+      "metrics": [["IOPS", "64k"], ["Lag", "3ms"]],
+      "tech": ["Postgres 16"],
+      "ports": {"left": ["SQL"]}
+    },
+    {
+      "t": "node", "id": "bus", "preset": "aws-eventbridge", "variant": "tile",
+      "x": 844, "y": 212, "w": 92, "h": 84,
+      "text": "Event Bus", "sub": "OrderPaid",
+      "statusDot": "healthy"
+    },
+    {
+      "t": "node", "id": "billing", "preset": "aws-lambda", "variant": "badge",
+      "x": 1006, "y": 164, "w": 164,
+      "text": "Billing Worker"
+    },
+    {
+      "t": "node", "id": "notify", "preset": "aws-sns", "variant": "badge",
+      "x": 1006, "y": 234, "w": 164,
+      "text": "Notify Service"
+    },
+    {
+      "t": "node", "id": "search", "preset": "aws-opensearch", "variant": "badge",
+      "x": 1006, "y": 304, "w": 164,
+      "text": "Search Indexer"
+    },
+    {"t": "arrow", "from": "edge:HTTP", "to": "orders:HTTP", "route": "spline", "edgeKind": "mtls", "traffic": "high", "labelAt": 0.58, "text": "Checkout"},
+    {"t": "arrow", "from": "edge:gRPC", "to": "orders:gRPC", "route": "spline", "edgeKind": "sync", "labelAt": 0.50, "text": "GetOrder"},
+    {"t": "arrow", "from": "orders:SQL", "to": "aurora:SQL", "route": "spline", "edgeKind": "mtls", "traffic": "high", "labelAt": 0.58, "text": "ACID Tx"},
+    {"t": "arrow", "from": "orders:MQ", "to": "bus", "toSide": "left", "route": "spline", "edgeKind": "async", "labelAt": 0.54, "text": "emit"},
+    {"t": "trunk", "from": "bus", "to": ["billing", "notify", "search"], "dir": "right", "edgeKind": "async", "color": "magenta"}
+  ]
+}

@@ -99,7 +99,7 @@ class TestThemeTokenParity:
 
 class TestExamplesSuite:
     def test_all_45_examples_validate_and_have_non_empty_strategy(self):
-        assert len(EXAMPLES) == 45, f'Expected 45 example templates, found {len(EXAMPLES)}'
+        assert len(EXAMPLES) == 56, f'Expected 56 example templates, found {len(EXAMPLES)}'
         problems = []
         for path in EXAMPLES:
             spec = json.loads(path.read_text(encoding='utf-8'))

@@ -53,7 +53,7 @@ class TestSchemaRoutingLayoutIntegration:
 
         assert 'og' in generated['properties']['target']['enum']
         assert 'astar' in generated['$defs']['route']['enum']
-        assert {'manual', 'dag-lr', 'dag-tb', 'dag-auto', 'radial', 'grid'} == set(
+        assert {'manual', 'dag-lr', 'dag-tb', 'dag-auto', 'radial', 'grid', 'bento'} == set(
             generated['properties']['layout']['oneOf'][0]['enum']
         )
         layout_props = set(generated['properties']['layout']['oneOf'][1]['properties'])

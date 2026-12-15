@@ -1,0 +1,45 @@
+{
+  "$schema": "../assets/spec.schema.json",
+  "_": "Google Cloud Real-Time Data & Vertex AI Lakehouse showcasing GCP hexagon silhouettes, nested GCP Project/VPC/GKE zones, Nord palette, semantic edgeKinds, header, and autoLegend.",
+  "caption": "Dữ liệu sự kiện trên Google Cloud chảy từ Cloud Run vào Pub/Sub, xử lý streaming qua Dataflow đổ vào BigQuery và phục vụ huấn luyện Vertex AI cùng báo cáo Looker.",
+  "strategy": "architecture",
+  "target": "wide",
+  "style": "clean",
+  "palette": "nord",
+  "colorMode": "cloud",
+  "elbow": true,
+  "autoRoute": true,
+  "header": {
+    "title": "GCP Real-Time Data & Vertex AI Lakehouse",
+    "subtitle": "Streaming ingestion, Dataflow ETL, BigQuery warehouse & ML serving",
+    "badge": "Google Cloud · asia-southeast1",
+    "color": "l4"
+  },
+  "autoLegend": "bottom",
+  "elements": [
+    { "t": "node", "id": "run", "preset": "gcp-cloudrun", "x": 36, "y": 72, "text": "Ingest\nCloud Run" },
+    { "t": "node", "id": "span", "preset": "gcp-spanner", "x": 36, "y": 266, "text": "Cloud\nSpanner" },
+
+    { "t": "node", "id": "ps", "preset": "gcp-pubsub", "x": 248, "y": 72, "text": "Pub/Sub" },
+    { "t": "node", "id": "gcs", "preset": "gcp-gcs", "x": 248, "y": 266, "text": "Raw Lake\nGCS" },
+
+    { "t": "node", "id": "df", "preset": "gcp-dataflow", "x": 456, "y": 72, "text": "Dataflow\nETL" },
+    { "t": "node", "id": "bq", "preset": "gcp-bigquery", "x": 664, "y": 72, "text": "BigQuery" },
+
+    { "t": "node", "id": "vai", "preset": "gcp-vertexai", "x": 886, "y": 72, "text": "Vertex AI" },
+    { "t": "node", "id": "lkr", "preset": "gcp-looker", "x": 664, "y": 266, "text": "Looker BI" },
+
+    { "t": "cloudzone", "id": "gke_z", "zone": "gcp-gke-cluster", "title": "ML Serving Cluster", "contains": ["vai"], "padX": 26, "padTop": 44, "padBottom": 24 },
+    { "t": "cloudzone", "id": "gcp_vpc", "zone": "gcp-vpc", "title": "Analytics VPC", "sub": "10.128.0.0/20", "contains": ["run", "span", "ps", "gcs", "df", "bq", "lkr", "gke_z"], "padX": 26, "padTop": 48, "padBottom": 24 },
+    { "t": "cloudzone", "id": "gcp_proj", "zone": "gcp-project", "title": "analytics-prod", "contains": ["gcp_vpc"], "padX": 22, "padTop": 42, "padBottom": 20 },
+
+    { "t": "arrow", "from": "run", "to": "ps", "fromSide": "right", "toSide": "left", "edgeKind": "async", "traffic": "high", "text": "publish", "labelDy": -16 },
+    { "t": "arrow", "from": "run", "to": "span", "fromSide": "bottom", "toSide": "top", "edgeKind": "sync", "text": "OLTP", "labelDx": 34 },
+    { "t": "arrow", "from": "span", "to": "gcs", "fromSide": "right", "toSide": "left", "edgeKind": "replication", "text": "CDC export", "labelDy": -18 },
+    { "t": "arrow", "from": "ps", "to": "df", "fromSide": "right", "toSide": "left", "edgeKind": "stream", "text": "events", "labelDy": -18 },
+    { "t": "arrow", "from": "gcs", "to": "df", "fromSide": "right", "toSide": "bottom", "route": "hv", "edgeKind": "async", "text": "backfill", "labelDy": 18 },
+    { "t": "arrow", "from": "df", "to": "bq", "fromSide": "right", "toSide": "left", "edgeKind": "stream", "text": "curated", "labelDy": -18 },
+    { "t": "arrow", "from": "bq", "to": "vai", "fromSide": "right", "toSide": "left", "edgeKind": "mtls", "text": "features", "labelDy": -16 },
+    { "t": "arrow", "from": "bq", "to": "lkr", "fromSide": "bottom", "toSide": "top", "edgeKind": "sync", "text": "SQL BI", "labelDx": 38 }
+  ]
+}

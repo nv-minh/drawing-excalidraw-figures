@@ -22,7 +22,7 @@ class TestTechLogosCatalog:
         for key, entry in icons.items():
             assert entry['w'] > 0 and entry['h'] > 0, f'bad dimensions for {key}'
             assert '<' in entry['body'], f'empty SVG body for {key}'
-            assert entry['src'] in ('iconify-logos', 'simple-icons')
+            assert entry['src'] in ('iconify-logos', 'simple-icons', 'cloud-badge-aws', 'cloud-badge-gcp', 'cloud-badge-azure')
         for alias, target in aliases.items():
             assert target in icons, f'broken alias {alias} -> {target}'
 

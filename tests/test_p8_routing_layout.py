@@ -685,15 +685,15 @@ class TestEntrypointsAndAllExamplesRegression:
 
     def test_all_45_examples_validate_and_dag_examples_35_to_44_stay_zero_warning(self):
         example_files = sorted((ROOT / 'examples').glob('*.json'))
-        assert len(example_files) == 45
+        assert len(example_files) == 56
         for path in example_files:
             sp = json.loads(path.read_text(encoding='utf-8'))
             built = ve.build_spec(sp, base_dir=path.parent, validate=True)
             _assert_canonical_colors(built['skeleton'], built['raw'])
 
-            # Examples 35..44 (DAG & P7 golden templates) must remain 0 hard errors & 0 nudges!
+            # Examples 35..50 (DAG, P7 & v6 golden templates) must remain 0 hard errors & 0 nudges!
             prefix = path.name[:2]
-            if prefix.isdigit() and 35 <= int(prefix) <= 44:
+            if prefix.isdigit() and 35 <= int(prefix) <= 50:
                 conv = VL._synth_conv(built['skeleton'], built['raw'])
                 hard, nudges = VL.soat(
                     conv, built['hinh'], built['lint_arrows'], built['goc'], built['skeleton'],

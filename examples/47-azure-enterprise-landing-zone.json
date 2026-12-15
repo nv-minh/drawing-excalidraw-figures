@@ -1,0 +1,49 @@
+{
+  "$schema": "../assets/spec.schema.json",
+  "_": "Azure Enterprise Landing Zone showcasing Azure chamfered Fluent frames, nested Subscription/Resource Group/VNet zones, Catppuccin palette, grid canvasBg, semantic edgeKinds, header, and autoLegend.",
+  "caption": "Kiến trúc Azure Landing Zone bảo vệ Zero-Trust từ Front Door và Entra ID qua API Management vào AKS, tách xử lý sự kiện qua Service Bus, Azure OpenAI và lưu Cosmos DB.",
+  "strategy": "architecture",
+  "target": "wide",
+  "style": "clean",
+  "palette": "catppuccin",
+  "colorMode": "cloud",
+  "canvasBg": "grid",
+  "elbow": true,
+  "autoRoute": true,
+  "header": {
+    "title": "Azure Enterprise Landing Zone",
+    "subtitle": "Zero-trust Entra ID ingress, AKS microservices, Cosmos DB & Azure OpenAI",
+    "badge": "Microsoft Azure · Southeast Asia",
+    "color": "cyan"
+  },
+  "autoLegend": "bottom",
+  "elements": [
+    { "t": "node", "id": "fd", "preset": "azure-frontdoor", "x": 10, "y": 80, "text": "Front Door" },
+    { "t": "node", "id": "aad", "preset": "azure-entraid", "x": 10, "y": 274, "text": "Entra ID" },
+
+    { "t": "node", "id": "apim", "preset": "azure-apim", "x": 236, "y": 80, "text": "API Mgmt" },
+    { "t": "node", "id": "kv", "preset": "azure-keyvault", "x": 236, "y": 274, "text": "Key Vault" },
+
+    { "t": "node", "id": "aks", "preset": "azure-aks", "x": 452, "y": 80, "text": "AKS Cluster" },
+    { "t": "node", "id": "fn", "preset": "azure-functions", "x": 452, "y": 274, "text": "Azure Func" },
+
+    { "t": "node", "id": "sb", "preset": "azure-servicebus", "x": 668, "y": 80, "text": "Service Bus" },
+    { "t": "node", "id": "oai", "preset": "azure-openai", "x": 668, "y": 274, "text": "Azure OpenAI" },
+
+    { "t": "node", "id": "cos", "preset": "azure-cosmosdb", "x": 884, "y": 176, "text": "Cosmos DB" },
+
+    { "t": "cloudzone", "id": "vnet", "zone": "azure-vnet", "title": "Hub-Spoke VNet", "sub": "10.20.0.0/16", "contains": ["apim", "kv", "aks", "fn", "sb", "oai", "cos"], "padX": 26, "padTop": 48, "padBottom": 24 },
+    { "t": "cloudzone", "id": "rg", "zone": "azure-rg", "title": "rg-core-prod", "contains": ["fd", "aad", "vnet"], "padX": 22, "padTop": 44, "padBottom": 22 },
+    { "t": "cloudzone", "id": "sub_az", "zone": "azure-subscription", "title": "Azure Production Subscription", "contains": ["rg"], "padX": 22, "padTop": 42, "padBottom": 20 },
+
+    { "t": "arrow", "from": "fd", "to": "apim", "fromSide": "right", "fromAt": 0.34, "toSide": "left", "toAt": 0.34, "edgeKind": "mtls", "traffic": "high", "text": "WAF/TLS", "labelDy": -18 },
+    { "t": "arrow", "from": "aad", "to": "apim", "fromSide": "right", "toSide": "left", "toAt": 0.70, "route": "hvh", "edgeKind": "mtls", "text": "OIDC", "labelAt": 0.12, "labelDy": -16 },
+    { "t": "arrow", "from": "apim", "to": "aks", "fromSide": "right", "fromAt": 0.34, "toSide": "left", "toAt": 0.34, "edgeKind": "sync", "text": "gRPC", "labelDy": -16 },
+    { "t": "arrow", "from": "aks", "to": "kv", "fromSide": "left", "fromAt": 0.70, "toSide": "right", "route": "hvh", "edgeKind": "mtls", "text": "secrets", "labelAt": 0.44, "labelDx": -36 },
+    { "t": "arrow", "from": "aks", "to": "sb", "fromSide": "right", "toSide": "left", "edgeKind": "async", "text": "events", "labelDy": -16 },
+    { "t": "arrow", "from": "aks", "to": "fn", "fromSide": "bottom", "toSide": "top", "edgeKind": "async", "text": "trigger", "labelDx": 36 },
+    { "t": "arrow", "from": "fn", "to": "oai", "fromSide": "right", "toSide": "left", "edgeKind": "sync", "text": "prompt", "labelDy": -16 },
+    { "t": "arrow", "from": "sb", "to": "cos", "fromSide": "right", "toSide": "top", "route": "hv", "edgeKind": "stream", "text": "sink", "labelDy": -16 },
+    { "t": "arrow", "from": "oai", "to": "cos", "fromSide": "right", "toSide": "bottom", "route": "hv", "edgeKind": "sync", "text": "vectors", "labelDy": 18 }
+  ]
+}

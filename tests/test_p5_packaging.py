@@ -214,12 +214,12 @@ class TestVeCliEntrypoints:
 
         rc_pre = ve_cli_main.main(['--presets'])
         assert rc_pre == 0
-        assert '258 technical presets' in capsys.readouterr().out
+        assert '414 technical presets' in capsys.readouterr().out
 
         rc_ic = ve_cli_main.main(['--icons'])
         assert rc_ic == 0
         out_ic = capsys.readouterr().out
-        assert '194 brand SVG logos' in out_ic
+        assert '294 brand SVG logos' in out_ic
         assert '188 hand-drawn vector icons' in out_ic
 
     def test_mcp_main_flags(self, capsys):
@@ -341,14 +341,14 @@ class TestWheelAndSdistPackaging:
             cwd=tmp_path, env=env, capture_output=True, text=True, timeout=15, check=False,
         )
         assert p_pre.returncode == 0, p_pre.stderr
-        assert '258 technical presets' in p_pre.stdout
+        assert '414 technical presets' in p_pre.stdout
 
         p_ic = subprocess.run(
             [sys.executable, '-m', 've_cli', '--icons'],
             cwd=tmp_path, env=env, capture_output=True, text=True, timeout=15, check=False,
         )
         assert p_ic.returncode == 0, p_ic.stderr
-        assert '194 brand SVG logos' in p_ic.stdout and '188 hand-drawn vector icons' in p_ic.stdout
+        assert '294 brand SVG logos' in p_ic.stdout and '188 hand-drawn vector icons' in p_ic.stdout
 
         # Verify MCP handshake works purely from site-packages
         payload = (
@@ -454,7 +454,7 @@ class TestWheelAndSdistPackaging:
             cwd=tmp_path, env=env_unpacked, capture_output=True, text=True, timeout=15, check=False,
         )
         assert p_u.returncode == 0, p_u.stderr
-        assert '258 technical presets' in p_u.stdout
+        assert '414 technical presets' in p_u.stdout
 
         p_u_mcp = subprocess.run(
             [sys.executable, '-m', 've_cli.mcp'],

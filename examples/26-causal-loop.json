@@ -15,7 +15,7 @@
  {"t":"arrow","from":"km","to":"qt","text":"+","size":24},
  {"t":"text","x":335,"y":170,"text":"R","align":"center","color":"l4","size":40},
  {"t":"arrow","points":[[632,456],[780,456],[780,26],[424,26]],"sharp":true,"text":"−","size":28,"labelAt":0.5,"labelDx":18},
- {"t":"text","x":335,"y":220,"text":"vòng tự khuếch đại","align":"center","color":"l4","size":18},
+ {"t":"text","x":335,"y":226,"text":"vòng tự khuếch đại","align":"center","color":"l4","size":18},
  {"t":"text","x":705,"y":250,"text":"B","align":"center","color":"muted","size":32},
  {"t":"text","x":705,"y":292,"text":"vòng\ncân bằng","align":"center","color":"muted","size":16}
  ]}

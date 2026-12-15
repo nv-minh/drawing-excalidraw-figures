@@ -69,7 +69,7 @@ class TestSchemaValidation:
             'elements': [
                 {
                     't': 'box', 'id': 'a', 'x': 0, 'y': 0, 'w': 100, 'h': 50,
-                    'color': 'cyan', 'fill': 'magenta', 'fillStyle': 'dots',
+                    'color': 'chartreuse', 'fill': 'neonpink', 'fillStyle': 'dots',
                     'align': 'justify', 'valign': 'baseline', 'iconPos': 'middle',
                 },
                 {
@@ -86,7 +86,7 @@ class TestSchemaValidation:
         joined = '\n'.join(errs)
         for needle in (
             "style 'comic'", "target 'billboard'", "iconStyle '3d'", "strategy 'unknown-strat'",
-            "palette 'neonn'", "color='cyan'", "fill='magenta'", "fillStyle='dots'",
+            "palette 'neonn'", "color='chartreuse'", "fill='neonpink'", "fillStyle='dots'",
             "align='justify'", "valign='baseline'", "iconPos='middle'",
             "fromSide='north'", "toSide='south'", "route='zigzag'", "head='star'",
             "labelStyle='badge'", "zone='unknown-zone'",

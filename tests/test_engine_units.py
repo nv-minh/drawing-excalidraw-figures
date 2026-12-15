@@ -307,7 +307,7 @@ class TestBundledIconsAndLogos:
         logos_db = VC._nap_logos()
         brand_icons = logos_db.get('icons', {})
         aliases = logos_db.get('aliases', {})
-        assert len(brand_icons) == 194, f'Expected 194 bundled brand SVG logos, got {len(brand_icons)}'
+        assert len(brand_icons) == 294, f'Expected 294 bundled brand SVG logos, got {len(brand_icons)}'
         assert len(aliases) >= 70, f'Expected brand logo aliases, got {len(aliases)}'
         for alias, target in aliases.items():
             assert target in brand_icons, f'Alias {alias!r} points to missing logo {target!r}'

@@ -1,0 +1,73 @@
+{
+  "$schema": "../assets/spec.schema.json",
+  "title": "Systems Engineering: Binary Frame, B+Tree & Field Lineage",
+  "strategy": "mechanism",
+  "caption": "Binary protocol bit-level dissector (`packet`), B+Tree / LSM internals (`datastruct`), and row-accurate field-level ER lineage.",
+  "style": "clean",
+  "palette": "nord",
+  "colorMode": "cloud",
+  "fontPreset": "technical",
+  "canvasBg": "grid",
+  "target": "wide",
+  "header": {
+    "title": "Storage Engine & Wire Protocol Internals",
+    "subtitle": "Bit-accurate HTTP/2 frame layout · B+Tree index & LSM compaction · Row-level ER foreign-key lineage",
+    "badge": "Systems Deep-Dive",
+    "color": "indigo"
+  },
+  "footer": {
+    "text": "Macros: packet (bit ruler) · datastruct (btree + lsm-levels) · entity field anchors (orders.user_id -> users.id)",
+    "right": "Nord Palette"
+  },
+  "elements": [
+    {
+      "t": "packet", "id": "pkt", "x": 20, "y": 24, "w": 576, "bitsPerRow": 32, "rowH": 44,
+      "title": "1. HTTP/2 Binary Frame Header (RFC 9113)",
+      "fields": [
+        {"id": "len", "label": "Length", "bits": 24, "color": "l4", "sub": "24 bits"},
+        {"id": "type", "label": "Type", "bits": 8, "color": "orange", "sub": "8b"},
+        {"id": "flags", "label": "Flags", "bits": 8, "color": "emerald", "sub": "8b"},
+        {"id": "r", "label": "R", "bits": 1, "color": "muted", "sub": "1b"},
+        {"id": "sid", "label": "Stream Identifier", "bits": 31, "color": "cyan", "sub": "31 bits"},
+        {"id": "payload", "label": "Frame Payload (0 .. 16,384 bytes)", "bits": 64, "color": "indigo", "sub": "Variable"}
+      ]
+    },
+    {
+      "t": "datastruct", "id": "bt", "kind": "btree", "x": 20, "y": 312,
+      "title": "2. B+Tree Index Page Pointers", "color": "l4", "cellW": 48, "cellH": 36, "gapX": 20, "gapY": 54,
+      "nodes": [
+        {"id": "root", "keys": [30, 70], "level": 0, "color": "orange"},
+        {"id": "l0", "keys": [10, 20], "level": 1, "color": "l4"},
+        {"id": "l1", "keys": [40, 50], "level": 1, "color": "l4"},
+        {"id": "l2", "keys": [80, 90], "level": 1, "color": "l4"}
+      ],
+      "links": [
+        {"from": "root", "slot": 0, "to": "l0"},
+        {"from": "root", "slot": 1, "to": "l1"},
+        {"from": "root", "slot": 2, "to": "l2"}
+      ]
+    },
+    {
+      "t": "datastruct", "id": "lsm", "kind": "lsm-levels", "x": 392, "y": 312, "w": 236, "rowH": 34,
+      "title": "3. LSM Compaction",
+      "levels": ["MemTable (4 MB)", "L0 SST · 16 MB", "L1 SST · 160 MB", "L2 SST · 1.6 GB"]
+    },
+    {
+      "t": "text", "id": "er_title", "x": 674, "y": 24, "text": "4. Field-Level ER Lineage", "size": 17, "color": "ink", "fontWeight": "bold"
+    },
+    {
+      "t": "entity", "id": "orders", "x": 674, "y": 60, "w": 200, "name": "orders", "color": "orange", "fill": "orange",
+      "fields": ["PK id uuid", "FK user_id uuid", "FK sku_id text", "total_cents int", "created_at ts"]
+    },
+    {
+      "t": "entity", "id": "users", "x": 952, "y": 60, "w": 184, "name": "users", "color": "l4", "fill": "l4",
+      "fields": ["PK id uuid", "email text", "tier text"]
+    },
+    {
+      "t": "entity", "id": "catalog", "x": 952, "y": 238, "w": 184, "name": "catalog", "color": "emerald", "fill": "emerald",
+      "fields": ["PK sku_id text", "title text", "price_cents int"]
+    },
+    {"t": "arrow", "from": "orders.user_id", "to": "users.id", "fromSide": "right", "toSide": "left", "route": "spline", "tail": "crow-many", "head": "crow-one", "color": "l4", "labelStyle": "auto-halo", "text": "N:1"},
+    {"t": "arrow", "from": "orders.sku_id", "to": "catalog.sku_id", "fromSide": "right", "toSide": "left", "route": "spline", "tail": "crow-many", "head": "crow-one", "color": "emerald", "labelStyle": "auto-halo", "text": "FK"}
+  ]
+}

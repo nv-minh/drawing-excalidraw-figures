@@ -1,0 +1,65 @@
+{
+  "$schema": "../assets/spec.schema.json",
+  "_": "Comprehensive v6 Visual Identity Showcase featuring Okabe-Ito colorblind-safe palette, AWS/GCP/Azure visual idioms across silhouette/card/badge variants, geometric primitives (hexagon, octagon, chevron, stadium, banner), and comparison matrix.",
+  "caption": "Tổng quan ngôn ngữ hình khối v6 trên bảng màu Okabe-Ito thân thiện mù màu: nhận diện riêng AWS/GCP/Azure, các biến thể thẻ node, hình học đa dạng và ma trận so sánh.",
+  "strategy": "knowledge-summary",
+  "target": "wide",
+  "style": "clean",
+  "palette": "okabe-ito",
+  "colorMode": "cloud",
+  "elbow": true,
+  "header": {
+    "title": "v6 Visual Identity & Shape Vocabulary Showcase",
+    "subtitle": "Okabe-Ito colorblind-safe palette · Provider idioms · Node variants · Geometric shapes · Comparison matrix",
+    "badge": "WCAG AA · Okabe-Ito",
+    "color": "l4"
+  },
+  "footer": {
+    "text": "All 12 built-in palettes verified WCAG 2.1 AA (>= 4.5:1) in Light & Dark themes",
+    "right": "drawing-excalidraw-figures v6"
+  },
+  "elements": [
+    { "t": "node", "id": "v_aws", "preset": "aws-lambda", "variant": "silhouette", "x": 36, "y": 46, "text": "AWS Lambda\n(silhouette)" },
+    { "t": "node", "id": "v_gcp", "preset": "gcp-bigquery", "variant": "card", "x": 222, "y": 46, "w": 186, "h": 74, "text": "BigQuery", "sub": "card variant" },
+    { "t": "node", "id": "v_az", "preset": "azure-cosmosdb", "variant": "badge", "x": 450, "y": 60, "text": "Cosmos DB" },
+
+    { "t": "frame", "id": "f_idioms", "title": "1. Provider Idioms & Node Variants", "color": "l4", "contains": ["v_aws", "v_gcp", "v_az"], "padX": 24, "padTop": 46, "padBottom": 26 },
+
+    { "t": "hexagon", "id": "g_hex", "x": 24, "y": 284, "w": 102, "h": 72, "text": "Ingest", "color": "l6", "fill": "l6", "size": 15 },
+    { "t": "octagon", "id": "g_oct", "x": 182, "y": 284, "w": 102, "h": 72, "text": "Policy", "color": "err", "fill": "err", "size": 15 },
+    { "t": "chevron", "id": "g_chv", "x": 340, "y": 288, "w": 138, "h": 64, "text": "Transform", "color": "orange", "fill": "orange", "size": 15 },
+    { "t": "stadium", "id": "g_std", "x": 534, "y": 292, "w": 104, "h": 56, "text": "Publish", "color": "emerald", "fill": "emerald", "size": 15 },
+    { "t": "banner", "id": "g_ban", "x": 222, "y": 392, "w": 224, "h": 48, "text": "Release Verified", "color": "l4", "fill": "l4", "size": 15 },
+
+    { "t": "frame", "id": "f_geom", "title": "2. Geometric Primitives Pipeline", "color": "emerald", "contains": ["g_hex", "g_oct", "g_chv", "g_std", "g_ban"], "padX": 22, "padTop": 44, "padBottom": 22 },
+
+    { "t": "arrow", "from": "g_hex", "to": "g_oct", "fromSide": "right", "toSide": "left", "color": "ink", "text": "check", "labelDy": -16 },
+    { "t": "arrow", "from": "g_oct", "to": "g_chv", "fromSide": "right", "toSide": "left", "color": "ink", "text": "map", "labelDy": -16 },
+    { "t": "arrow", "from": "g_chv", "to": "g_std", "fromSide": "right", "toSide": "left", "color": "ink", "text": "emit", "labelDy": -16 },
+
+    {
+      "t": "comparison",
+      "id": "cmp_cloud",
+      "x": 712,
+      "y": 0,
+      "title": "3. Cloud Idioms Comparison",
+      "cornerLabel": "Capability",
+      "labelW": 136,
+      "colW": 132,
+      "rowH": 56,
+      "headH": 52,
+      "columns": [
+        { "title": "AWS", "color": "orange", "fill": "orange" },
+        { "title": "GCP", "color": "l4", "fill": "l4" },
+        { "title": "Azure", "color": "cyan", "fill": "cyan" }
+      ],
+      "rows": [
+        { "label": "Outer Idiom", "values": ["Silhouettes", "Hexagons", "Chamfered"] },
+        { "label": "Cloud Zones", "values": ["9 Zones", "7 Zones", "7 Zones"] },
+        { "label": "Offline Logos", "values": [true, true, true] },
+        { "label": "Service Pack", "values": ["56 Svcs", "39 Svcs", "37 Svcs"] },
+        { "label": "Coverage", "values": [{ "score": 96 }, { "score": 92 }, { "score": 90 }] }
+      ]
+    }
+  ]
+}

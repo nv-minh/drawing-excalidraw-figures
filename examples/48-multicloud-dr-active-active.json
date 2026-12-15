@@ -1,0 +1,53 @@
+{
+  "$schema": "../assets/spec.schema.json",
+  "_": "Multi-Cloud Active-Active Disaster Recovery showcasing colorMode='provider' (AWS orange, GCP blue, Azure cyan), variant='tile', cross-cloud replication & fallback edgeKinds, header, footer, and autoLegend.",
+  "caption": "Kiến trúc đa đám mây Active-Active phân tải lưu lượng toàn cầu vào AWS và GCP, đồng bộ CDC dưới 5 giây sang Azure DR Standby để đảm bảo SLA 99.995%.",
+  "strategy": "architecture",
+  "target": "wide",
+  "style": "modern-saas",
+  "palette": "default",
+  "colorMode": "provider",
+  "variant": "tile",
+  "elbow": true,
+  "autoRoute": true,
+  "header": {
+    "title": "Multi-Cloud Active-Active DR Architecture",
+    "subtitle": "Global Anycast failover across AWS, Google Cloud & Microsoft Azure",
+    "badge": "99.995% SLA",
+    "color": "emerald"
+  },
+  "footer": {
+    "text": "RPO < 5s · RTO < 30s · Automated health-check failover",
+    "right": "DR Runbook v6"
+  },
+  "autoLegend": "bottom",
+  "elements": [
+    { "t": "actor", "id": "usr", "role": "team", "x": 276, "y": 4, "text": "Global Users", "color": "l4" },
+    { "t": "node", "id": "dns", "preset": "aws-route53", "x": 540, "y": 0, "text": "Global DNS", "color": "l6", "fill": "l6" },
+
+    { "t": "node", "id": "aws_eks", "preset": "aws-eks", "x": 110, "y": 248, "text": "AWS EKS" },
+    { "t": "node", "id": "aws_db", "preset": "aws-aurora", "x": 110, "y": 424, "text": "Aurora Global" },
+
+    { "t": "node", "id": "gcp_gke", "preset": "gcp-gke", "x": 540, "y": 248, "text": "GCP GKE" },
+    { "t": "node", "id": "gcp_db", "preset": "gcp-spanner", "x": 540, "y": 424, "text": "Cloud Spanner" },
+
+    { "t": "node", "id": "az_aks", "preset": "azure-aks", "x": 970, "y": 248, "text": "Azure AKS" },
+    { "t": "node", "id": "az_db", "preset": "azure-cosmosdb", "x": 970, "y": 424, "text": "Cosmos DB" },
+
+    { "t": "cloudzone", "id": "z_aws", "zone": "aws-region", "title": "Active", "sub": "us-east-1", "contains": ["aws_eks", "aws_db"], "padLeft": 126, "padRight": 48, "padTop": 52, "padBottom": 26 },
+    { "t": "cloudzone", "id": "z_gcp", "zone": "gcp-region", "title": "Active", "sub": "eu-west1", "contains": ["gcp_gke", "gcp_db"], "padLeft": 126, "padRight": 48, "padTop": 52, "padBottom": 26 },
+    { "t": "cloudzone", "id": "z_az", "zone": "azure-region", "title": "Warm DR", "sub": "eastasia", "contains": ["az_aks", "az_db"], "padLeft": 136, "padRight": 48, "padTop": 52, "padBottom": 26 },
+
+    { "t": "arrow", "from": "usr", "to": "dns", "fromSide": "right", "toSide": "left", "edgeKind": "sync", "traffic": "high", "text": "Anycast", "labelDy": -16 },
+    { "t": "arrow", "from": "dns", "to": "aws_eks", "fromSide": "bottom", "fromAt": 0.28, "toSide": "top", "toAt": 0.80, "route": "vhv", "shift": -16, "edgeKind": "mtls", "text": "50% Primary", "labelAt": 0.52, "labelDy": -16 },
+    { "t": "arrow", "from": "dns", "to": "gcp_gke", "fromSide": "bottom", "fromAt": 0.72, "toSide": "top", "toAt": 0.72, "edgeKind": "mtls", "text": "50% Primary", "labelAt": 0.34, "labelDx": 56 },
+    { "t": "arrow", "from": "dns", "to": "az_aks", "fromSide": "right", "toSide": "top", "toAt": 0.82, "route": "hv", "edgeKind": "fallback", "text": "DR Failover", "labelAt": 0.34, "labelDy": -16 },
+
+    { "t": "arrow", "from": "aws_eks", "to": "aws_db", "fromSide": "bottom", "toSide": "top", "edgeKind": "sync", "text": "R/W", "labelDx": 28 },
+    { "t": "arrow", "from": "gcp_gke", "to": "gcp_db", "fromSide": "bottom", "toSide": "top", "edgeKind": "sync", "text": "R/W", "labelDx": 28 },
+    { "t": "arrow", "from": "az_aks", "to": "az_db", "fromSide": "bottom", "toSide": "top", "edgeKind": "sync", "text": "Standby", "labelDx": 42 },
+
+    { "t": "arrow", "from": "aws_db", "to": "gcp_db", "fromSide": "right", "toSide": "left", "edgeKind": "replication", "text": "CDC <5s", "labelAt": 0.34, "labelDy": -18 },
+    { "t": "arrow", "from": "gcp_db", "to": "az_db", "fromSide": "right", "toSide": "left", "edgeKind": "replication", "text": "Async DR", "labelAt": 0.32, "labelDy": -18 }
+  ]
+}

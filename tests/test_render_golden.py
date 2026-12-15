@@ -149,9 +149,9 @@ def _strip_svg_style(svg: str) -> str:
     return re.sub(r'<style\b[^>]*>.*?</style>', '', svg, flags=re.S)
 
 
-# ═══════════════════════ 1. All 45 Golden Examples Batch ═══════════════════════
+# ═══════════════════════ 1. All 56 Golden Examples Batch ═══════════════════════
 def test_examples_render_clean(tmp_path):
-    assert len(EXAMPLES) == 45, f'Expected 45 example templates, found {len(EXAMPLES)}'
+    assert len(EXAMPLES) == 56, f'Expected 56 example templates, found {len(EXAMPLES)}'
     out_dir = tmp_path / 'batch'
     r = _run_ve([*[str(f) for f in EXAMPLES], '--out', str(out_dir)], timeout=900)
     assert r.returncode == 0, f've.py exited {r.returncode}:\n{r.stdout}\n{r.stderr}'

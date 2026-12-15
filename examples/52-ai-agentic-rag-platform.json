@@ -1,0 +1,55 @@
+{
+  "$schema": "../assets/spec.schema.json",
+  "title": "AI Agentic RAG & MCP Platform",
+  "strategy": "architecture",
+  "caption": "Frosted glass surfaces on Tokyo Night dot-grid, bespoke AI/Agentic silhouettes, cubic S-splines & 128k context window budget.",
+  "style": "polished",
+  "palette": "tokyo-night",
+  "colorMode": "cloud",
+  "surface": "glass",
+  "elevation": 1,
+  "canvasBg": "dot-grid",
+  "target": "wide",
+  "header": {
+    "title": "Autonomous Agentic RAG & MCP Platform",
+    "subtitle": "Frosted glass architecture · Cubic S-Spline orchestration · 128k Context Window budget",
+    "badge": "AI · MCP · RAG",
+    "color": "cyan"
+  },
+  "footer": {
+    "text": "Surface: glass · Elevation: 1 · Glow focal nodes · Cubic S-spline routing",
+    "right": "Tokyo Night Showcase"
+  },
+  "elements": [
+    {"t": "node", "id": "client", "preset": "laptop", "x": 16, "y": 146, "w": 120, "h": 82, "text": "IDE / Chat", "color": "l4", "fill": "l4"},
+    {"t": "node", "id": "guard", "preset": "guardrail", "x": 204, "y": 156, "w": 146, "h": 62, "text": "Guardrail", "sub": "PII · Policy", "color": "err", "fill": "err"},
+    {"t": "node", "id": "agent", "preset": "ai-agent", "x": 414, "y": 150, "w": 166, "h": 72, "text": "ReAct Agent", "sub": "Plan · Act · Verify", "color": "l6", "fill": "l6", "glow": "l6", "ribbon": "CORE", "statusDot": "healthy"},
+    {"t": "node", "id": "llm", "preset": "llm-core", "x": 706, "y": 32, "w": 164, "h": 66, "text": "Frontier LLM", "sub": "Tool Calling", "color": "cyan", "fill": "cyan", "glow": "cyan"},
+    {"t": "node", "id": "mcp", "preset": "mcp-server", "x": 706, "y": 154, "w": 164, "h": 64, "text": "MCP Server", "sub": "SQL · Git · Docs", "color": "orange", "fill": "orange"},
+    {"t": "node", "id": "vdb", "preset": "vector-db", "x": 728, "y": 264, "w": 116, "h": 84, "text": "Vector DB", "sub": "HNSW", "color": "indigo", "fill": "indigo"},
+    {"t": "node", "id": "gpu", "preset": "gpu-cluster", "x": 982, "y": 14, "w": 114, "h": 84, "text": "GPU Fleet", "sub": "vLLM · FP8", "color": "emerald", "fill": "emerald"},
+    {"t": "node", "id": "chunk", "preset": "rag-chunker", "x": 968, "y": 168, "w": 148, "h": 60, "text": "RAG Chunker", "sub": "Semantic Split", "color": "emerald", "fill": "emerald"},
+    {"t": "node", "id": "eval", "preset": "eval-judge", "x": 968, "y": 274, "w": 148, "h": 60, "text": "Eval Judge", "sub": "Faithfulness", "color": "gold", "fill": "gold"},
+
+    {"t": "arrow", "from": "client", "to": "guard", "route": "spline", "edgeKind": "mtls", "labelAt": 0.56, "text": "Prompt"},
+    {"t": "arrow", "from": "guard", "to": "agent", "route": "spline", "edgeKind": "sync", "text": "Verified"},
+    {"t": "arrow", "from": "agent", "to": "llm", "fromSide": "right", "toSide": "left", "route": "spline", "edgeKind": "stream", "labelAt": 0.56, "text": "Reason"},
+    {"t": "arrow", "from": "agent", "to": "mcp", "fromSide": "right", "toSide": "left", "route": "spline", "edgeKind": "sync", "color": "orange", "text": "JSON-RPC"},
+    {"t": "arrow", "from": "agent", "to": "vdb", "fromSide": "right", "toSide": "left", "route": "spline", "edgeKind": "sync", "color": "indigo", "labelAt": 0.56, "text": "Top-K"},
+    {"t": "arrow", "from": "llm", "to": "gpu", "fromSide": "right", "toSide": "left", "route": "spline", "edgeKind": "stream", "text": "KV Cache"},
+    {"t": "arrow", "from": "chunk", "to": "vdb", "fromSide": "left", "toSide": "right", "route": "spline", "edgeKind": "async", "color": "emerald", "text": "Upsert"},
+    {"t": "arrow", "from": "vdb", "to": "eval", "fromSide": "right", "toSide": "left", "route": "spline", "edgeKind": "async", "color": "gold", "text": "Score"},
+
+    {
+      "t": "context_window", "id": "ctx", "x": 16, "y": 406, "w": 1100, "h": 54,
+      "title": "Active Context Window Token Budget",
+      "maxTokens": 128000,
+      "segments": [
+        {"id": "sys", "label": "System", "tokens": 6000, "color": "l4"},
+        {"id": "tools", "label": "MCP Schemas", "tokens": 14000, "color": "orange"},
+        {"id": "rag", "label": "Retrieved RAG Chunks", "tokens": 46000, "color": "emerald"},
+        {"id": "hist", "label": "Turn History", "tokens": 26000, "color": "l6"}
+      ]
+    }
+  ]
+}

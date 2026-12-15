@@ -9,6 +9,6 @@
  {"t":"arrow","from":"h","to":"o","text":"vẫn lỗi","bend":-40,"color":"err"},
  {"t":"arrow","from":"h","to":"c","text":"thử 1 request: ok","color":"node"},
  {"t":"arrow","from":"c","to":"c"},
- {"t":"text","x":150,"y":10,"text":"request đi qua","size":16,"color":"muted"},
+ {"t":"text","x":168,"y":8,"text":"request đi qua","size":16,"color":"muted"},
  {"t":"note","x":400,"y":0,"text":"từ chối ngay, không gọi downstream","color":"err"}
 ]}

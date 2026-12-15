@@ -1,0 +1,58 @@
+{
+  "$schema": "../assets/spec.schema.json",
+  "_": "2.5D Isometric Cloud Platform Stack showcasing isostack, variant='iso' cloud nodes, 4 rich actor personas (user/developer/admin/bot), style='modern-saas', palette='tokyo-night', canvasBg='dot-grid', header, and footer.",
+  "caption": "Nền tảng đám mây bốn tầng dạng 2.5D isometric kết nối bốn nhóm người dùng/tác nhân với các dịch vụ Edge, Compute Mesh và cơ sở dữ liệu toàn cầu.",
+  "strategy": "architecture",
+  "target": "docs",
+  "style": "modern-saas",
+  "palette": "tokyo-night",
+  "colorMode": "cloud",
+  "canvasBg": "dot-grid",
+  "elbow": true,
+  "header": {
+    "title": "2.5D Cloud Platform Stack & Personas",
+    "subtitle": "Isometric platform planes serving users, developers, SRE admins & autonomous agents",
+    "badge": "2.5D Isometric",
+    "color": "cyan"
+  },
+  "footer": {
+    "text": "Style: modern-saas · Palette: tokyo-night · Canvas: dot-grid",
+    "right": "v6 Visual Engine"
+  },
+  "elements": [
+    { "t": "actor", "id": "a_usr", "role": "user", "x": 16, "y": 40, "h": 68, "text": "End User", "color": "l4" },
+    { "t": "actor", "id": "a_dev", "role": "developer", "x": 16, "y": 152, "h": 68, "text": "Developer", "color": "orange" },
+    { "t": "actor", "id": "a_adm", "role": "admin", "x": 16, "y": 264, "h": 68, "text": "SRE Admin", "color": "emerald" },
+    { "t": "actor", "id": "a_bot", "role": "bot", "x": 16, "y": 376, "h": 68, "text": "AI Agent", "color": "cyan" },
+
+    {
+      "t": "isostack",
+      "id": "plat",
+      "x": 228,
+      "y": 30,
+      "w": 270,
+      "planeH": 74,
+      "depth": 14,
+      "gap": 112,
+      "layers": [
+        { "label": "Edge & WAF", "sub": "TLS 1.3", "color": "l6", "fill": "l6" },
+        { "label": "Service Mesh", "sub": "mTLS", "color": "orange", "fill": "orange" },
+        { "label": "Event Bus", "sub": "Kafka", "color": "magenta", "fill": "magenta" },
+        { "label": "Data & AI", "sub": "SQL · RAG", "color": "indigo", "fill": "indigo" }
+      ]
+    },
+
+    { "t": "node", "id": "iso_edge", "preset": "aws-cloudfront", "variant": "iso", "x": 850, "y": 32, "text": "CloudFront" },
+    { "t": "node", "id": "iso_gke", "preset": "gcp-gke", "variant": "iso", "x": 850, "y": 144, "text": "GKE Mesh" },
+    { "t": "node", "id": "iso_db", "preset": "azure-cosmosdb", "variant": "iso", "x": 850, "y": 368, "text": "Cosmos DB" },
+
+    { "t": "arrow", "from": "a_usr", "to": "plat.0", "fromSide": "right", "toSide": "left", "edgeKind": "sync", "text": "HTTPS", "labelDy": -18 },
+    { "t": "arrow", "from": "a_dev", "to": "plat.1", "fromSide": "right", "toSide": "left", "edgeKind": "mtls", "text": "Deploy", "labelDy": -18 },
+    { "t": "arrow", "from": "a_adm", "to": "plat.2", "fromSide": "right", "toSide": "left", "edgeKind": "async", "text": "Audit", "labelDy": -18 },
+    { "t": "arrow", "from": "a_bot", "to": "plat.3", "fromSide": "right", "toSide": "left", "edgeKind": "stream", "text": "RAG", "labelDy": -18 },
+
+    { "t": "arrow", "from": "plat.0", "to": "iso_edge", "fromSide": "right", "toSide": "left", "edgeKind": "sync", "color": "l6" },
+    { "t": "arrow", "from": "plat.1", "to": "iso_gke", "fromSide": "right", "toSide": "left", "edgeKind": "mtls", "color": "orange" },
+    { "t": "arrow", "from": "plat.3", "to": "iso_db", "fromSide": "right", "toSide": "left", "edgeKind": "replication", "color": "indigo" }
+  ]
+}

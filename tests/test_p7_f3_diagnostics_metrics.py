@@ -615,9 +615,9 @@ class TestCiVisualQaGate:
         upload_steps = [s for s in all_steps if str(s.get('uses', '')).startswith('actions/upload-artifact@')]
         assert upload_steps and any(s.get('if') == 'failure()' for s in upload_steps)
 
-        # Dry-run step label stays in sync with all 45 example specs
+        # Dry-run step label stays in sync with all 56 example specs
         dry_run_steps = [s for s in all_steps if '--dry-run' in str(s.get('run', ''))]
-        assert dry_run_steps and '45 example specs' in str(dry_run_steps[0].get('name', ''))
+        assert dry_run_steps and '56 example specs' in str(dry_run_steps[0].get('name', ''))
 
 
 # ═══════════════════════════ 6. Visual Diff Validation, Nested Paths & Facade Parity ═══════════════════════════

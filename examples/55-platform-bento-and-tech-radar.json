@@ -1,0 +1,84 @@
+{
+  "$schema": "../assets/spec.schema.json",
+  "title": "Platform Bento Overview & Engineering Tech Radar",
+  "strategy": "architecture",
+  "caption": "Asymmetric Bento Grid layout (`layout: bento`), rich architecture cards & ThoughtWorks-style concentric Tech Radar.",
+  "style": "polished",
+  "palette": "ocean",
+  "colorMode": "cloud",
+  "canvasBg": "dot-grid",
+  "target": "wide",
+  "layout": {
+    "mode": "bento",
+    "cols": 12,
+    "gapX": 20,
+    "gapY": 20,
+    "rowH": 126,
+    "width": 1110
+  },
+  "header": {
+    "title": "2026 Platform Engineering Capability Map",
+    "subtitle": "Bento Grid auto-packing (`colSpan` / `rowSpan`) paired with concentric Engineering Tech Radar",
+    "badge": "Bento · Tech Radar",
+    "color": "cyan"
+  },
+  "footer": {
+    "text": "Layout: bento (12-column occupancy packing) · Macro: radar (Adopt / Trial / Assess / Hold)",
+    "right": "Ocean Palette"
+  },
+  "elements": [
+    {
+      "t": "node", "id": "b_edge", "preset": "aws-cloudfront", "variant": "card",
+      "colSpan": 6, "rowSpan": 1,
+      "text": "Global Edge & Zero-Trust Ingress", "sub": "Anycast PoPs · mTLS · DDoS Shield",
+      "statusDot": "healthy", "ribbon": "TIER 0",
+      "metrics": [["Uptime", "99.999%"], ["TTFB", "18ms"], ["PoPs", "310+"]]
+    },
+    {
+      "t": "node", "id": "b_compute", "preset": "gcp-gke", "variant": "card",
+      "colSpan": 6, "rowSpan": 1,
+      "text": "Multi-Cloud Compute Mesh", "sub": "EKS + GKE Autopilot · Ambient Service Mesh",
+      "statusDot": "healthy", "ribbon": "ACTIVE",
+      "metrics": [["Pods", "14.2k"], ["Deploy", "4m 12s"], ["CPU Util", "68%"]]
+    },
+    {
+      "t": "node", "id": "b_ai", "preset": "ai-agent", "variant": "card",
+      "colSpan": 5, "rowSpan": 1, "color": "l6", "fill": "l6",
+      "text": "AI & Agent Runtime", "sub": "MCP Gateways · Guardrails · Eval CI",
+      "statusDot": "beta",
+      "metrics": [["Tokens/s", "85k"], ["Evals", "98.4%"]]
+    },
+    {
+      "t": "radar", "id": "radar",
+      "colSpan": 7, "rowSpan": 3, "r": 162,
+      "title": "Engineering Tech Radar (Q4)",
+      "rings": ["Adopt", "Trial", "Assess", "Hold"],
+      "quadrants": ["Platforms", "Tools", "Techniques", "Languages"],
+      "blips": [
+        {"id": "otel",   "label": "OpenTelemetry", "quadrant": 0, "ring": 0, "status": "stable"},
+        {"id": "cilium", "label": "Cilium eBPF",   "quadrant": 0, "ring": 1, "status": "new"},
+        {"id": "mcp",    "label": "MCP Protocol",  "quadrant": 1, "ring": 0, "status": "new"},
+        {"id": "duckdb", "label": "DuckDB",        "quadrant": 1, "ring": 1, "status": "stable"},
+        {"id": "cell",   "label": "Cell Arch",     "quadrant": 2, "ring": 0, "status": "stable"},
+        {"id": "aiops",  "label": "Agentic SRE",   "quadrant": 2, "ring": 2, "status": "new"},
+        {"id": "rust",   "label": "Rust Services", "quadrant": 3, "ring": 0, "status": "stable"},
+        {"id": "ts",     "label": "TypeScript 5",  "quadrant": 3, "ring": 0, "status": "stable"},
+        {"id": "zig",    "label": "Zig Tooling",   "quadrant": 3, "ring": 2, "status": "new"}
+      ]
+    },
+    {
+      "t": "node", "id": "b_data", "preset": "azure-cosmosdb", "variant": "card",
+      "colSpan": 5, "rowSpan": 1,
+      "text": "Global Data & Lakehouse", "sub": "Iceberg v3 · Vector HNSW · CDC Streaming",
+      "statusDot": "healthy",
+      "metrics": [["Storage", "1.8 PB"], ["RPO", "< 5s"]]
+    },
+    {
+      "t": "node", "id": "b_obs", "preset": "aws-cloudwatch", "variant": "card",
+      "colSpan": 5, "rowSpan": 1,
+      "text": "Unified Observability", "sub": "Traces · Metrics · Structured Logs · SLO Burn",
+      "statusDot": "healthy",
+      "metrics": [["Ingest", "4.2 TB/d"], ["MTTR", "7 min"]]
+    }
+  ]
+}

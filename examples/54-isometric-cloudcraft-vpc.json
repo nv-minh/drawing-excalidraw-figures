@@ -1,0 +1,55 @@
+{
+  "$schema": "../assets/spec.schema.json",
+  "title": "2.5D Isometric Cloudcraft VPC Architecture",
+  "strategy": "architecture",
+  "caption": "True 2.5D dimetric `isoscene` engine projecting 3 stacked cloud planes, extruded 3-face service prisms & tier-to-tier risers.",
+  "style": "polished",
+  "palette": "catppuccin",
+  "colorMode": "cloud",
+  "canvasBg": "dot-grid",
+  "target": "wide",
+  "header": {
+    "title": "2.5D Isometric AWS Cloud Platform",
+    "subtitle": "Automatic 2:1 dimetric projection · Back-to-front painter sorting · 3-face tokenized shading",
+    "badge": "2.5D IsoScene",
+    "color": "l6"
+  },
+  "footer": {
+    "text": "Macro: isoscene · Planes: Edge -> VPC Compute -> Data & Storage · 100% Excalidraw-editable",
+    "right": "Catppuccin Palette"
+  },
+  "elements": [
+    {
+      "t": "isoscene", "id": "vpc", "x": 36, "y": 16,
+      "tileSize": 148, "planeGap": 204, "showGrid": true,
+      "planes": [
+        {"id": "edge", "label": "Edge & Security Tier", "sub": "Global Anycast · TLS 1.3", "cols": 3, "rows": 2, "color": "l6"},
+        {"id": "app",  "label": "VPC Compute Tier", "sub": "Private Subnets · 10.0.0.0/16", "cols": 3, "rows": 2, "color": "orange"},
+        {"id": "data", "label": "Data & Storage Tier", "sub": "Multi-AZ Encrypted Persistence", "cols": 3, "rows": 2, "color": "indigo"}
+      ],
+      "nodes": [
+        {"id": "cf",   "plane": "edge", "col": 0, "row": 0, "preset": "aws-cloudfront", "label": "CloudFront", "height": 34, "statusDot": "healthy"},
+        {"id": "waf",  "plane": "edge", "col": 1, "row": 0, "preset": "aws-waf",        "label": "AWS WAF",    "height": 34, "statusDot": "healthy"},
+        {"id": "apig", "plane": "edge", "col": 2, "row": 1, "preset": "aws-apigateway", "label": "API GW",     "height": 38, "statusDot": "healthy"},
+
+        {"id": "eks",  "plane": "app",  "col": 0, "row": 1, "preset": "aws-eks",        "label": "EKS Cluster","height": 44, "statusDot": "healthy"},
+        {"id": "lmb",  "plane": "app",  "col": 2, "row": 0, "preset": "aws-lambda",     "label": "Lambda",     "height": 34, "statusDot": "healthy"},
+        {"id": "sqs",  "plane": "app",  "col": 2, "row": 1, "preset": "aws-sqs",        "label": "SQS Queue",  "height": 30},
+
+        {"id": "rds",  "plane": "data", "col": 0, "row": 1, "preset": "aws-aurora",     "label": "Aurora DB",  "height": 44, "statusDot": "healthy"},
+        {"id": "ddb",  "plane": "data", "col": 1, "row": 1, "preset": "aws-dynamodb",   "label": "DynamoDB",   "height": 40, "statusDot": "healthy"},
+        {"id": "s3",   "plane": "data", "col": 2, "row": 0, "preset": "aws-s3",         "label": "S3 Lake",    "height": 38}
+      ],
+      "edges": [
+        {"from": "cf",   "to": "waf",  "edgeKind": "mtls"},
+        {"from": "waf",  "to": "apig", "edgeKind": "sync"},
+        {"from": "apig", "to": "eks",  "edgeKind": "mtls", "label": "mTLS"},
+        {"from": "eks",  "to": "sqs",  "edgeKind": "async"},
+        {"from": "sqs",  "to": "lmb",  "edgeKind": "async"},
+        {"from": "eks",  "to": "rds",  "edgeKind": "sync", "color": "indigo"},
+        {"from": "lmb",  "to": "ddb",  "edgeKind": "sync", "color": "indigo"},
+        {"from": "lmb",  "to": "s3",   "edgeKind": "stream", "color": "emerald"}
+      ]
+    }
+  ]
+}
