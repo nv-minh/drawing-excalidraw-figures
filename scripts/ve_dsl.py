@@ -98,6 +98,15 @@ _DIRECTIVE_ORDER: tuple[str, ...] = (
     'layoutAlign',
     'style',
     'palette',
+    'colorMode',
+    'canvasBg',
+    'variant',
+    'surface',
+    'elevation',
+    'fontPreset',
+    'autoLegend',
+    'header',
+    'footer',
     'target',
     'iconStyle',
     'elbow',
@@ -130,6 +139,7 @@ _BOOL_DIRECTIVES: frozenset[str] = frozenset({
 
 _NUM_DIRECTIVES: frozenset[str] = frozenset({
     'corner',
+    'elevation',
     'layoutGap',
     'layoutRankGap',
 })
@@ -140,6 +150,14 @@ _STR_DIRECTIVES: frozenset[str] = frozenset({
     'strategy',
     'layoutAlign',
     'style',
+    'colorMode',
+    'canvasBg',
+    'variant',
+    'surface',
+    'fontPreset',
+    'autoLegend',
+    'header',
+    'footer',
     'target',
     'iconStyle',
     'source',
@@ -151,6 +169,7 @@ _COORDS_OPTIONAL_TYPES: frozenset[str] = frozenset({
     'line',
     'fanout',
     'fanin',
+    'trunk',
     'pair',
     'callout',
     'group',
@@ -208,6 +227,7 @@ _NODE_SHORTHAND_TYPES: frozenset[str] = frozenset({
     'diamond',
     'c4',
     'k8s',
+    'cloudsvc',
     'service',
     'db',
     'cache',
@@ -235,6 +255,16 @@ _NODE_SHORTHAND_TYPES: frozenset[str] = frozenset({
     'state',
     'sticky',
     'card',
+    'hexagon',
+    'octagon',
+    'parallelogram',
+    'trapezoid',
+    'chevron',
+    'stadium',
+    'pill',
+    'cylinder',
+    'banner',
+    'actor',
 })
 
 _ALL_PRESET_NAMES: frozenset[str] = frozenset(_vcomp.PRESETS) | frozenset(_vcomp.PRESET_ALIASES)
@@ -837,6 +867,20 @@ class _Parser:
             self.spec['animate'] = val
             return
 
+        if name == 'autoLegend':
+            val = self._parse_value(depth + 1)
+            if not isinstance(val, (bool, str)):
+                raise DSLParseError(f'autoLegend directive expects boolean or position string, got {val!r}', line=line)
+            self.spec['autoLegend'] = val
+            return
+
+        if name in ('header', 'footer'):
+            val = self._parse_value(depth + 1)
+            if not isinstance(val, (str, dict)):
+                raise DSLParseError(f'{name} directive expects string or object, got {val!r}', line=line)
+            self.spec[name] = val
+            return
+
         if name in ('steps', 'remove'):
             val = self._parse_value(depth + 1)
             if not isinstance(val, list):
@@ -1208,6 +1252,14 @@ _BARE_ATTR_VALUE_KEYS: frozenset[str] = frozenset({
     'iconPos',
     'labelPos',
     'labelStyle',
+    'edgeKind',
+    'traffic',
+    'variant',
+    'shadow',
+    'role',
+    'provider',
+    'service',
+    'category',
     'rightOf',
     'leftOf',
     'below',
@@ -1411,8 +1463,13 @@ def emit_dsl(spec: dict[str, Any]) -> str:
             continue
         if key in ('title', 'caption', 'source', 'extends'):
             lines.append(f'{key} {_quote_str(str(val))}')
-        elif key == 'palette' and isinstance(val, dict):
-            lines.append(f'palette {_format_val(val)}')
+        elif key in ('palette', 'header', 'footer'):
+            if isinstance(val, dict):
+                lines.append(f'{key} {_format_val(val)}')
+            elif key == 'palette':
+                lines.append(f'{key} {_format_val(val, allow_bare=True)}')
+            else:
+                lines.append(f'{key} {_quote_str(str(val))}')
         else:
             lines.append(f'{key} {_format_val(val, allow_bare=True)}')
 

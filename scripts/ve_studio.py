@@ -300,11 +300,12 @@ def build_node_map(
     return node_map
 
 
-def search_presets_catalog(query: str = '', *, domain: str = '', limit: int = 40) -> dict:
-    """Search all 258 presets & 85 aliases in `ve_components.PRESETS` / `PRESET_ALIASES`."""
+def search_presets_catalog(query: str = '', *, domain: str = '', provider: str = '', limit: int = 40) -> dict:
+    """Search all presets & aliases in `ve_components.PRESETS` / `PRESET_ALIASES`."""
     q_raw = str(query or '').strip()
     q_low = q_raw.lower()
     dom_low = str(domain or '').strip().lower()
+    prov_low = str(provider or '').strip().lower()
     eff_limit = max(1, min(300, int(limit)))
 
     aliases_by_preset: dict[str, list[str]] = {}
@@ -313,7 +314,10 @@ def search_presets_catalog(query: str = '', *, domain: str = '', limit: int = 40
 
     scored: list[tuple[int, int, dict]] = []
     for idx, (pkey, (shape_fam, dw, dh, def_label, props, dom)) in enumerate(VC.PRESETS.items()):
+        p_prov, p_cat, _p_col = VC.preset_meta(pkey) or ('', '', '')
         if dom_low and dom_low not in dom.lower():
+            continue
+        if prov_low and p_prov.lower() != prov_low:
             continue
         aliases = sorted(aliases_by_preset.get(pkey, []))
         icon = str(props.get('icon') or '')
@@ -357,6 +361,8 @@ def search_presets_catalog(query: str = '', *, domain: str = '', limit: int = 40
             'label': def_label,
             'category': dom,
             'domain': dom,
+            'provider': p_prov or None,
+            'roleCategory': p_cat or None,
             'shape': shape_fam,
             'kind': kind,
             'icon': icon,
@@ -387,17 +393,23 @@ def search_presets_catalog(query: str = '', *, domain: str = '', limit: int = 40
 # ───────────────────────── Studio v3 Item Patch, Templates & Import Helpers ─────────────────────────
 _ALLOWED_ITEM_PATCH_KEYS = frozenset({
     'label', 'text', 't', 'sub', 'c', 'color', 'fill', 'dashed', 'icon', 'w', 'h',
+    'variant', 'shadow',
 })
-_VALID_COLOR_TOKENS = frozenset(_vc.MAU.keys()) | frozenset(_vc.LIT.keys()) | {'code-fg'}
 _COLOR_TOKEN_ALIASES: dict[str, str] = {
+    **_vc.COLOR_ALIASES,
     'accent': 'l4',
     'sec': 'l3',
 }
-_VALID_FILL_TOKENS = frozenset({'soft', 'code', 'ink'}) | frozenset(k[5:] for k in T.FILL_LIGHT) | frozenset(_vc.LIT.keys())
+_VALID_COLOR_TOKENS = frozenset(_vc.MAU.keys()) | frozenset(_vc.LIT.keys()) | frozenset(_COLOR_TOKEN_ALIASES.keys()) | {'code-fg'}
+_BASE_FILL_TOKENS = frozenset({'soft', 'code', 'ink'}) | frozenset(k[5:] for k in T.FILL_LIGHT) | frozenset(_vc.LIT.keys())
+_VALID_FILL_TOKENS = _BASE_FILL_TOKENS | frozenset(k for k, v in _COLOR_TOKEN_ALIASES.items() if v in _BASE_FILL_TOKENS)
 _VALID_PATCH_SHAPE_TYPES = frozenset({
     'box', 'ellipse', 'diamond', 'service', 'db', 'cache', 'bucket', 'queue',
     'gateway', 'lb', 'cloud', 'window', 'doc', 'person', 'monitor', 'ai',
-    'card', 'sticky', 'frame', 'cloudzone', 'text', 'node',
+    'card', 'sticky', 'frame', 'cloudzone', 'text', 'node', 'cloudsvc',
+    'hexagon', 'octagon', 'parallelogram', 'trapezoid', 'chevron',
+    'stadium', 'pill', 'cylinder', 'banner', 'actor', 'isostack', 'comparison',
+    'context_window', 'packet', 'radar', 'datastruct', 'isoscene',
 })
 _ICON_TOKEN_RE = re.compile(r'^[a-zA-Z0-9][a-zA-Z0-9._-]{0,63}$')
 _CTRL_CHAR_RE = re.compile(r'[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]')
@@ -3486,13 +3498,14 @@ class _StudioHandler(BaseHTTPRequestHandler):
             qs = parse_qs(parsed_url.query, keep_blank_values=True)
             q = (qs.get('q') or [''])[0]
             dom = (qs.get('domain') or qs.get('category') or [''])[0]
+            prov = (qs.get('provider') or [''])[0]
             raw_lim = (qs.get('limit') or ['40'])[0]
             try:
                 lim = int(raw_lim)
             except ValueError:
                 self._send_json(HTTPStatus.BAD_REQUEST, {'ok': False, 'errors': ['limit must be an integer']})
                 return
-            self._send_json(HTTPStatus.OK, search_presets_catalog(q, domain=dom, limit=lim))
+            self._send_json(HTTPStatus.OK, search_presets_catalog(q, domain=dom, provider=prov, limit=lim))
             return
 
         if path == '/api/templates':

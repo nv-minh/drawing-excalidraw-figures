@@ -229,8 +229,8 @@ def _badge_icon(pid, name, cx, cy, d, color, style, mau_fn, nen_fn, nap_vector, 
         fid = 'lg-' + re.sub(r'[^a-z0-9_-]+', '-', res['key'].lower()).strip('-')
         return [
             {'t': 'ellipse', 'id': f'{pid}~ico~bg', 'x': cx - d / 2, 'y': cy - d / 2, 'w': d, 'h': d,
-             'color': 'line', 'fill': 'lit-light', 'weight': 1, 'rough': 1,
-             'opacity': 45 if dimmed else 100},
+             'color': 'line', 'fill': 'lit-light', 'weight': 1.2, 'rough': 0,
+             'opacity': 45 if dimmed else 100, '_no_accent': True},
             {'t': 'image', 'id': f'{pid}~ico~img', 'x': cx - iw / 2, 'y': cy - ih / 2, 'w': iw, 'h': ih,
              'fileId': fid, 'dataURL': res['dataURL'], 'opacity': 45 if dimmed else 100},
         ]
@@ -239,17 +239,25 @@ def _badge_icon(pid, name, cx, cy, d, color, style, mau_fn, nen_fn, nap_vector, 
                                    color, 'soft', mau_fn, nen_fn, dimmed=dimmed)
     return [
         {'t': 'ellipse', 'id': f'{pid}~ico~bg', 'x': cx - d / 2, 'y': cy - d / 2, 'w': d, 'h': d,
-         'color': color if not dimmed else 'muted', 'fill': 'soft', 'weight': 1, 'rough': 1,
-         'opacity': 45 if dimmed else 100},
+         'color': color if not dimmed else 'muted', 'fill': 'soft', 'weight': 1.2, 'rough': 0,
+         'opacity': 45 if dimmed else 100, '_no_accent': True},
         {'t': 'raw', 'elements': raw},
     ]
 
 
 # ───────────────────────── internal geometric glyphs ─────────────────────────
-_FILLABLE = {'l2', 'l3', 'l4', 'l6', 'l7', 'err', 'warn', 'node', 'heap', 'hot'}
+_FILLABLE = {
+    'l2', 'l3', 'l4', 'l6', 'l7', 'err', 'warn', 'node', 'heap', 'hot',
+    'orange', 'cyan', 'emerald', 'indigo', 'magenta', 'gold',
+}
 
 
 def _safe_fill(c, default='l4'):
+    try:
+        import ve_core as _vc
+        c = _vc.resolve_color_token(c)
+    except Exception:
+        pass
     if c in _FILLABLE:
         return c
     if c in ('muted', 'line'):
@@ -968,6 +976,48 @@ def m_window_plus(e, ctx):
             tc = e.get('textColor') or ('code-fg' if is_dark_term else ctx['mau_nhan'](e))
             out.append(ctx['khung']({'x': x + 4, 'y': y + 24, 'w': w - 8, 'h': h - 26, 'text': e['text'],
                                      'size': e.get('size', 15), 'color': tc}))
+    elif kind == 'laptop':
+        # Crisp laptop screen bezel + slanted trapezoid keyboard deck
+        scr_h = round(h * 0.72, 2)
+        ins = max(8.0, w * 0.08)
+        out.append({'t': 'box', 'id': f'{pid}~body', 'x': round(x + ins, 2), 'y': y, 'w': round(w - 2 * ins, 2), 'h': scr_h,
+                    'color': c, 'fill': f or 'soft', 'fillStyle': fs, 'dashed': dashed, 'weight': wt})
+        base_pts = [[round(x + ins, 2), round(y + scr_h, 2)], [round(x + w - ins, 2), round(y + scr_h, 2)],
+                    [round(x + w, 2), round(y + h, 2)], [round(x, 2), round(y + h, 2)]]
+        out.append({'t': 'line', 'id': f'{pid}~gly~kbd', 'points': base_pts, 'closed': True, 'smooth': False,
+                    'color': c, 'fill': 'soft', 'weight': wt, '_no_accent': True})
+        out.append({'t': 'line', 'id': f'{pid}~gly~tp', 'points': [[round(x + w * 0.40, 2), round(y + h - 5, 2)],
+                    [round(x + w * 0.60, 2), round(y + h - 5, 2)]], 'color': c, 'weight': 1.4, '_no_accent': True})
+        out.append({'t': 'anchor', 'id': pid, 'x': x, 'y': y, 'w': w, 'h': h})
+        if e.get('text'):
+            out.append(ctx['khung']({'x': round(x + ins + 4, 2), 'y': round(y + 4, 2), 'w': round(w - 2 * ins - 8, 2),
+                                     'h': round(scr_h - 8, 2), 'text': e['text'],
+                                     'size': e.get('size', 15), 'color': e.get('textColor') or ctx['mau_nhan'](e, None)}))
+    elif kind == 'tablet':
+        # Wide rounded tablet bezel + right side home dot
+        out.append({'t': 'box', 'id': pid, 'x': x, 'y': y, 'w': w, 'h': h, 'color': c, 'fill': f or 'soft',
+                    'fillStyle': fs, 'dashed': dashed, 'weight': wt})
+        out.append({'t': 'line', 'id': f'{pid}~gly~tb0', 'points': [[round(x + w - 14, 2), round(y + 4, 2)], [round(x + w - 14, 2), round(y + h - 4, 2)]],
+                    'color': c, 'weight': 1.0, 'opacity': 55, '_no_accent': True})
+        out.append({'t': 'ellipse', 'id': f'{pid}~gly~tb1', 'x': round(x + w - 10, 2), 'y': round(y + h * 0.5 - 3, 2),
+                    'w': 6, 'h': 6, 'color': c, 'weight': 1.2, '_no_accent': True})
+        if e.get('text'):
+            out.append(ctx['khung']({'x': x + 6, 'y': y + 6, 'w': w - 22, 'h': h - 12, 'text': e['text'],
+                                     'size': e.get('size', 15), 'color': e.get('textColor') or ctx['mau_nhan'](e, None)}))
+    elif kind == 'desktop':
+        # Desktop monitor + central neck + stand base
+        scr_h = round(h * 0.76, 2)
+        out.append({'t': 'box', 'id': f'{pid}~body', 'x': x, 'y': y, 'w': w, 'h': scr_h,
+                    'color': c, 'fill': f or 'soft', 'fillStyle': fs, 'dashed': dashed, 'weight': wt})
+        cx_m = x + w * 0.5
+        out.append({'t': 'line', 'id': f'{pid}~gly~dnk', 'points': [[round(cx_m, 2), round(y + scr_h, 2)], [round(cx_m, 2), round(y + h - 2, 2)]],
+                    'color': c, 'weight': wt + 0.5, '_no_accent': True})
+        out.append({'t': 'line', 'id': f'{pid}~gly~dbs', 'points': [[round(cx_m - w * 0.24, 2), round(y + h - 2, 2)], [round(cx_m + w * 0.24, 2), round(y + h - 2, 2)]],
+                    'color': c, 'weight': wt + 0.5, '_no_accent': True})
+        out.append({'t': 'anchor', 'id': pid, 'x': x, 'y': y, 'w': w, 'h': h})
+        if e.get('text'):
+            out.append(ctx['khung']({'x': x + 6, 'y': y + 6, 'w': w - 12, 'h': scr_h - 12, 'text': e['text'],
+                                     'size': e.get('size', 15), 'color': e.get('textColor') or ctx['mau_nhan'](e, None)}))
     elif kind == 'iot':
         pin = 7
         bx, by, bw, bh = x + pin, y + pin, w - 2 * pin, h - 2 * pin
@@ -1060,33 +1110,106 @@ def m_monitor(e, ctx):
 
 
 def m_ai(e, ctx):
-    """AI / ML / RAG / Agentic block: `llm` (sparkle), `agent` (loop + sparkle), `embed` (vector), `guardrail`."""
+    """AI / ML / RAG / Agentic block: `llm`, `agent`, `embed`, `guardrail`, plus v7 bespoke silhouettes
+    `core` (Transformer stack), `loop` (ReAct orbit), `tensor` (3D tensor cube), `mcp` (protocol plug),
+    `chunker` (RAG doc split), `eval` (eval scorecard)."""
     x, y, w, h = e['x'], e['y'], e['w'], e['h']
     pid = e['id']
     kind = e.get('kind', 'llm')
     c = e.get('color', 'ink')
     f = e.get('fill', 'soft')
     wt = e.get('weight', 2)
+    sf = _safe_fill(c, 'cyan')
+
+    if kind == 'tensor':
+        # 3D stacked matrix tensor cube [B, T, D]
+        dx, dy = min(16.0, w * 0.16), min(14.0, h * 0.18)
+        fw, fh = w - dx, h - dy
+        out = [
+            {'t': 'box', 'id': f'{pid}~gly~ts2', 'x': round(x + dx, 2), 'y': round(y, 2), 'w': round(fw, 2), 'h': round(fh, 2),
+             'sharp': True, 'color': c, 'fill': 'soft', 'weight': 1.3, 'opacity': 75, '_no_accent': True},
+            {'t': 'box', 'id': f'{pid}~gly~ts1', 'x': round(x + dx * 0.5, 2), 'y': round(y + dy * 0.5, 2), 'w': round(fw, 2), 'h': round(fh, 2),
+             'sharp': True, 'color': c, 'fill': f, 'weight': 1.5, 'opacity': 88, '_no_accent': True},
+            {'t': 'box', 'id': f'{pid}~body', 'x': x, 'y': round(y + dy, 2), 'w': round(fw, 2), 'h': round(fh, 2),
+             'sharp': True, 'color': c, 'fill': f, 'fillStyle': e.get('fillStyle', 'solid'), 'weight': wt, 'dashed': e.get('dashed')},
+            {'t': 'anchor', 'id': pid, 'x': x, 'y': y, 'w': w, 'h': h},
+        ]
+        # Subtle 3x2 tensor grid accents in top-left corner of front slice
+        for r in range(2):
+            for col_i in range(3):
+                out.append({'t': 'box', 'id': f'{pid}~gly~tg{r}{col_i}',
+                            'x': round(x + 7 + col_i * 7, 2), 'y': round(y + dy + 7 + r * 7, 2),
+                            'w': 5, 'h': 5, 'sharp': True, 'rough': 0, 'color': c,
+                            'fill': sf if (r + col_i) % 2 == 0 else 'soft', 'weight': 0.9, '_no_accent': True})
+        if e.get('text'):
+            tc = e.get('textColor') or ctx['mau_nhan'](e)
+            out.append(ctx['khung']({'x': round(x + 28, 2), 'y': round(y + dy + 4, 2), 'w': round(fw - 34, 2), 'h': round(fh - 8, 2),
+                                     'text': e['text'], 'size': e.get('size', 15), 'color': tc}))
+        return out
+
     out = [
-        {'t': 'box', 'id': pid, 'x': x, 'y': y, 'w': w, 'h': h, 'color': c, 'fill': f,
+        {'t': 'box', 'id': f'{pid}~body', 'x': x, 'y': y, 'w': w, 'h': h, 'color': c, 'fill': f,
          'fillStyle': e.get('fillStyle', 'solid'), 'weight': wt, 'dashed': e.get('dashed')},
+        {'t': 'anchor', 'id': pid, 'x': x, 'y': y, 'w': w, 'h': h},
     ]
     if kind == 'embed':
-        # 3 small vector cells at top-left
         for k in range(3):
             out.append({'t': 'box', 'id': f'{pid}~gly~em{k}', 'x': x + 8 + k * 7, 'y': y + 10,
-                        'w': 6, 'h': 12, 'color': c, 'fill': 'l4' if k == 1 else 'soft', 'sharp': True,
+                        'w': 6, 'h': 12, 'color': c, 'fill': sf if k == 1 else 'soft', 'sharp': True,
                         'weight': 1, '_no_accent': True})
     elif kind == 'guardrail':
         gx, gy = x + 9, y + 8
         out.append({'t': 'line', 'id': f'{pid}~gly~gr',
                     'points': [[gx + 8, gy], [gx + 16, gy + 4], [gx + 14, gy + 13], [gx + 8, gy + 18],
                                [gx + 2, gy + 13], [gx, gy + 4]],
-                    'closed': True, 'smooth': False, 'color': c, 'weight': 1.5})
+                    'closed': True, 'smooth': False, 'color': c, 'fill': sf, 'weight': 1.5, '_no_accent': True})
+        out.append({'t': 'line', 'id': f'{pid}~gly~grc',
+                    'points': [[gx + 5, gy + 9], [gx + 7.5, gy + 12], [gx + 12, gy + 6]],
+                    'color': c, 'weight': 1.6, '_no_accent': True})
+    elif kind == 'core':
+        # 3-layer Transformer block emblem + neural core nodes
+        for k in range(3):
+            out.append({'t': 'box', 'id': f'{pid}~gly~tf{k}', 'x': round(x + 8, 2), 'y': round(y + 10 + k * 8, 2),
+                        'w': 18, 'h': 5, 'sharp': True, 'rough': 0, 'color': c,
+                        'fill': sf if k == 1 else 'soft', 'weight': 1.2, '_no_accent': True})
+        out.extend(_gly_sparkle(pid, x + 8, y + h - 22, 14, c))
+    elif kind == 'loop':
+        # Agentic ReAct orbit ring with 3 Thought/Act/Observe satellite nodes
+        ocx, ocy, rr = x + 19, y + h * 0.5, 10.5
+        out.append({'t': 'ellipse', 'id': f'{pid}~gly~orb', 'x': round(ocx - rr, 2), 'y': round(ocy - rr, 2),
+                    'w': round(rr * 2, 2), 'h': round(rr * 2, 2), 'color': c, 'dashed': True, 'weight': 1.4, '_no_accent': True})
+        out.append({'t': 'ellipse', 'id': f'{pid}~gly~oc', 'x': round(ocx - 3.5, 2), 'y': round(ocy - 3.5, 2),
+                    'w': 7, 'h': 7, 'color': c, 'fill': sf, 'weight': 1.2, '_no_accent': True})
+        for k, deg in enumerate((-90, 30, 150)):
+            rad = math.radians(deg)
+            nx, ny = ocx + rr * math.cos(rad), ocy + rr * math.sin(rad)
+            out.append({'t': 'ellipse', 'id': f'{pid}~gly~on{k}', 'x': round(nx - 2.5, 2), 'y': round(ny - 2.5, 2),
+                        'w': 5, 'h': 5, 'color': c, 'fill': sf, 'weight': 1.1, '_no_accent': True})
+    elif kind == 'mcp':
+        # Protocol plug (two prongs + body + cable)
+        px0, py0 = x + 10, y + h * 0.5 - 9
+        out.append({'t': 'line', 'id': f'{pid}~gly~mp0', 'points': [[px0 + 4, py0], [px0 + 4, py0 + 6]], 'color': c, 'weight': 1.8, '_no_accent': True})
+        out.append({'t': 'line', 'id': f'{pid}~gly~mp1', 'points': [[px0 + 12, py0], [px0 + 12, py0 + 6]], 'color': c, 'weight': 1.8, '_no_accent': True})
+        out.append({'t': 'box', 'id': f'{pid}~gly~mp2', 'x': px0 + 1, 'y': py0 + 6, 'w': 14, 'h': 9,
+                    'color': c, 'fill': sf, 'weight': 1.5, '_no_accent': True})
+        out.append({'t': 'line', 'id': f'{pid}~gly~mp3', 'points': [[px0 + 8, py0 + 15], [px0 + 8, py0 + 21]], 'color': c, 'weight': 1.8, '_no_accent': True})
+    elif kind == 'chunker':
+        # Document splitting into 3 overlapping chunks
+        cx0, cy0 = x + 9, y + h * 0.5 - 11
+        for k in range(3):
+            out.append({'t': 'box', 'id': f'{pid}~gly~ck{k}', 'x': round(cx0 + k * 2.5, 2), 'y': round(cy0 + k * 7.5, 2),
+                        'w': 14, 'h': 5.5, 'sharp': True, 'rough': 0, 'color': c,
+                        'fill': sf if k == 2 else 'soft', 'weight': 1.2, '_no_accent': True})
+    elif kind == 'eval':
+        # Scorecard check bars
+        ex0, ey0 = x + 9, y + h * 0.5 - 10
+        for k, bw_k in enumerate((16, 12, 18)):
+            out.append({'t': 'line', 'id': f'{pid}~gly~ev{k}',
+                        'points': [[ex0, ey0 + k * 7 + 3], [ex0 + bw_k, ey0 + k * 7 + 3]],
+                        'color': c, 'weight': 2.2, '_no_accent': True})
     else:
         out.extend(_gly_sparkle(pid, x + 8, y + 8, 18, c))
         if kind == 'agent':
-            # Subtle loop ring below sparkle indicating agentic perception-action cycle
             out.append({'t': 'ellipse', 'id': f'{pid}~gly~ag', 'x': x + 10, 'y': y + h - 22,
                         'w': 13, 'h': 13, 'color': c, 'dashed': True, 'weight': 1.2})
 
@@ -1097,7 +1220,7 @@ def m_ai(e, ctx):
         s = e.get('size', 16)
         sub = e.get('sub')
         tc = e.get('textColor') or ctx['mau_nhan'](e)
-        tx, tw = x + 28, max(w - 36, w * 0.65)
+        tx, tw = x + 32, max(w - 40, w * 0.62)
         if sub:
             out.append(ctx['khung']({'x': tx, 'y': y + 2, 'w': tw, 'h': h * 0.56,
                                      'text': e['text'], 'size': s, 'color': tc}))
@@ -1341,6 +1464,22 @@ def m_net(e, ctx):
                 xx = x + w * frac
                 out.append({'t': 'line', 'id': f'{pid}~gly~fv{r}{k}', 'points': [[xx, y0], [xx, y1]],
                             'color': gc, 'weight': 1.3})
+    elif kind == 'satellite':
+        # Satellite transceiver body + left/right solar panel wings + signal waves
+        bw, bh = w * 0.34, h * 0.44
+        bx, by = cx - bw * 0.5, cy - bh * 0.5 - h * 0.06
+        out.append({'t': 'box', 'id': f'{pid}~body', 'x': round(bx, 2), 'y': round(by, 2),
+                    'w': round(bw, 2), 'h': round(bh, 2), 'sharp': True, 'color': c, 'fill': f, 'weight': wt})
+        pw_s, ph_s = w * 0.28, h * 0.30
+        out.append({'t': 'box', 'id': f'{pid}~gly~sl', 'x': round(x + 2, 2), 'y': round(by + bh * 0.16, 2),
+                    'w': round(pw_s, 2), 'h': round(ph_s, 2), 'sharp': True, 'color': c, 'fill': _safe_fill(c, 'cyan'), 'weight': 1.5, '_no_accent': True})
+        out.append({'t': 'box', 'id': f'{pid}~gly~sr', 'x': round(x + w - pw_s - 2, 2), 'y': round(by + bh * 0.16, 2),
+                    'w': round(pw_s, 2), 'h': round(ph_s, 2), 'sharp': True, 'color': c, 'fill': _safe_fill(c, 'cyan'), 'weight': 1.5, '_no_accent': True})
+        out.append({'t': 'line', 'id': f'{pid}~gly~arm', 'points': [[round(x + 2 + pw_s, 2), round(by + bh * 0.31, 2)], [round(bx, 2), round(by + bh * 0.31, 2)]], 'color': c, 'weight': 1.5, '_no_accent': True})
+        out.append({'t': 'line', 'id': f'{pid}~gly~arm2', 'points': [[round(bx + bw, 2), round(by + bh * 0.31, 2)], [round(x + w - pw_s - 2, 2), round(by + bh * 0.31, 2)]], 'color': c, 'weight': 1.5, '_no_accent': True})
+        for k, rad_w in enumerate((h * 0.14, h * 0.24)):
+            wy = by + bh + 4 + k * 6
+            out.append({'t': 'line', 'id': f'{pid}~gly~sw{k}', 'points': [[round(cx - rad_w, 2), round(wy, 2)], [round(cx, 2), round(wy + 5, 2)], [round(cx + rad_w, 2), round(wy, 2)]], 'smooth': True, 'color': c, 'weight': 1.4, '_no_accent': True})
     elif kind == 'vpn':
         rx = min(w * 0.09, 12)
         def cung(px, a0, a1):
@@ -2177,7 +2316,39 @@ PRESETS = {
     'mqtt':          ('bus',    136,  54, 'MQTT Broker',   {'kind': 'socket', 'icon': 'mqtt'},           'Channels & IPC'),
     'ringbuffer':    ('bus',     92,  92, 'Ring Buffer',   {'kind': 'ipc'},                              'Channels & IPC'),
     'shm':           ('bus',     92,  92, 'Shared Memory', {'kind': 'ipc'},                              'Channels & IPC'),
+
+    # 22 · AI & Agentic Systems Pack (`ai`, `db`, `rack` — Phase P10C)
+    'llm-core':        ('ai',   152,  64, 'LLM Core',        {'kind': 'core', 'color': 'cyan'},          'AI & Agentic Systems'),
+    'ai-agent':        ('ai',   152,  64, 'AI Agent',        {'kind': 'loop', 'color': 'l6'},            'AI & Agentic Systems'),
+    'vector-db':       ('db',   108,  86, 'Vector DB',       {'kind': 'vector', 'color': 'indigo'},      'AI & Agentic Systems'),
+    'tensor':          ('ai',   138,  72, 'Tensor [B,T,D]',  {'kind': 'tensor', 'color': 'cyan'},        'AI & Agentic Systems'),
+    'mcp-server':      ('ai',   152,  60, 'MCP Server',      {'kind': 'mcp', 'color': 'orange'},         'AI & Agentic Systems'),
+    'tool-plug':       ('ai',   144,  58, 'Tool Plug',       {'kind': 'mcp', 'color': 'gold'},           'AI & Agentic Systems'),
+    'rag-chunker':     ('ai',   152,  60, 'RAG Chunker',     {'kind': 'chunker', 'color': 'emerald'},    'AI & Agentic Systems'),
+    'eval-judge':      ('ai',   148,  60, 'Eval Judge',      {'kind': 'eval', 'color': 'l3'},            'AI & Agentic Systems'),
+    'gpu-cluster':     ('rack', 112,  88, 'GPU Cluster',     {'kind': 'gpu', 'color': 'emerald'},        'AI & Agentic Systems'),
+    'prompt-template': ('ai',   156,  58, 'Prompt Template', {'kind': 'chunker', 'color': 'l4'},         'AI & Agentic Systems'),
+    'memory-store':    ('ai',   150,  60, 'Agent Memory',    {'kind': 'eval', 'color': 'indigo'},        'AI & Agentic Systems'),
+    'router-llm':      ('ai',   150,  62, 'Model Router',    {'kind': 'core', 'color': 'magenta'},       'AI & Agentic Systems'),
+    'embedding-model': ('ai',   156,  62, 'Embeddings',      {'kind': 'embed', 'color': 'l3'},           'AI & Agentic Systems'),
+    'fine-tune':       ('ai',   148,  62, 'Fine-Tuning',     {'kind': 'core', 'color': 'orange'},        'AI & Agentic Systems'),
+
+    # 23 · Hardware, Devices & Network Edge (`window`, `rack`, `net` — Phase P10C)
+    'laptop':          ('window', 132, 86, 'Laptop',         {'kind': 'laptop'},                         'Hardware & Edge'),
+    'smartphone':      ('window',  82, 114,'Smartphone',     {'kind': 'mobile'},                         'Hardware & Edge'),
+    'tablet':          ('window', 124, 86, 'Tablet',         {'kind': 'tablet'},                         'Hardware & Edge'),
+    'desktop':         ('window', 136, 94, 'Desktop',        {'kind': 'desktop'},                        'Hardware & Edge'),
+    'server-rack':     ('rack',    96, 96, 'Server Rack',    {'kind': 'server'},                         'Hardware & Edge'),
+    'firewall-wall':   ('net',    114, 78, 'Firewall',       {'kind': 'firewall', 'color': 'err'},       'Hardware & Edge'),
+    'net-router':      ('net',     88, 88, 'Core Router',    {'kind': 'router', 'color': 'l6'},          'Hardware & Edge'),
+    'net-switch':      ('net',    124, 68, 'L2 Switch',      {'kind': 'switch', 'color': 'l4'},          'Hardware & Edge'),
+    'iot-sensor':      ('window', 102, 88, 'IoT Sensor',     {'kind': 'iot', 'color': 'emerald'},        'Hardware & Edge'),
+    'satellite':       ('net',    118, 84, 'Satellite Link', {'kind': 'satellite', 'color': 'cyan'},     'Hardware & Edge'),
 }
+
+# 19-21 · Cloud Provider-Native Services (AWS / GCP / Azure via `ve_cloud.m_cloudsvc`)
+import ve_cloud as _VCLD  # noqa: E402
+PRESETS.update(_VCLD.cloud_presets_table())
 
 PRESET_ALIASES = {
     'postgresql': 'postgres', 'pg': 'postgres', 'mongo': 'mongodb', 'es': 'elasticsearch',
@@ -2203,7 +2374,49 @@ PRESET_ALIASES = {
     'k8s-pod': 'pod', 'control-plane': 'controlplane', 'asg': 'nodegroup', 'autoscaling': 'nodegroup',
     'node-pool': 'nodegroup', 'event-bus': 'eventbus', 'ws': 'websocket', 'socket': 'websocket',
     'socket.io': 'socketio', 'ipc': 'ringbuffer', 'ring-buffer': 'ringbuffer', 'shared-memory': 'shm',
+    # v6 Cloud Provider short aliases (AWS / GCP / Azure)
+    'fargate': 'aws-fargate', 'stepfunctions': 'aws-stepfunctions', 'step-functions': 'aws-stepfunctions',
+    'bedrock': 'aws-bedrock', 'sagemaker': 'aws-sagemaker', 'athena': 'aws-athena', 'glue': 'aws-glue',
+    'msk': 'aws-msk', 'xray': 'aws-xray', 'x-ray': 'aws-xray', 'cloudtrail': 'aws-cloudtrail',
+    'guardduty': 'aws-guardduty', 'transitgateway': 'aws-transitgateway', 'transit-gateway': 'aws-transitgateway',
+    'privatelink': 'aws-privatelink', 'directconnect': 'aws-directconnect', 'ebs': 'aws-ebs', 'efs': 'aws-efs',
+    'glacier': 'aws-glacier', 'fsx': 'aws-fsx', 'documentdb': 'aws-documentdb', 'neptune': 'aws-neptune',
+    'timestream': 'aws-timestream', 'appsync': 'aws-appsync', 'codepipeline': 'aws-codepipeline',
+    'amplify': 'aws-amplify', 'lightsail': 'aws-lightsail', 'beanstalk': 'aws-beanstalk',
+    'gce': 'gcp-gce', 'gke': 'gcp-gke', 'cloudsql': 'gcp-cloudsql', 'cloud-sql': 'gcp-cloudsql',
+    'spanner': 'gcp-spanner', 'bigtable': 'gcp-bigtable', 'alloydb': 'gcp-alloydb',
+    'memorystore': 'gcp-memorystore', 'filestore': 'gcp-filestore', 'dataflow': 'gcp-dataflow',
+    'dataproc': 'gcp-dataproc', 'composer': 'gcp-composer', 'vertexai': 'gcp-vertexai', 'vertex-ai': 'gcp-vertexai',
+    'cloudtasks': 'gcp-cloudtasks', 'cloudscheduler': 'gcp-cloudscheduler', 'eventarc': 'gcp-eventarc',
+    'cloudarmor': 'gcp-cloudarmor', 'cloud-armor': 'gcp-cloudarmor', 'apigee': 'gcp-apigee',
+    'cloudnat': 'gcp-cloudnat', 'cloudvpn': 'gcp-cloudvpn', 'clouddns': 'gcp-clouddns',
+    'cloudbuild': 'gcp-cloudbuild', 'appengine': 'gcp-appengine', 'app-engine': 'gcp-appengine',
+    'aks': 'azure-aks', 'cosmosdb': 'azure-cosmosdb', 'cosmos-db': 'azure-cosmosdb',
+    'servicebus': 'azure-servicebus', 'service-bus': 'azure-servicebus', 'eventhubs': 'azure-eventhubs',
+    'event-hubs': 'azure-eventhubs', 'eventgrid': 'azure-eventgrid', 'event-grid': 'azure-eventgrid',
+    'logicapps': 'azure-logicapps', 'signalr': 'azure-signalr', 'frontdoor': 'azure-frontdoor',
+    'front-door': 'azure-frontdoor', 'appgw': 'azure-appgw', 'apim': 'azure-apim',
+    'keyvault': 'azure-keyvault', 'key-vault': 'azure-keyvault', 'entraid': 'azure-entraid',
+    'entra-id': 'azure-entraid', 'synapse': 'azure-synapse', 'datafactory': 'azure-datafactory',
+    'appservice': 'azure-appservice', 'app-service': 'azure-appservice', 'containerapps': 'azure-containerapps',
+    'appinsights': 'azure-appinsights', 'aifoundry': 'azure-aifoundry', 'acr': 'azure-acr',
+    'azure-blob-storage': 'azure-blob',
+    # v7 AI/Agentic & Hardware aliases
+    'mcp': 'mcp-server', 'chunker': 'rag-chunker', 'judge': 'eval-judge', 'evals': 'eval-judge',
+    'h100': 'gpu-cluster', 'tpu': 'gpu-cluster', 'macbook': 'laptop', 'workstation': 'desktop',
+    'ipad': 'tablet', 'satlink': 'satellite',
 }
+
+
+def preset_meta(name):
+    """Return `(provider, category, default_color)` for a preset name/alias, or None."""
+    key, entry = resolve_preset(name)
+    if key is None or entry is None:
+        return None
+    cm = _VCLD.cloud_preset_meta(key)
+    if cm is not None:
+        return cm
+    return None
 
 
 def resolve_preset(name, chet_fn=None):
@@ -2229,9 +2442,26 @@ def m_node(e, ctx):
 
     Resolves preset defaults for shape family, size, kind, icon, and label while letting
     any user-supplied property override the preset cleanly.
+    Supports `variant`: `'silhouette'` (default) | `'tile'` | `'card'` | `'badge'` | `'iso'`.
     """
-    _, entry = resolve_preset(e['preset'], ctx['chet'])
+    key, entry = resolve_preset(e['preset'], ctx['chet'])
     target_t, dw, dh, def_label, defaults, _group = entry
+    eff_variant = str(e.get('variant') or ctx.get('variant') or 'silhouette').strip().lower()
+    if eff_variant in ('tile', 'card', 'badge', 'iso'):
+        out_e = dict(defaults)
+        out_e.update({k: v for k, v in e.items() if k not in ('t', 'preset')})
+        out_e.setdefault('text', def_label)
+        cm = _VCLD.cloud_preset_meta(key)
+        prov = out_e.get('provider') or (cm[0] if cm else None)
+        svc_entry = _VCLD.CLOUD_SERVICES.get(key)
+        glyph = svc_entry[2] if svc_entry else None
+        return _VCLD.render_node_variant(
+            out_e, eff_variant, ctx,
+            default_label=def_label,
+            default_icon=defaults.get('icon'),
+            provider=prov,
+            glyph=glyph,
+        )
     out = dict(defaults)
     out.update({k: v for k, v in e.items() if k not in ('t', 'preset')})
     out['t'] = target_t
@@ -2415,7 +2645,7 @@ def lint_semantic_shapes(spec_raw, expanded_goc, strat=None):
         boxes = [e for e in items if e.get('t') == 'box' and not e.get('ghost')]
         arrows = [e for e in items if e.get('t') in ('arrow', 'fanout', 'fanin', 'pair')]
         spec_shapes = [e for e in items if e.get('t') in (
-            'db', 'cache', 'bucket', 'queue', 'pipe', 'gateway', 'lb', 'service', 'stack',
+            'db', 'cache', 'bucket', 'queue', 'pipe', 'gateway', 'lb', 'service', 'stack', 'cloudsvc',
             'window', 'cloud', 'person', 'monitor', 'ai', 'rack', 'net', 'eip', 'repo',
             'lake', 'ledger', 'cluster', 'bus', 'node', 'icon',
             'c4', 'k8s', 'cloudzone', 'uml', 'state') or e.get('icon') or e.get('logo')]

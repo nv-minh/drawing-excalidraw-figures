@@ -39,7 +39,7 @@ from collections import defaultdict, deque
 import ve_components as VC
 import ve_layout as VLAY
 
-VALID_LAYOUT_MODES = ('manual', 'dag-lr', 'dag-tb', 'dag-auto', 'radial', 'grid')
+VALID_LAYOUT_MODES = ('manual', 'dag-lr', 'dag-tb', 'dag-auto', 'radial', 'grid', 'bento')
 VALID_LAYOUT_ALIGNS = ('center', 'start', 'end')
 
 _TARGET_BUDGETS: dict[str, dict[str, float]] = {
@@ -92,9 +92,9 @@ def parse_layout_config(layout, *, layout_gap=None, layout_rank_gap=None, layout
 
     if mode == 'manual':
         return None
-    if mode not in ('dag-lr', 'dag-tb', 'dag-auto', 'radial', 'grid'):
+    if mode not in ('dag-lr', 'dag-tb', 'dag-auto', 'radial', 'grid', 'bento'):
         if chet:
-            chet(f"layout mode '{mode}' is not valid. Use: manual dag-lr dag-tb dag-auto radial grid")
+            chet(f"layout mode '{mode}' is not valid. Use: manual dag-lr dag-tb dag-auto radial grid bento")
         return None
 
     rank_gap_explicit = (cfg.get('rankGap') is not None) or (layout_rank_gap is not None)
@@ -2413,6 +2413,77 @@ def choose_dag_orientation(
     return 'dag-lr' if sc_lr >= sc_tb else 'dag-tb'
 
 
+def _apply_bento_layout(out: list, layout_cfg: dict) -> list:
+    """Arrange top-level elements in a deterministic Apple/Linear-style Bento grid (`colSpan`, `rowSpan`)."""
+    cols = max(1, int(layout_cfg.get('cols') or 12))
+    gap_x = float(layout_cfg.get('gapX') if layout_cfg.get('gapX') is not None else 18.0)
+    gap_y = float(layout_cfg.get('gapY') if layout_cfg.get('gapY') is not None else 18.0)
+    pad = float(layout_cfg.get('pad') if layout_cfg.get('pad') is not None else 24.0)
+    total_w = float(layout_cfg.get('width') or 1080.0)
+    row_h = float(layout_cfg.get('rowH') or 148.0)
+    col_w = (total_w - gap_x * (cols - 1)) / cols
+
+    _BENTO_SKIP = frozenset({'arrow', 'line', 'fanout', 'fanin', 'trunk', 'pair', 'callout', 'boundary', 'brace', 'anchor'})
+    _RESIZABLE = frozenset({'box', 'card', 'frame', 'cloudzone', 'service', 'node', 'cloudsvc', 'c4', 'k8s', 'code', 'sticky'})
+
+    # Occupancy grid: list of boolean rows of length `cols`
+    occ: list[list[bool]] = []
+
+    def _fits(r0: int, c0: int, rs: int, cs: int) -> bool:
+        if c0 + cs > cols:
+            return False
+        for r in range(r0, r0 + rs):
+            if r >= len(occ):
+                continue
+            for c in range(c0, c0 + cs):
+                if occ[r][c]:
+                    return False
+        return True
+
+    def _mark(r0: int, c0: int, rs: int, cs: int) -> None:
+        while len(occ) < r0 + rs:
+            occ.append([False] * cols)
+        for r in range(r0, r0 + rs):
+            for c in range(c0, c0 + cs):
+                occ[r][c] = True
+
+    for e in out:
+        if not isinstance(e, dict):
+            continue
+        t = e.get('t')
+        if t in _BENTO_SKIP or (t in ('frame', 'cloudzone') and e.get('contains')):
+            continue
+        if any(k in e for k in VLAY.REL_KEYS):
+            continue
+        if 'x' in e and 'y' in e and 'colSpan' not in e and 'rowSpan' not in e:
+            continue
+        cs = max(1, min(cols, int(e.get('colSpan', min(4, cols)))))
+        rs = max(1, int(e.get('rowSpan', 1)))
+        placed_rc = None
+        r = 0
+        while placed_rc is None:
+            for c in range(0, cols - cs + 1):
+                if _fits(r, c, rs, cs):
+                    placed_rc = (r, c)
+                    break
+            if placed_rc is None:
+                r += 1
+        r0, c0 = placed_rc
+        _mark(r0, c0, rs, cs)
+        bx = round(pad + c0 * (col_w + gap_x), 2)
+        by = round(pad + r0 * (row_h + gap_y), 2)
+        bw = round(cs * col_w + (cs - 1) * gap_x, 2)
+        bh = round(rs * row_h + (rs - 1) * gap_y, 2)
+        e['x'] = bx
+        e['y'] = by
+        if t in _RESIZABLE:
+            e.setdefault('w', bw)
+            e.setdefault('h', bh)
+        elif t in ('context_window', 'packet', 'comparison'):
+            e.setdefault('w', bw)
+    return out
+
+
 def apply_dag_layout(
     spec_els: list,
     layout_cfg: dict,
@@ -2428,7 +2499,9 @@ def apply_dag_layout(
         return spec_els
 
     out = [copy.deepcopy(e) if isinstance(e, dict) else e for e in spec_els]
-    mode = layout_cfg['mode']  # 'dag-lr' | 'dag-tb' | 'dag-auto' | 'radial' | 'grid'
+    mode = layout_cfg['mode']  # 'dag-lr' | 'dag-tb' | 'dag-auto' | 'radial' | 'grid' | 'bento'
+    if mode == 'bento':
+        return _apply_bento_layout(out, layout_cfg)
     rank_gap = float(layout_cfg['rankGap'])
     node_gap = float(layout_cfg['nodeGap'])
     pad = float(layout_cfg['pad'])

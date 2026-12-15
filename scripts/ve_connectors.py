@@ -22,6 +22,54 @@ ASTAR_ROUTE = 'astar'
 U_ROUTES = {'u-top': 'top', 'u-bottom': 'bottom', 'u-left': 'left', 'u-right': 'right'}
 BINDABLE_TYPES = ('rectangle', 'ellipse', 'diamond')
 
+VALID_EDGE_KINDS = (
+    'sync', 'async', 'stream', 'mtls', 'encrypted',
+    'realtime', 'replication', 'fallback', 'error',
+)
+VALID_TRAFFIC_LEVELS = ('high', 'medium', 'low')
+TRAFFIC_WEIGHTS = {'high': 3.5, 'medium': 2.2, 'low': 1.2}
+
+EDGE_KIND_PRESETS: dict[str, dict] = {
+    'sync':        {'weight': 2, 'head': 'arrow'},
+    'async':       {'dashed': True, 'weight': 2, 'head': 'arrow', 'color': 'magenta'},
+    'stream':      {'double': True, 'weight': 2.4, 'head': 'arrow', 'color': 'cyan'},
+    'mtls':        {'weight': 2, 'head': 'arrow', 'color': 'emerald', '_padlock': True},
+    'encrypted':   {'weight': 2, 'head': 'arrow', 'color': 'emerald', '_padlock': True},
+    'realtime':    {'both': True, 'weight': 2, 'head': 'arrow', 'color': 'l6'},
+    'replication': {'dashed': True, 'double': True, 'weight': 1.8, 'head': 'arrow', 'color': 'indigo'},
+    'fallback':    {'dotted': True, 'weight': 1.8, 'head': 'arrow', 'color': 'warn'},
+    'error':       {'dashed': True, 'weight': 2, 'head': 'arrow', 'color': 'err'},
+}
+
+
+def apply_edge_semantics(e: dict, *, color_mode: str = 'minimal') -> dict:
+    """Return a shallow copy of connector dict `e` with `edgeKind` and `traffic` defaults applied.
+
+    Explicit user properties (`color`, `weight`, `dashed`, `dotted`, `double`, `both`, `head`)
+    always take precedence over semantic preset defaults.
+    """
+    if not isinstance(e, dict):
+        return e
+    ek = e.get('edgeKind')
+    tr = e.get('traffic')
+    if not ek and not tr:
+        return e
+    out = dict(e)
+    if isinstance(ek, str):
+        preset = EDGE_KIND_PRESETS.get(ek.strip().lower())
+        if preset:
+            for k, v in preset.items():
+                if k == 'color':
+                    if 'color' not in out or out['color'] is None:
+                        out['color'] = v
+                elif k not in out or out[k] is None:
+                    out[k] = v
+    if isinstance(tr, str):
+        tw = TRAFFIC_WEIGHTS.get(tr.strip().lower())
+        if tw is not None and ('weight' not in e or e['weight'] is None):
+            out['weight'] = tw
+    return out
+
 
 def polyline_segments(pts):
     """Return consecutive `(p0, p1)` segments from a polyline `pts`."""
@@ -229,6 +277,82 @@ def point_along(pts, at=0.5, curved=False):
             return lx, ly, abs(p1[0] - p0[0]) >= abs(p1[1] - p0[1])
         rem -= L
     return pts[0][0], pts[0][1], True
+
+
+def pick_clean_segment_point(pts, at=0.5, curved=False, corner_margin=18.0):
+    """Return `(x, y, horiz)` along `pts`, snapping away from sharp corners (>45 deg) onto the longest straight leg.
+
+    Smooth sampled curves (e.g. `cubic_spline_points` where every interior turn is < 45 deg)
+    keep their exact arc-length `point_along(pts, at)` position rather than jumping to a sub-segment.
+    """
+    if curved or len(pts) <= 2:
+        return point_along(pts, at, curved=curved)
+    px, py, horiz = point_along(pts, at, curved=False)
+    # Identify genuine sharp corner vertices (turn angle > 45 deg => dot / (L1*L2) < 0.707)
+    sharp_corners = []
+    for k in range(1, len(pts) - 1):
+        v1x, v1y = pts[k][0] - pts[k - 1][0], pts[k][1] - pts[k - 1][1]
+        v2x, v2y = pts[k + 1][0] - pts[k][0], pts[k + 1][1] - pts[k][1]
+        l1, l2 = math.hypot(v1x, v1y), math.hypot(v2x, v2y)
+        if l1 < 1e-6 or l2 < 1e-6:
+            continue
+        cos_a = (v1x * v2x + v1y * v2y) / (l1 * l2)
+        if cos_a < 0.707:
+            sharp_corners.append(pts[k])
+    if not sharp_corners:
+        return px, py, horiz
+    too_close = any(math.hypot(px - vx, py - vy) < corner_margin for vx, vy in sharp_corners)
+    if not too_close:
+        return px, py, horiz
+    # Snap onto the longest straight segment, safely inset from both ends
+    best_seg = None
+    best_len = -1.0
+    for k in range(len(pts) - 1):
+        a, b = pts[k], pts[k + 1]
+        L = math.hypot(b[0] - a[0], b[1] - a[1])
+        if L > best_len:
+            best_len = L
+            best_seg = (a, b, L)
+    if best_seg is None or best_len < 1e-6:
+        return px, py, horiz
+    a, b, L = best_seg
+    t_s = max(0.0, min(1.0, float(at)))
+    # Clamp inside [margin, L-margin] when segment is long enough
+    if L > 2.0 * corner_margin:
+        dist = max(corner_margin, min(L - corner_margin, L * t_s))
+        t_s = dist / L
+    else:
+        t_s = 0.5
+    sx = a[0] + (b[0] - a[0]) * t_s
+    sy = a[1] + (b[1] - a[1]) * t_s
+    return sx, sy, abs(b[0] - a[0]) >= abs(b[1] - a[1])
+
+
+def cubic_spline_points(p, q, from_side=None, to_side=None, tension=0.45, samples=16):
+    """Generate smooth S-curve Cubic Bezier sample points leaving `from_side` and entering `to_side` orthogonally."""
+    dx, dy = q[0] - p[0], q[1] - p[1]
+    dist = math.hypot(dx, dy)
+    if dist < 1e-3:
+        return [p, q]
+    if not from_side:
+        from_side = ('right' if dx >= 0 else 'left') if abs(dx) >= abs(dy) else ('bottom' if dy >= 0 else 'top')
+    if not to_side:
+        to_side = ('left' if dx >= 0 else 'right') if abs(dx) >= abs(dy) else ('top' if dy >= 0 else 'bottom')
+    vec = {'right': (1.0, 0.0), 'left': (-1.0, 0.0), 'bottom': (0.0, 1.0), 'top': (0.0, -1.0)}
+    vx1, vy1 = vec.get(from_side, (1.0, 0.0))
+    vx2, vy2 = vec.get(to_side, (-1.0, 0.0))
+    h_len = max(32.0, min(dist * max(0.15, min(0.85, float(tension))), dist * 0.65))
+    c1 = (p[0] + vx1 * h_len, p[1] + vy1 * h_len)
+    c2 = (q[0] + vx2 * h_len, q[1] + vy2 * h_len)
+    n = max(6, int(samples))
+    pts = []
+    for k in range(n + 1):
+        t = k / n
+        mt = 1.0 - t
+        bx = (mt ** 3) * p[0] + 3 * (mt ** 2) * t * c1[0] + 3 * mt * (t ** 2) * c2[0] + (t ** 3) * q[0]
+        by = (mt ** 3) * p[1] + 3 * (mt ** 2) * t * c1[1] + 3 * mt * (t ** 2) * c2[1] + (t ** 3) * q[1]
+        pts.append((round(bx, 2), round(by, 2)))
+    return pts
 
 
 # ───────────────────────── routing: u-turns & auto ─────────────────────────
@@ -852,6 +976,7 @@ def _resolve_dir(src_box, dst_boxes, explicit_dir=None):
 
 def _expand_bus(e, hinh, mep, lui, chet, mode='fanout'):
     """Expand `fanout` (1 -> N trunk-and-branch bus) or `fanin` (N -> 1 merge bus)."""
+    e = apply_edge_semantics(e)
     is_out = mode == 'fanout'
     hub_id = e['from'] if is_out else e['to']
     raw_peers = e['to'] if is_out else e['from']
@@ -886,9 +1011,11 @@ def _expand_bus(e, hinh, mep, lui, chet, mode='fanout'):
     horiz = hub_side in ('left', 'right')
     c = e.get('color', 'ink')
     w = e.get('weight', 2)
+    is_metro = str(e.get('busStyle') or '').strip().lower() == 'metro' or e.get('t') == 'trunk'
+    spine_w = round(w + 0.6, 2) if is_metro else w
     dashed = e.get('dashed')
     dotted = e.get('dotted')
-    corner = e.get('corner', 8 if e.get('elbow', True) else 0)
+    corner = e.get('corner', 14 if is_metro else (8 if e.get('elbow', True) else 0))
     sh = e.get('shift', 0)
 
     hp = mep(hub, hub_side, e.get('fromAt' if is_out else 'toAt', 0.5))
@@ -933,7 +1060,7 @@ def _expand_bus(e, hinh, mep, lui, chet, mode='fanout'):
             trunk_arr = {'t': 'arrow', 'points': [[sx, hp[1]], [hp_c[0], hp_c[1]]],
                          'color': c, 'weight': w, 'dashed': dashed, 'dotted': dotted,
                          'head': e.get('head', 'arrow'), 'bar': True, '_bind_to': hub_id}
-            for k in ('text', 'size', 'labelColor', 'labelAt', 'labelDx', 'labelDy', 'step', 'stepColor', 'pill', 'protocol', 'labelStyle', 'double'):
+            for k in ('text', 'size', 'labelColor', 'labelAt', 'labelDx', 'labelDy', 'step', 'stepColor', 'pill', 'protocol', 'labelStyle', 'double', 'edgeKind', 'traffic', '_padlock'):
                 if k in e:
                     trunk_arr[k] = e[k]
             out.append(trunk_arr)
@@ -950,7 +1077,16 @@ def _expand_bus(e, hinh, mep, lui, chet, mode='fanout'):
         sp_lo, sp_hi = y_lo + r_top, y_hi - r_bot
         if sp_hi - sp_lo > 2:
             out.append({'t': 'line', 'points': [[sx, sp_lo], [sx, sp_hi]],
-                        'color': c, 'weight': w, 'dashed': dashed, 'dotted': dotted})
+                        'color': c, 'weight': spine_w, 'dashed': dashed, 'dotted': dotted})
+        if is_metro:
+            # Crisp metro trunk junction dot where hub meets spine + inner branch T-junctions
+            j_ys = [hp[1]] + [q[1] for q in peer_pts if abs(q[1] - p_lo) > 1e-3 and abs(q[1] - p_hi) > 1e-3]
+            for ji, jy in enumerate(j_ys):
+                if y_lo - 1 <= jy <= y_hi + 1:
+                    out.append({'t': 'ellipse', 'id': f'tr_{hub_id}~gly~jd{ji}',
+                                'x': round(sx - 3.5, 2), 'y': round(jy - 3.5, 2), 'w': 7.0, 'h': 7.0,
+                                'color': c, 'fill': c if c not in ('ink', 'muted', 'line') else 'soft',
+                                'weight': 1.4, 'rough': 0, '_no_accent': True})
         used_top, used_bot = False, False
         for spec, q in zip(peers, peer_pts):
             qc = lui(q, (sx, q[1]))
@@ -987,7 +1123,7 @@ def _expand_bus(e, hinh, mep, lui, chet, mode='fanout'):
                         horiz_len = abs(qc[0] - sx)
                         tot_len = br_cr + horiz_len
                         br['labelAt'] = round((br_cr + horiz_len * 0.5) / max(tot_len, 1), 3)
-                for k in ('labelColor', 'labelDx', 'step', 'stepColor', 'pill', 'protocol', 'labelStyle', 'double'):
+                for k in ('labelColor', 'labelDx', 'step', 'stepColor', 'pill', 'protocol', 'labelStyle', 'double', 'edgeKind', 'traffic', '_padlock'):
                     if k in spec:
                         br[k] = spec[k]
                 out.append(br)
@@ -1051,7 +1187,7 @@ def _expand_bus(e, hinh, mep, lui, chet, mode='fanout'):
             trunk_arr = {'t': 'arrow', 'points': [[hp[0], sy], [hp_c[0], hp_c[1]]],
                          'color': c, 'weight': w, 'dashed': dashed, 'dotted': dotted,
                          'head': e.get('head', 'arrow'), 'bar': True, '_bind_to': hub_id}
-            for k in ('text', 'size', 'labelColor', 'labelAt', 'labelDx', 'labelDy', 'step', 'stepColor', 'pill', 'protocol', 'labelStyle', 'double'):
+            for k in ('text', 'size', 'labelColor', 'labelAt', 'labelDx', 'labelDy', 'step', 'stepColor', 'pill', 'protocol', 'labelStyle', 'double', 'edgeKind', 'traffic', '_padlock'):
                 if k in e:
                     trunk_arr[k] = e[k]
             out.append(trunk_arr)
@@ -1067,7 +1203,15 @@ def _expand_bus(e, hinh, mep, lui, chet, mode='fanout'):
         sp_lo, sp_hi = x_lo + r_left, x_hi - r_right
         if sp_hi - sp_lo > 2:
             out.append({'t': 'line', 'points': [[sp_lo, sy], [sp_hi, sy]],
-                        'color': c, 'weight': w, 'dashed': dashed, 'dotted': dotted})
+                        'color': c, 'weight': spine_w, 'dashed': dashed, 'dotted': dotted})
+        if is_metro:
+            j_xs = [hp[0]] + [q[0] for q in peer_pts if abs(q[0] - p_lo) > 1e-3 and abs(q[0] - p_hi) > 1e-3]
+            for ji, jx in enumerate(j_xs):
+                if x_lo - 1 <= jx <= x_hi + 1:
+                    out.append({'t': 'ellipse', 'id': f'tr_{hub_id}~gly~jdv{ji}',
+                                'x': round(jx - 3.5, 2), 'y': round(sy - 3.5, 2), 'w': 7.0, 'h': 7.0,
+                                'color': c, 'fill': c if c not in ('ink', 'muted', 'line') else 'soft',
+                                'weight': 1.4, 'rough': 0, '_no_accent': True})
         used_l, used_r = False, False
         for spec, q in zip(peers, peer_pts):
             qc = lui(q, (q[0], sy))
@@ -1103,7 +1247,7 @@ def _expand_bus(e, hinh, mep, lui, chet, mode='fanout'):
                     elif br_cr:
                         vert_len = abs(qc[1] - sy)
                         br['labelAt'] = round((br_cr + vert_len * 0.5) / max(br_cr + vert_len, 1), 3)
-                for k in ('labelColor', 'labelDy', 'step', 'stepColor', 'pill', 'protocol', 'labelStyle', 'double'):
+                for k in ('labelColor', 'labelDy', 'step', 'stepColor', 'pill', 'protocol', 'labelStyle', 'double', 'edgeKind', 'traffic', '_padlock'):
                     if k in spec:
                         br[k] = spec[k]
                 out.append(br)
@@ -1138,6 +1282,7 @@ def _expand_bus(e, hinh, mep, lui, chet, mode='fanout'):
 
 def _expand_pair(e, hinh, chet):
     """Expand `pair`: two parallel (or symmetrically curved) request/reply arrows between `from` and `to`."""
+    e = apply_edge_semantics(e)
     a_id, b_id = e.get('from'), e.get('to')
     if a_id not in hinh:
         chet(f"pair: from='{a_id}' matches no id")
@@ -1238,11 +1383,13 @@ def _expand_pair(e, hinh, chet):
         if k in e:
             res[dst_k] = e[k]
     _ROUTE_INV = {'hv': 'vh', 'vh': 'hv'}
-    for k in ('route', 'elbow', 'corner', 'double', 'jump', 'opacity', 'labelColor', 'clearance'):
+    for k in ('route', 'elbow', 'corner', 'double', 'jump', 'opacity', 'labelColor', 'clearance', 'traffic'):
         if k in e:
             req.setdefault(k, e[k])
             res_v = _ROUTE_INV.get(e[k], e[k]) if k == 'route' else e[k]
             res.setdefault(k, res_v)
+    if e.get('edgeKind') in ('mtls', 'encrypted') or e.get('_padlock'):
+        req.setdefault('_padlock', True)
     return [req, res]
 
 
@@ -1251,8 +1398,10 @@ def expand_high_level_connectors(els, hinh, mep, lui, chet, bung_fn):
     out = []
     for e in els:
         t = e.get('t') if isinstance(e, dict) else None
-        if t in ('fanout', 'fanin'):
-            kids = bung_fn(_expand_bus(e, hinh, mep, lui, chet, mode=t))
+        if t in ('fanout', 'fanin', 'trunk'):
+            bus_mode = 'fanin' if t == 'fanin' else 'fanout'
+            e_bus = dict(e, busStyle=e.get('busStyle', 'metro')) if t == 'trunk' else e
+            kids = bung_fn(_expand_bus(e_bus, hinh, mep, lui, chet, mode=bus_mode))
             ve_id = e.get('_ve_id')
             if ve_id:
                 kids = [dict(k, _ve_id=ve_id) if isinstance(k, dict) and '_ve_id' not in k else k for k in kids]
@@ -1280,10 +1429,15 @@ def build_edge_decorations(e, i, pts, c_hex, mau, nen, rong_chu, tint_fails, acc
     color_tok = e.get('color', 'ink')
     op = e.get('opacity', 100)
 
-    # 1. Protocol / pill chip (either standalone `pill`/`protocol`, or `labelStyle: "pill"` replacing text)
+    # 1. Protocol / pill chip OR borderless `auto-halo` / `halo` edge label
     pill_txt = e.get('pill') or e.get('protocol')
-    is_label_pill = (e.get('labelStyle') == 'pill' and bool(e.get('text')))
+    lstyle = str(e.get('labelStyle') or '').strip().lower()
+    is_label_pill = (lstyle == 'pill' and bool(e.get('text')))
+    is_label_halo = (lstyle in ('auto-halo', 'halo') and bool(e.get('text')) and not pill_txt)
     if is_label_pill and not pill_txt:
+        pill_txt = str(e['text'])
+        suppress_label = True
+    elif is_label_halo:
         pill_txt = str(e['text'])
         suppress_label = True
 
@@ -1291,17 +1445,19 @@ def build_edge_decorations(e, i, pts, c_hex, mau, nen, rong_chu, tint_fails, acc
     if pill_txt:
         sz = e.get('pillSize', min(e.get('size', 15), 15))
         lines = str(pill_txt).split('\n')
-        pw = max((sum(0.66 if ch.isupper() else 0.54 for ch in l) for l in lines), default=1) * sz + 24
-        ph = max(26, round(len(lines) * sz * 1.35 + 12))
+        pad_x_p = 14 if is_label_halo else 24
+        pad_y_p = 6 if is_label_halo else 12
+        pw = max((sum(0.66 if ch.isupper() else 0.54 for ch in l) for l in lines), default=1) * sz + pad_x_p
+        ph = max(22 if is_label_halo else 26, round(len(lines) * sz * 1.35 + pad_y_p))
         default_at = 0.5 if (suppress_label or not e.get('text')) else 0.24
         at = e.get('pillAt', e.get('labelAt', default_at) if suppress_label else default_at)
-        px, py, _horiz = point_along(pts, at, curved=curved)
+        px, py, _horiz = pick_clean_segment_point(pts, at, curved=curved)
         px += e.get('pillDx', e.get('labelDx', 0) if suppress_label else 0)
         py += e.get('pillDy', e.get('labelDy', 0) if suppress_label else 0)
         pfill = e.get('pillFill', 'soft')
         pcol = e.get('pillColor', color_tok)
         p_bg = nen(pfill)
-        p_sc = mau(pcol)
+        p_sc = 'transparent' if is_label_halo else mau(pcol)
         t_sc = mau(e.get('labelColor', pcol))
         if pfill != 'soft' and (p_bg.lower(), t_sc.lower()) in tint_fails:
             t_sc = mau('ink')
@@ -1310,7 +1466,8 @@ def build_edge_decorations(e, i, pts, c_hex, mau, nen, rong_chu, tint_fails, acc
             'type': 'rectangle', 'id': f'_ar{i}~gly~pl',
             'x': pill_box[0], 'y': pill_box[1], 'width': pw, 'height': ph,
             'strokeColor': p_sc, 'backgroundColor': p_bg, 'fillStyle': 'solid',
-            'strokeWidth': 1.5, 'roughness': 0, 'opacity': op, 'strokeStyle': 'solid',
+            'strokeWidth': 0 if is_label_halo else 1.5, 'roughness': 0,
+            'opacity': min(op, 94) if is_label_halo else op, 'strokeStyle': 'solid',
             'roundness': {'type': 3},
             'label': {'text': str(pill_txt), 'fontSize': sz, 'strokeColor': t_sc,
                       'textAlign': 'center', 'verticalAlign': 'middle'},
@@ -1338,7 +1495,7 @@ def build_edge_decorations(e, i, pts, c_hex, mau, nen, rong_chu, tint_fails, acc
         else:
             default_at = 0.5
         at = e.get('stepAt', e.get('badgeAt', default_at))
-        bx, by, _ = point_along(pts, at, curved=curved)
+        bx, by, _ = pick_clean_segment_point(pts, at, curved=curved)
         # If step badge would collide with the pill on the same arrow, dock it cleanly to the pill's left edge
         if pill_box is not None and e.get('stepAt') is None and e.get('badgeAt') is None:
             px0, py0, pw0, ph0 = pill_box
@@ -1358,6 +1515,54 @@ def build_edge_decorations(e, i, pts, c_hex, mau, nen, rong_chu, tint_fails, acc
             'strokeWidth': 1, 'roughness': 0, 'opacity': op, 'strokeStyle': 'solid',
             'label': {'text': str(step_val), 'fontSize': 14, 'strokeColor': t_sc,
                       'textAlign': 'center', 'verticalAlign': 'middle'},
+        })
+
+    # 3. Hand-drawn padlock badge for `edgeKind: "mtls" | "encrypted"`
+    ek_norm = str(e.get('edgeKind') or '').strip().lower()
+    if ek_norm in ('mtls', 'encrypted') or e.get('_padlock'):
+        lk_sc = mau(color_tok)
+        lk_bg = nen('soft')
+        has_text = bool(e.get('text')) and not suppress_label
+        if pill_box is not None:
+            px0, py0, pw0, ph0 = pill_box
+            # Dock on right edge of pill if step badge is present, else left edge
+            if step_val is not None:
+                lx, ly = px0 + pw0 + 11, py0 + ph0 / 2
+            else:
+                lx, ly = px0 - 11, py0 + ph0 / 2
+        elif has_text:
+            at_lk = 0.78 if step_val is not None else 0.22
+            lx, ly, _ = pick_clean_segment_point(pts, at_lk, curved=curved)
+        else:
+            at_lk = 0.72 if step_val is not None else 0.5
+            lx, ly, _ = pick_clean_segment_point(pts, at_lk, curved=curved)
+        d_lk = 18
+        # Backing disc so padlock pops crisply over the arrow stroke
+        extras.append({
+            'type': 'ellipse', 'id': f'_ar{i}~gly~lk0',
+            'x': lx - d_lk / 2, 'y': ly - d_lk / 2, 'width': d_lk, 'height': d_lk,
+            'strokeColor': lk_sc, 'backgroundColor': lk_bg, 'fillStyle': 'solid',
+            'strokeWidth': 1.4, 'roughness': 0, 'opacity': op, 'strokeStyle': 'solid',
+        })
+        # Padlock body
+        bw_lk, bh_lk = 9.0, 6.5
+        bx_lk, by_lk = lx - bw_lk / 2, ly - 0.5
+        extras.append({
+            'type': 'rectangle', 'id': f'_ar{i}~gly~lk1',
+            'x': bx_lk, 'y': by_lk, 'width': bw_lk, 'height': bh_lk,
+            'strokeColor': lk_sc, 'backgroundColor': lk_sc, 'fillStyle': 'solid',
+            'strokeWidth': 1.2, 'roughness': 0, 'opacity': op, 'strokeStyle': 'solid',
+            'roundness': {'type': 3},
+        })
+        # Shackle arch
+        sh_x0, sh_y0 = lx - 2.8, by_lk
+        extras.append({
+            'type': 'line', 'id': f'_ar{i}~gly~lk2',
+            'x': sh_x0, 'y': sh_y0,
+            'points': [[0, 0], [0, -3.2], [1.4, -4.6], [4.2, -4.6], [5.6, -3.2], [5.6, 0]],
+            'strokeColor': lk_sc, 'backgroundColor': 'transparent', 'fillStyle': 'solid',
+            'strokeWidth': 1.5, 'roughness': 0, 'opacity': op, 'strokeStyle': 'solid',
+            'roundness': None,
         })
 
     return extras, suppress_label

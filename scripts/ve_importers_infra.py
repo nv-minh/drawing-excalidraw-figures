@@ -33,7 +33,7 @@ from ve_yaml import (
 # ───────────────────────── shared helpers ─────────────────────────
 
 _BELOW_LABEL_FAMILIES = frozenset({
-    'db', 'bucket', 'person', 'rack', 'net', 'eip', 'repo', 'lake', 'ledger', 'cluster',
+    'db', 'bucket', 'person', 'rack', 'net', 'eip', 'repo', 'lake', 'ledger', 'cluster', 'cloudsvc',
 })
 
 
@@ -1079,6 +1079,7 @@ def import_gha(text: str, *, name: str | None = None, title: str | None = None) 
 
     spec_out: dict = {
         'strategy': 'architecture',
+        'colorMode': 'cloud',
         'layout': 'dag-lr',
         'layoutRankGap': 148 if has_artifacts else 124,
         'layoutGap': 64,
@@ -1825,6 +1826,7 @@ def import_openapi(text: str, *, name: str | None = None, title: str | None = No
 
     spec_out: dict = {
         'strategy': 'architecture',
+        'colorMode': 'cloud',
         'layout': 'dag-lr',
         'layoutRankGap': 112,
         'layoutGap': 52,
@@ -1958,6 +1960,52 @@ def _tf_map_preset(rtype: str, attrs: dict) -> str:
         return 'redshift'
     if rt.startswith('aws_ecr_'):
         return 'registry'
+    if rt.startswith('aws_sfn_'):
+        return 'aws-stepfunctions'
+    if rt.startswith('aws_bedrock'):
+        return 'aws-bedrock'
+    if rt.startswith('aws_sagemaker_'):
+        return 'aws-sagemaker'
+    if rt.startswith('aws_athena_'):
+        return 'aws-athena'
+    if rt.startswith('aws_glue_'):
+        return 'aws-glue'
+    if rt.startswith('aws_msk_'):
+        return 'aws-msk'
+    if rt.startswith('aws_ebs_'):
+        return 'aws-ebs'
+    if rt.startswith('aws_efs_'):
+        return 'aws-efs'
+    if rt.startswith('aws_fsx_'):
+        return 'aws-fsx'
+    if rt.startswith('aws_glacier_'):
+        return 'aws-glacier'
+    if rt.startswith('aws_docdb_'):
+        return 'aws-documentdb'
+    if rt.startswith('aws_neptune_'):
+        return 'aws-neptune'
+    if rt.startswith('aws_timestreamwrite_'):
+        return 'aws-timestream'
+    if rt.startswith('aws_appsync_'):
+        return 'aws-appsync'
+    if rt.startswith('aws_mq_'):
+        return 'aws-mq'
+    if rt.startswith('aws_ec2_transit_gateway'):
+        return 'aws-transitgateway'
+    if rt.startswith('aws_guardduty_'):
+        return 'aws-guardduty'
+    if rt.startswith('aws_shield_'):
+        return 'aws-shield'
+    if rt.startswith('aws_cloudtrail'):
+        return 'aws-cloudtrail'
+    if rt.startswith('aws_xray_'):
+        return 'aws-xray'
+    if rt.startswith('aws_codepipeline'):
+        return 'aws-codepipeline'
+    if rt.startswith('aws_amplify_'):
+        return 'aws-amplify'
+    if rt.startswith('aws_batch_'):
+        return 'aws-batch'
     if rt == 'aws_vpc':
         return 'router'
     if rt == 'aws_subnet':
@@ -2002,6 +2050,42 @@ def _tf_map_preset(rtype: str, attrs: dict) -> str:
         return 'firestore'
     if rt.startswith('google_redis_'):
         return 'redis'
+    if rt.startswith('google_spanner_'):
+        return 'gcp-spanner'
+    if rt.startswith('google_bigtable_'):
+        return 'gcp-bigtable'
+    if rt.startswith('google_alloydb_'):
+        return 'gcp-alloydb'
+    if rt.startswith('google_filestore_'):
+        return 'gcp-filestore'
+    if rt.startswith('google_dataflow_'):
+        return 'gcp-dataflow'
+    if rt.startswith('google_dataproc_'):
+        return 'gcp-dataproc'
+    if rt.startswith('google_composer_'):
+        return 'gcp-composer'
+    if rt.startswith('google_vertex_ai_'):
+        return 'gcp-vertexai'
+    if rt.startswith('google_cloud_tasks_'):
+        return 'gcp-cloudtasks'
+    if rt.startswith('google_cloud_scheduler_'):
+        return 'gcp-cloudscheduler'
+    if rt.startswith('google_eventarc_'):
+        return 'gcp-eventarc'
+    if rt.startswith('google_workflows_'):
+        return 'gcp-workflows'
+    if rt.startswith('google_apigee_'):
+        return 'gcp-apigee'
+    if rt.startswith('google_compute_security_policy'):
+        return 'gcp-cloudarmor'
+    if rt.startswith('google_artifact_registry_'):
+        return 'gcp-artifactregistry'
+    if rt.startswith('google_cloudbuild_'):
+        return 'gcp-cloudbuild'
+    if rt.startswith('google_secret_manager_'):
+        return 'gcp-secretmanager'
+    if rt.startswith('google_kms_'):
+        return 'gcp-kms'
 
     # Azure mappings
     if rt.startswith(('azurerm_lb', 'azurerm_application_gateway')):
@@ -2032,6 +2116,32 @@ def _tf_map_preset(rtype: str, attrs: dict) -> str:
         return 'redis'
     if rt.startswith(('azurerm_cdn_', 'azurerm_frontdoor')):
         return 'cdn'
+    if rt.startswith('azurerm_eventhub_'):
+        return 'azure-eventhubs'
+    if rt.startswith('azurerm_eventgrid_'):
+        return 'azure-eventgrid'
+    if rt.startswith('azurerm_logic_app_'):
+        return 'azure-logicapps'
+    if rt.startswith('azurerm_signalr_'):
+        return 'azure-signalr'
+    if rt.startswith('azurerm_key_vault'):
+        return 'azure-keyvault'
+    if rt.startswith('azurerm_firewall'):
+        return 'azure-firewall'
+    if rt.startswith('azurerm_bastion_'):
+        return 'azure-bastion'
+    if rt.startswith('azurerm_cognitive_'):
+        return 'azure-openai'
+    if rt.startswith('azurerm_synapse_'):
+        return 'azure-synapse'
+    if rt.startswith('azurerm_data_factory'):
+        return 'azure-datafactory'
+    if rt.startswith('azurerm_container_registry'):
+        return 'azure-acr'
+    if rt.startswith('azurerm_application_insights'):
+        return 'azure-appinsights'
+    if rt.startswith('azurerm_monitor_'):
+        return 'azure-monitor'
     if rt == 'azurerm_virtual_network':
         return 'router'
     if rt == 'azurerm_subnet':
@@ -2859,6 +2969,7 @@ def import_terraform(text: str, *, name: str | None = None, title: str | None = 
 
     spec_out: dict = {
         'strategy': 'architecture',
+        'colorMode': 'cloud',
         'layout': 'dag-lr',
         'layoutRankGap': 112,
         'layoutGap': 56,

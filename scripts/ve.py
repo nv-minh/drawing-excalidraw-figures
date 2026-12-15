@@ -51,22 +51,22 @@ import ve_core as _vc  # noqa: E402
 import ve_lint as _vl  # noqa: E402
 import ve_render as _vr  # noqa: E402
 from ve_core import (  # noqa: E402, F401
-    ACCENT, CAN, CANH_CHU, CANH_NEN, CAU_TRUC, CHU_MIN, CHU_NEN, FRAGS, GOC, GOC_WEB,
+    ACCENT, CAN, CANH_CHU, CANH_NEN, CAU_TRUC, CHU_MIN, CHU_NEN, COLOR_ALIASES, FRAGS, GOC, GOC_WEB,
     GROUPED_MACROS, HACH_HEP, HEAD, INSTALL, LIT, MACRO, MACROS, MAU, NEN, PRESETS, ROOT,
     SEMANTIC_SWIM_KINDS, SHAPES, SKILL, STRATEGIES, STYLE_PRESETS, STYLES, T, TARGETS,
-    TINT_TEXT_FAILS, TINT_TEXT_MIN, VAUTO, VC, VCONN, VEXT, VLAY, VS, Loi, RenderContext, _DAU_VIET,
+    TINT_TEXT_FAILS, TINT_TEXT_MIN, VALID_CANVAS_BGS, VALID_COLOR_MODES, VALID_VARIANTS, VAUTO, VC, VCLD, VCONN, VEXT, VLAY, VS, Loi, RenderContext, _DAU_VIET,
     _body_box_of, _box_co_icon, _cat_doan_hcn, _chu, _chua_dich, _co_phan_tu, _dai_ra,
     _dau, _duong, _engine_icons, _hachure_ro, _khung, _kiem_goc, _load_labels, _mau_nhan,
     _obstacles, _seq_actor_spec, _tach_files, _tag_group, _ten, _tuong_phan, _xuyen,
     apply_ctx_to_module, build_spec, cao_chu, cat, chet, ctx_from_module, default_palette,
-    dich, els0_nhan, extract_element_meta, file_nhan, lui, m_ai, m_axis, m_badge, m_bar, m_boundary, m_brace, m_bubble,
-    m_bucket, m_bus, m_c4, m_cache, m_card, m_cells, m_check, m_cloud, m_cloudzone, m_cluster,
-    m_code, m_cross, m_db, m_doc, m_donut, m_eip, m_end, m_entity, m_flow, m_frame, m_funnel,
-    m_gantt, m_gateway, m_grid, m_group, m_icon, m_k8s, m_lake, m_lanes, m_ledger, m_legend,
-    m_matrix, m_mindmap, m_monitor, m_net, m_node, m_note, m_person, m_pipe, m_plot, m_queue,
-    m_rack, m_repo, m_ring, m_row, m_sankey, m_sequence, m_service, m_span, m_stack, m_start,
-    m_state, m_steps, m_sticky, m_swimlane, m_table, m_trace, m_tree, m_uml, m_window,
-    m_wireframe, mau, mep, nap, nen,
+    dich, els0_nhan, extract_element_meta, file_nhan, lui, m_actor, m_ai, m_axis, m_badge, m_banner, m_bar, m_boundary, m_brace, m_bubble,
+    m_bucket, m_bus, m_c4, m_cache, m_card, m_cells, m_check, m_chevron, m_cloud, m_cloudsvc, m_cloudzone, m_cluster,
+    m_code, m_comparison, m_cross, m_cylinder, m_db, m_doc, m_donut, m_eip, m_end, m_entity, m_flow, m_frame, m_funnel,
+    m_gantt, m_gateway, m_grid, m_group, m_hexagon, m_icon, m_isostack, m_k8s, m_lake, m_lanes, m_ledger, m_legend,
+    m_matrix, m_mindmap, m_monitor, m_net, m_node, m_note, m_octagon, m_parallelogram, m_person, m_pipe, m_plot, m_queue,
+    m_rack, m_repo, m_ring, m_row, m_sankey, m_sequence, m_service, m_span, m_stack, m_stadium, m_start,
+    m_state, m_steps, m_sticky, m_swimlane, m_table, m_trace, m_trapezoid, m_tree, m_uml, m_window,
+    m_wireframe, mau, mep, nap, nen, resolve_color_token,
     rong_chu, rut_nhan, tam, validate_link, validate_tooltip,
 )
 from ve_lint import (  # noqa: E402, F401
@@ -102,6 +102,9 @@ TRANSPARENT_PNG = False
 FRAMELESS_PNG = False
 STANDALONE_SVG = False
 PALETTE = default_palette()
+COLOR_MODE = 'minimal'
+CANVAS_BG = 'plain'
+VARIANT = 'silhouette'
 SCALE = 1
 SVG_ONLY = False
 

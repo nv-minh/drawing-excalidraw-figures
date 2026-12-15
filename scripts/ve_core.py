@@ -30,10 +30,12 @@ if _SCR_DIR not in sys.path:
 
 import theme as T  # noqa: E402
 import ve_autolayout as VAUTO  # noqa: E402
+import ve_cloud as VCLD  # noqa: E402
 import ve_components as VC  # noqa: E402
 import ve_connectors as VCONN  # noqa: E402
 import ve_extended as VEXT  # noqa: E402
 import ve_fs_guard as VFS  # noqa: E402
+import ve_isometric as VISO  # noqa: E402
 import ve_layout as VLAY  # noqa: E402
 import ve_schema as VS  # noqa: E402
 import ve_svg_sanitize as VSAN  # noqa: E402
@@ -63,11 +65,24 @@ TARGETS = {
 }
 
 STYLE_PRESETS = {
-    'sketch':    {'rough': 1, 'sharp': False, 'elbow_radius': 0,  'hand_font': True},
-    'clean':     {'rough': 0, 'sharp': False, 'elbow_radius': 10, 'hand_font': False},
-    'blueprint': {'rough': 0, 'sharp': True,  'elbow_radius': 4,  'hand_font': False},
+    'sketch':      {'rough': 1, 'sharp': False, 'elbow_radius': 0,  'hand_font': True,  'default_shadow': False,  'default_canvas_bg': 'plain',    'default_surface': 'flat',     'default_elevation': 0, 'default_font_preset': 'auto',      'default_label_style': 'plain'},
+    'clean':       {'rough': 0, 'sharp': False, 'elbow_radius': 10, 'hand_font': False, 'default_shadow': False,  'default_canvas_bg': 'plain',    'default_surface': 'flat',     'default_elevation': 0, 'default_font_preset': 'auto',      'default_label_style': 'plain'},
+    'blueprint':   {'rough': 0, 'sharp': True,  'elbow_radius': 4,  'hand_font': False, 'default_shadow': False,  'default_canvas_bg': 'plain',    'default_surface': 'flat',     'default_elevation': 0, 'default_font_preset': 'auto',      'default_label_style': 'plain'},
+    'modern-saas': {'rough': 0, 'sharp': False, 'elbow_radius': 12, 'hand_font': False, 'default_shadow': 'soft', 'default_canvas_bg': 'dot-grid', 'default_surface': 'flat',     'default_elevation': 0, 'default_font_preset': 'auto',      'default_label_style': 'plain'},
+    'whiteboard':  {'rough': 2, 'sharp': False, 'elbow_radius': 0,  'hand_font': True,  'default_shadow': False,  'default_canvas_bg': 'plain',    'default_surface': 'flat',     'default_elevation': 0, 'default_font_preset': 'auto',      'default_label_style': 'plain'},
+    'polished':    {'rough': 0, 'sharp': False, 'elbow_radius': 12, 'hand_font': False, 'default_shadow': False,  'default_canvas_bg': 'dot-grid', 'default_surface': 'gradient', 'default_elevation': 1, 'default_font_preset': 'technical', 'default_label_style': 'auto-halo'},
 }
 STYLES = tuple(STYLE_PRESETS.keys())
+VALID_CANVAS_BGS: tuple[str, ...] = ('plain', 'dot-grid', 'grid', 'blueprint')
+VALID_VARIANTS: tuple[str, ...] = VCLD.VALID_VARIANTS
+VALID_SURFACES: tuple[str, ...] = ('flat', 'gradient', 'glass')
+VALID_FONT_PRESETS: tuple[str, ...] = ('auto', 'sketch', 'technical', 'editorial', 'mono-tech')
+_FONT_WEIGHT_MAP: dict[str, str] = {
+    'normal': '400', 'regular': '400', '400': '400',
+    'medium': '500', '500': '500',
+    'semibold': '600', '600': '600',
+    'bold': '700', '700': '700',
+}
 PRESETS = VC.PRESETS
 
 MAU = dict(T.LIGHT)
@@ -79,7 +94,61 @@ CANH_NEN, CANH_CHU = '#0B1021', '#DDE7F7'
 # because the figure's meaning is that brightness. Every other token flips in the dark theme.
 LIT = {'lit-dark': T.UI_TOKENS['lit-dark'][0], 'lit-light': T.UI_TOKENS['lit-light'][0]}
 SHAPES = ('box', 'ellipse', 'diamond')
-ACCENT = {'l3', 'l4', 'l6', 'l7', 'err', 'warn', 'node', 'heap', 'hot'}
+_EXTENDED_TOKEN_FALLBACK = {
+    'orange': 'heap',
+    'cyan': 'l3',
+    'emerald': 'node',
+    'indigo': 'l7',
+    'magenta': 'hot',
+    'gold': 'warn',
+}
+COLOR_ALIASES = {
+    # Intuitive hue aliases
+    'blue': 'l4',
+    'teal': 'l3',
+    'sky': 'cyan',
+    'green': 'node',
+    'purple': 'l6',
+    'violet': 'l7',
+    'red': 'err',
+    'amber': 'warn',
+    'pink': 'hot',
+    'rose': 'magenta',
+    'brown': 'heap',
+    'slate': 'l2',
+    'gray': 'muted',
+    'grey': 'muted',
+    'yellow': 'gold',
+    # Semantic cloud & architecture role aliases
+    'compute': 'orange',
+    'storage': 'emerald',
+    'database': 'indigo',
+    'network': 'l7',
+    'integration': 'magenta',
+    'security': 'err',
+    'analytics': 'l3',
+    'ai': 'l6',
+    'aws': 'orange',
+    'gcp': 'l4',
+    'azure': 'cyan',
+    'k8s': 'indigo',
+    'kubernetes': 'indigo',
+}
+ACCENT = {
+    'l3', 'l4', 'l6', 'l7', 'err', 'warn', 'node', 'heap', 'hot',
+    'orange', 'cyan', 'emerald', 'indigo', 'magenta', 'gold',
+}
+VALID_COLOR_MODES = ('minimal', 'cloud', 'provider', 'tier')
+
+
+def resolve_color_token(v):
+    """Resolve friendly/semantic color aliases and graceful fallback for older host engine/theme.py."""
+    if not isinstance(v, str):
+        return v
+    tok = COLOR_ALIASES.get(v, v)
+    if tok in _EXTENDED_TOKEN_FALLBACK and tok not in MAU:
+        tok = _EXTENDED_TOKEN_FALLBACK[tok]
+    return tok
 
 STRATEGIES = {
     # technical
@@ -145,6 +214,15 @@ class RenderContext:
     frameless_png: bool = False
     standalone_svg: bool = False
     palette: dict | str = field(default_factory=default_palette)
+    color_mode: str = 'minimal'
+    canvas_bg: str | None = None
+    variant: str = 'silhouette'
+    surface: str | None = None
+    elevation: int | None = None
+    font_preset: str | None = None
+    auto_legend: bool | str = False
+    header: dict | str | None = None
+    footer: dict | str | None = None
     scale: float = 1.0
     svg_only: bool = False
     libs: list[str] = field(default_factory=list)
@@ -161,6 +239,31 @@ class RenderContext:
             chet(f"target '{self.target}' is not valid. Use: {' '.join(TARGETS)}")
         if self.icon_style not in ('brand', 'vector', 'none'):
             chet(f"iconStyle '{self.icon_style}' is not valid. Use: brand vector none")
+        if self.color_mode not in VALID_COLOR_MODES:
+            chet(f"colorMode '{self.color_mode}' is not valid. Use: {' '.join(VALID_COLOR_MODES)}")
+        if self.canvas_bg is None:
+            self.canvas_bg = STYLE_PRESETS[self.style].get('default_canvas_bg', 'plain')
+        elif self.canvas_bg not in VALID_CANVAS_BGS:
+            chet(f"canvasBg '{self.canvas_bg}' is not valid. Use: {' '.join(VALID_CANVAS_BGS)}")
+        if self.variant not in VALID_VARIANTS:
+            chet(f"variant '{self.variant}' is not valid. Use: {' '.join(VALID_VARIANTS)}")
+        if self.surface is None:
+            self.surface = STYLE_PRESETS[self.style].get('default_surface', 'flat')
+        elif self.surface not in VALID_SURFACES:
+            chet(f"surface '{self.surface}' is not valid. Use: {' '.join(VALID_SURFACES)}")
+        if self.elevation is None:
+            self.elevation = int(STYLE_PRESETS[self.style].get('default_elevation', 0))
+        else:
+            ev = 1 if self.elevation is True else (0 if self.elevation is False else self.elevation)
+            if not isinstance(ev, int) or isinstance(ev, bool) or not (0 <= ev <= 3):
+                chet(f"elevation '{self.elevation}' is not valid. Use: 0 1 2 3")
+            self.elevation = ev
+        if self.font_preset is None:
+            self.font_preset = STYLE_PRESETS[self.style].get('default_font_preset', 'auto')
+        elif self.font_preset not in VALID_FONT_PRESETS:
+            chet(f"fontPreset '{self.font_preset}' is not valid. Use: {' '.join(VALID_FONT_PRESETS)}")
+        if not isinstance(self.auto_legend, bool) and self.auto_legend not in ('bottom', 'right'):
+            chet(f"autoLegend '{self.auto_legend}' is not valid. Use: true false bottom right")
         tcfg = TARGETS[self.target]
         if self.cot is None:
             self.cot = tcfg['col']
@@ -201,12 +304,24 @@ class RenderContext:
 
     @property
     def is_sketch(self) -> bool:
-        return self.style == 'sketch'
+        if self.font_preset == 'sketch':
+            return True
+        if self.font_preset in ('technical', 'editorial', 'mono-tech'):
+            return False
+        return bool(STYLE_PRESETS[self.style].get('hand_font', self.style == 'sketch'))
 
     def copy(self, **overrides) -> RenderContext:
         data = self.to_dict()
         if 'style' in overrides and 'elbow_radius' not in overrides:
             data['elbow_radius'] = None
+        if 'style' in overrides and 'canvas_bg' not in overrides:
+            data['canvas_bg'] = None
+        if 'style' in overrides and 'surface' not in overrides:
+            data['surface'] = None
+        if 'style' in overrides and 'elevation' not in overrides:
+            data['elevation'] = None
+        if 'style' in overrides and 'font_preset' not in overrides:
+            data['font_preset'] = None
         if 'target' in overrides:
             for k in ('cot', 'max_w', 'max_h'):
                 if k not in overrides:
@@ -220,6 +335,9 @@ class RenderContext:
         self.style = name
         if update_elbow:
             self.elbow_radius = STYLE_PRESETS[name]['elbow_radius']
+        self.surface = STYLE_PRESETS[name].get('default_surface', 'flat')
+        self.elevation = int(STYLE_PRESETS[name].get('default_elevation', 0))
+        self.font_preset = STYLE_PRESETS[name].get('default_font_preset', 'auto')
         return self
 
     def apply_target(self, name: str, *, keep_cot: bool = False) -> RenderContext:
@@ -249,6 +367,15 @@ class RenderContext:
             'frameless_png': self.frameless_png,
             'standalone_svg': self.standalone_svg,
             'palette': copy.deepcopy(self.palette),
+            'color_mode': self.color_mode,
+            'canvas_bg': self.canvas_bg,
+            'variant': self.variant,
+            'surface': self.surface,
+            'elevation': self.elevation,
+            'font_preset': self.font_preset,
+            'auto_legend': self.auto_legend,
+            'header': copy.deepcopy(self.header),
+            'footer': copy.deepcopy(self.footer),
             'scale': self.scale,
             'svg_only': self.svg_only,
             'libs': list(self.libs),
@@ -275,6 +402,10 @@ class RenderContext:
             'frameless': 'frameless_png',
             'framelessPng': 'frameless_png',
             'standaloneSvg': 'standalone_svg',
+            'colorMode': 'color_mode',
+            'canvasBg': 'canvas_bg',
+            'fontPreset': 'font_preset',
+            'autoLegend': 'auto_legend',
             'svgOnly': 'svg_only',
             'layoutGap': 'layout_gap',
             'layoutRankGap': 'layout_rank_gap',
@@ -284,7 +415,8 @@ class RenderContext:
             'style', 'target', 'cot', 'max_w', 'max_h', 'icon_style',
             'elbow_radius', 'auto_route', 'auto_spread', 'line_jumps',
             'transparent_png', 'frameless_png', 'standalone_svg',
-            'palette', 'scale', 'svg_only', 'libs',
+            'palette', 'color_mode', 'canvas_bg', 'variant', 'surface', 'elevation', 'font_preset', 'auto_legend', 'header', 'footer',
+            'scale', 'svg_only', 'libs',
             'layout', 'layout_gap', 'layout_rank_gap', 'layout_align',
         }
         kw = {}
@@ -367,6 +499,54 @@ class RenderContext:
         eff_lalign = spec['layoutAlign'] if 'layoutAlign' in spec else (
             inh_align if inh_align is not None else (base_ctx.layout_align if base_ctx else None)
         )
+        eff_cm = co.get('--color-mode') or spec.get('colorMode') or (base_ctx.color_mode if base_ctx else 'minimal')
+        if eff_cm not in VALID_COLOR_MODES:
+            chet(f"colorMode '{eff_cm}' is not valid. Use: {' '.join(VALID_COLOR_MODES)}")
+        eff_cbg = co.get('--canvas-bg') or spec.get('canvasBg')
+        if eff_cbg is None:
+            if base_ctx is not None and not co.get('--style') and 'style' not in spec:
+                eff_cbg = base_ctx.canvas_bg
+            else:
+                eff_cbg = STYLE_PRESETS[st].get('default_canvas_bg', 'plain')
+        if eff_cbg not in VALID_CANVAS_BGS:
+            chet(f"canvasBg '{eff_cbg}' is not valid. Use: {' '.join(VALID_CANVAS_BGS)}")
+        eff_var = co.get('--variant') or spec.get('variant') or (base_ctx.variant if base_ctx else 'silhouette')
+        if eff_var not in VALID_VARIANTS:
+            chet(f"variant '{eff_var}' is not valid. Use: {' '.join(VALID_VARIANTS)}")
+        eff_surf = co.get('--surface') or spec.get('surface')
+        if eff_surf is None:
+            if base_ctx is not None and not co.get('--style') and 'style' not in spec:
+                eff_surf = base_ctx.surface
+            else:
+                eff_surf = STYLE_PRESETS[st].get('default_surface', 'flat')
+        if eff_surf not in VALID_SURFACES:
+            chet(f"surface '{eff_surf}' is not valid. Use: {' '.join(VALID_SURFACES)}")
+        eff_elev = co.get('--elevation')
+        if eff_elev is not None:
+            try:
+                eff_elev = int(eff_elev)
+            except (TypeError, ValueError):
+                chet(f"--elevation '{eff_elev}' is not valid. Use: 0 1 2 3")
+        elif 'elevation' in spec:
+            raw_ev = spec['elevation']
+            eff_elev = 1 if raw_ev is True else (0 if raw_ev is False else raw_ev)
+        elif base_ctx is not None and not co.get('--style') and 'style' not in spec:
+            eff_elev = base_ctx.elevation
+        else:
+            eff_elev = int(STYLE_PRESETS[st].get('default_elevation', 0))
+        if not isinstance(eff_elev, int) or isinstance(eff_elev, bool) or not (0 <= eff_elev <= 3):
+            chet(f"elevation '{eff_elev}' is not valid. Use: 0 1 2 3")
+        eff_fp = co.get('--font-preset') or spec.get('fontPreset')
+        if eff_fp is None:
+            if base_ctx is not None and not co.get('--style') and 'style' not in spec:
+                eff_fp = base_ctx.font_preset
+            else:
+                eff_fp = STYLE_PRESETS[st].get('default_font_preset', 'auto')
+        if eff_fp not in VALID_FONT_PRESETS:
+            chet(f"fontPreset '{eff_fp}' is not valid. Use: {' '.join(VALID_FONT_PRESETS)}")
+        eff_aleg = spec['autoLegend'] if 'autoLegend' in spec else (base_ctx.auto_legend if base_ctx else False)
+        eff_hdr = spec['header'] if 'header' in spec else (copy.deepcopy(base_ctx.header) if base_ctx else None)
+        eff_ftr = spec['footer'] if 'footer' in spec else (copy.deepcopy(base_ctx.footer) if base_ctx else None)
         return cls(
             style=st,
             target=tgt,
@@ -382,6 +562,15 @@ class RenderContext:
             frameless_png=bool(co.get('--frameless') or spec.get('frameless', base_ctx.frameless_png if base_ctx else False)),
             standalone_svg=bool(co.get('--standalone-svg') or spec.get('standaloneSvg', base_ctx.standalone_svg if base_ctx else False)),
             palette=pal,
+            color_mode=eff_cm,
+            canvas_bg=eff_cbg,
+            variant=eff_var,
+            surface=eff_surf,
+            elevation=eff_elev,
+            font_preset=eff_fp,
+            auto_legend=eff_aleg,
+            header=eff_hdr,
+            footer=eff_ftr,
             scale=eff_scale,
             svg_only=eff_svg_only,
             libs=list(libs) if libs is not None else (list(base_ctx.libs) if base_ctx else []),
@@ -474,6 +663,9 @@ def ctx_from_module(mod) -> RenderContext:
         frameless_png=getattr(mod, 'FRAMELESS_PNG', False),
         standalone_svg=getattr(mod, 'STANDALONE_SVG', False),
         palette=getattr(mod, 'PALETTE', default_palette()),
+        color_mode=getattr(mod, 'COLOR_MODE', 'minimal'),
+        canvas_bg=getattr(mod, 'CANVAS_BG', None),
+        variant=getattr(mod, 'VARIANT', 'silhouette'),
         scale=getattr(mod, 'SCALE', 1.0),
         svg_only=getattr(mod, 'SVG_ONLY', False),
         libs=list(getattr(mod, 'LIBS', [])),
@@ -495,6 +687,9 @@ def apply_ctx_to_module(ctx: RenderContext, mod) -> None:
     mod.AUTO_SPREAD = ctx.auto_spread
     mod.LINE_JUMPS = ctx.line_jumps
     mod.PALETTE = copy.deepcopy(ctx.palette)
+    mod.COLOR_MODE = ctx.color_mode
+    mod.CANVAS_BG = ctx.canvas_bg
+    mod.VARIANT = ctx.variant
     mod.SCALE = ctx.scale
     mod.SVG_ONLY = ctx.svg_only
 
@@ -574,9 +769,11 @@ def mau(v):
         return CANH_CHU
     if v in LIT:
         return LIT[v]
-    if v not in MAU:
-        chet(f"color '{v}' is not a token. Use: {' '.join(MAU)} {' '.join(LIT)}{VS._suggest(v, list(MAU) + list(LIT))}")
-    return MAU[v]
+    rv = resolve_color_token(v)
+    if rv not in MAU:
+        pool = list(MAU) + list(LIT) + list(COLOR_ALIASES)
+        chet(f"color '{v}' is not a token. Use: {' '.join(MAU)} {' '.join(LIT)}{VS._suggest(v, pool)}")
+    return MAU[rv]
 
 
 def nen(v):
@@ -588,9 +785,10 @@ def nen(v):
         return MAU['ink']
     if v in LIT:
         return LIT[v]
-    k = 'fill-soft' if v == 'soft' else f'fill-{v}'
+    rv = resolve_color_token(v)
+    k = 'fill-soft' if rv == 'soft' else f'fill-{rv}'
     if k not in NEN:
-        pool = ['soft', 'code', 'ink'] + [x[5:] for x in T.FILL_LIGHT] + list(LIT)
+        pool = ['soft', 'code', 'ink'] + [x[5:] for x in T.FILL_LIGHT] + list(LIT) + list(COLOR_ALIASES)
         chet(f"fill '{v}' does not exist. Use: soft {' '.join(x[5:] for x in T.FILL_LIGHT)} {' '.join(LIT)}{VS._suggest(v, pool)}")
     return NEN[k]
 
@@ -709,8 +907,8 @@ def _mau_nhan(e, mac_dinh='soft'):
     """Label color for a macro whose label sits in a ghost box over the macro's own fill (db, pipe,
     cloud, doc). The ghost box has no background, so the TINT_TEXT_FAILS pass never sees the tint:
     an l4 `db` filled l4 kept l4 text at 2.58:1 in dark ."""
-    c = e.get('color', 'ink')
-    f = e.get('fill', mac_dinh)
+    c = resolve_color_token(e.get('color', 'ink'))
+    f = resolve_color_token(e.get('fill', mac_dinh))
     if f and e.get('fillStyle', 'solid') == 'solid' and c in MAU and \
             (nen(f).lower(), MAU[c].lower()) in TINT_TEXT_FAILS:
         return 'ink'
@@ -863,19 +1061,44 @@ def m_table(e):
     return out
 
 
+def _extract_entity_field_name(raw_field: str) -> str | None:
+    """Extract canonical identifier from an ER entity field line (e.g. 'PK id uuid' -> 'id', '*user_id FK' -> 'user_id')."""
+    txt = str(raw_field or '').strip()
+    if not txt:
+        return None
+    skip = {'pk', 'fk', 'uk', 'ix', 'idx', 'not', 'null', 'unique', 'key', 'primary', 'foreign'}
+    for tok in re.split(r'[\s,]+', txt):
+        cleaned = re.sub(r'^[*+#🔑•-]+|[:;()]+$', '', tok).strip()
+        if not cleaned or cleaned.lower() in skip:
+            continue
+        if re.match(r'^[A-Za-z_][A-Za-z0-9_.-]*$', cleaned):
+            return cleaned
+    return None
+
+
 def m_entity(e):
     fs = e.get('size', 16)
     lh = max(24, round(fs * 1.45))
-    hh, bh = 36, lh * len(e['fields']) + 14
+    fields = e['fields']
+    hh, bh = 36, lh * len(fields) + 14
     c = e.get('color', 'ink')
     eid = e['id']
-    return [
+    out = [
         {'t': 'box', 'id': f'{eid}~hdr', 'x': e['x'], 'y': e['y'], 'w': e['w'], 'h': hh, 'sharp': True, 'text': e['name'],
-         'size': 18, 'color': c, 'fill': e.get('fill', 'soft')},
+         'size': 18, 'color': c, 'fill': e.get('fill', 'soft'), '_ve_fw': '600'},
         {'t': 'box', 'id': f'{eid}~fields', 'x': e['x'], 'y': e['y'] + hh, 'w': e['w'], 'h': bh, 'sharp': True, 'color': c,
-         'text': '\n'.join(e['fields']), 'size': fs, 'align': 'left', 'valign': 'top'},
+         'text': '\n'.join(fields), 'size': fs, 'align': 'left', 'valign': 'top'},
         {'t': 'anchor', 'id': eid, 'x': e['x'], 'y': e['y'], 'w': e['w'], 'h': hh + bh},
     ]
+    seen_f: set[str] = set()
+    for fi, fstr in enumerate(fields):
+        fy = round(e['y'] + hh + 7.0 + fi * lh, 2)
+        out.append({'t': 'anchor', 'id': f'{eid}.{fi}', 'x': e['x'], 'y': fy, 'w': e['w'], 'h': lh, 'under': True})
+        fname = _extract_entity_field_name(fstr)
+        if fname and fname not in seen_f and fname != str(fi):
+            seen_f.add(fname)
+            out.append({'t': 'anchor', 'id': f'{eid}.{fname}', 'x': e['x'], 'y': fy, 'w': e['w'], 'h': lh, 'under': True})
+    return out
 
 
 def m_code(e):
@@ -922,7 +1145,8 @@ def m_code(e):
             'color': e.get('color', 'line'), 'fill': 'code', 'weight': 2 if e.get('color') else 1}]
 
     # Determine semantic highlight / diff row strips (drawn over dark --pre-bg, under code text)
-    hl_base = e.get('color') if e.get('color') in VEXT._FILLABLE else 'l4'
+    _hl_c = resolve_color_token(e.get('color'))
+    hl_base = _hl_c if _hl_c in VEXT._FILLABLE else 'l4'
     for idx, line_txt in enumerate(lines):
         line_no = start_line + idx
         row_y = round(base_y + idx * row_h, 2)
@@ -1825,6 +2049,7 @@ def _vc_ctx(ctx: RenderContext | None = None):
     active = get_active_ctx(ctx)
     return {
         'icon_style': active.icon_style,
+        'variant': active.variant,
         'mau': mau,
         'nen': nen,
         'nap_icon': lambda: _nap_icon(ctx=active),
@@ -1908,6 +2133,7 @@ def m_flow(e):
 
     for i, st in enumerate(steps):
         c = st.get('color', e.get('color', 'ink'))
+        c_res = resolve_color_token(c)
         bh = max(52, round((str(st['title']).count('\n') + 1) * ts * 1.35 + 22))
         dh = (str(st['text']).count('\n') + 1) * ds * 1.35 if st.get('text') else 0
         ex = vi_du(st)
@@ -1926,9 +2152,9 @@ def m_flow(e):
                 a.update(text=st['edge'], labelAt=0.5, size=15)
             out.append(a)
         out.append({'t': 'badge', 'x': x, 'y': by + bh / 2 - 15, 'n': i + e.get('start', 1),
-                    'color': st.get('badgeColor', c if c in ACCENT else 'l2')})
+                    'color': st.get('badgeColor', c_res if c_res in ACCENT else 'l2')})
         out.append({'t': 'box', 'id': f'{fid}.{i}', 'x': xb, 'y': by, 'w': bw, 'h': bh, 'text': st['title'], 'size': ts,
-                    'color': c, 'fill': st.get('fill', c if c in ACCENT else 'soft'), 'dashed': st.get('dashed')})
+                    'color': c, 'fill': st.get('fill', c_res if c_res in ACCENT else 'soft'), 'dashed': st.get('dashed')})
         if st.get('text'):
             out.append({'t': 'text', 'x': xd, 'y': y + (rh - dh) / 2, 'text': st['text'], 'size': ds,
                         'color': st.get('textColor', 'ink')})
@@ -1939,7 +2165,8 @@ def m_flow(e):
 
 
 def m_badge(e):
-    d, c = e.get('d', 30), e.get('color', 'l4')
+    d = e.get('d', 30)
+    c = resolve_color_token(e.get('color', 'l4'))
     f = c if f'fill-{c}' in NEN else 'soft'
     tc = 'ink' if (f != 'soft' and c in MAU and (nen(f).lower(), MAU[c].lower()) in TINT_TEXT_FAILS) else c
     return [{'t': 'ellipse', 'id': e.get('id') or f"badge@{e['x']},{e['y']}", 'x': e['x'], 'y': e['y'], 'w': d, 'h': d, 'color': c, 'fill': f,
@@ -2023,9 +2250,10 @@ def m_legend(e):
             items_out.append({'t': 'arrow', 'points': [[ix, iy + 10], [ix + 34, iy + 10]], 'color': c, 'legend': True,
                               'double': True, 'weight': it.get('weight', 2), 'head': it.get('head', 'arrow')})
         elif raw_kind == 'dot':
+            c_res = resolve_color_token(c)
             items_out.append({'t': 'ellipse', 'id': f'{lid}~gly~sw{idx}', 'chart': True,
                               'x': ix + 10, 'y': iy + 3, 'w': 14, 'h': 14, 'color': c,
-                              'fill': it.get('fill', c if c in ACCENT else 'ink'), 'weight': 1.5, 'rough': 0})
+                              'fill': it.get('fill', c_res if c_res in ACCENT else 'ink'), 'weight': 1.5, 'rough': 0})
         elif raw_kind == 'icon' and (it.get('icon') or it.get('logo')):
             items_out.extend(VC._badge_icon(f'{lid}_{idx}', it.get('icon') or it.get('logo'),
                                             ix + 17, iy + 10, 22, c,
@@ -2130,6 +2358,74 @@ def m_node(e):
     return VC.m_node(e, _vc_ctx())
 
 
+def m_cloudsvc(e):
+    return VCLD.m_cloudsvc(e, _vc_ctx())
+
+
+def m_hexagon(e):
+    return VEXT.m_hexagon(e, _vc_ctx())
+
+
+def m_octagon(e):
+    return VEXT.m_octagon(e, _vc_ctx())
+
+
+def m_parallelogram(e):
+    return VEXT.m_parallelogram(e, _vc_ctx())
+
+
+def m_trapezoid(e):
+    return VEXT.m_trapezoid(e, _vc_ctx())
+
+
+def m_chevron(e):
+    return VEXT.m_chevron(e, _vc_ctx())
+
+
+def m_stadium(e):
+    return VEXT.m_stadium(e, _vc_ctx())
+
+
+def m_cylinder(e):
+    return VEXT.m_cylinder(e, _vc_ctx())
+
+
+def m_banner(e):
+    return VEXT.m_banner(e, _vc_ctx())
+
+
+def m_isostack(e):
+    return VEXT.m_isostack(e, _vc_ctx())
+
+
+def m_actor(e):
+    return VEXT.m_actor(e, _vc_ctx())
+
+
+def m_comparison(e):
+    return VEXT.m_comparison(e, _vc_ctx())
+
+
+def m_context_window(e):
+    return VEXT.m_context_window(e, _vc_ctx())
+
+
+def m_packet(e):
+    return VEXT.m_packet(e, _vc_ctx())
+
+
+def m_radar(e):
+    return VEXT.m_radar(e, _vc_ctx())
+
+
+def m_datastruct(e):
+    return VEXT.m_datastruct(e, _vc_ctx())
+
+
+def m_isoscene(e):
+    return VISO.m_isoscene(e, _vc_ctx())
+
+
 def m_steps(e):
     """Numbered step list, paired with the (1) (2) labels on the figure's arrows."""
     s, c, out, y = e.get('size', 16), e.get('color', 'ink'), [], e['y']
@@ -2203,9 +2499,10 @@ def m_cloud(e):
             'dashed': e.get('dashed'), 'weight': e.get('weight', 2)},
            {'t': 'anchor', 'id': pid, 'x': x + w * .05, 'y': y + h * .1, 'w': w * .9, 'h': h * .8, 'shape': 'ellipse'}]
     if e.get('kind') == 'cdn':
+        c_res = resolve_color_token(c)
         for k, (px, py) in enumerate(((0.22, 0.24), (0.50, 0.14), (0.78, 0.24))):
             out.append({'t': 'ellipse', 'id': f'{pid}~gly~cdn{k}', 'x': x + px * w - 3, 'y': y + py * h - 3,
-                        'w': 6, 'h': 6, 'color': c, 'fill': c if c in ACCENT else ('soft' if c in ('muted', 'line') else 'l4'),
+                        'w': 6, 'h': 6, 'color': c, 'fill': c_res if c_res in ACCENT else ('soft' if c_res in ('muted', 'line') else 'l4'),
                         'weight': 1, '_no_accent': True})
     if e.get('icon') or e.get('logo'):
         d = min(28, max(22, round(min(w, h) * 0.34)))
@@ -2505,16 +2802,29 @@ MACRO = {'frame': m_frame, 'cells': m_cells, 'grid': m_grid, 'table': m_table, '
          'brace': m_brace, 'sticky': m_sticky, 'bubble': m_bubble, 'gantt': m_gantt,
          'mindmap': m_mindmap, 'bar': m_bar, 'donut': m_donut,
          # Phase P7 next-gen primitives
-         'matrix': m_matrix, 'funnel': m_funnel, 'trace': m_trace, 'sankey': m_sankey, 'wireframe': m_wireframe}
+         'matrix': m_matrix, 'funnel': m_funnel, 'trace': m_trace, 'sankey': m_sankey, 'wireframe': m_wireframe,
+         # Phase P9B cloud provider visual idioms
+         'cloudsvc': m_cloudsvc,
+         # Phase P9C geometric shapes, 2.5D isostack, rich actors & comparison matrix
+         'hexagon': m_hexagon, 'octagon': m_octagon, 'parallelogram': m_parallelogram,
+         'trapezoid': m_trapezoid, 'chevron': m_chevron, 'stadium': m_stadium, 'pill': m_stadium,
+         'cylinder': m_cylinder, 'banner': m_banner, 'isostack': m_isostack,
+         'actor': m_actor, 'comparison': m_comparison,
+         # Phase P10C AI/Systems diagrams & P10E 2.5D Isometric Scene
+         'context_window': m_context_window, 'packet': m_packet, 'radar': m_radar, 'datastruct': m_datastruct,
+         'isoscene': m_isoscene}
 MACROS = MACRO
-GOC = SHAPES + ('arrow', 'line', 'text', 'anchor', 'raw', 'image', 'fanout', 'fanin', 'pair', 'callout')
+GOC = SHAPES + ('arrow', 'line', 'text', 'anchor', 'raw', 'image', 'fanout', 'fanin', 'trunk', 'pair', 'callout')
 GROUPED_MACROS = frozenset({
     'db', 'cache', 'bucket', 'queue', 'pipe', 'gateway', 'lb', 'service', 'stack', 'window',
     'cloud', 'monitor', 'ai', 'rack', 'net', 'eip', 'repo', 'lake', 'ledger', 'cluster', 'bus',
-    'node', 'doc', 'person', 'entity', 'code', 'card', 'badge', 'start', 'end', 'icon',
+    'node', 'cloudsvc', 'doc', 'person', 'actor', 'entity', 'code', 'card', 'badge', 'start', 'end', 'icon',
     'frame', 'boundary', 'note',
     'c4', 'k8s', 'cloudzone', 'uml', 'state', 'brace', 'sticky', 'bubble', 'bar', 'donut',
     'matrix', 'funnel', 'trace', 'sankey', 'wireframe',
+    'hexagon', 'octagon', 'parallelogram', 'trapezoid', 'chevron', 'stadium', 'pill',
+    'cylinder', 'banner', 'isostack', 'comparison',
+    'context_window', 'packet', 'radar', 'datastruct', 'isoscene',
 })
 
 
@@ -2531,7 +2841,7 @@ def _ten(e, i):
 
 
 CAN = {'box': 'x y w h', 'ellipse': 'x y w h', 'diamond': 'x y w h', 'text': 'x y text', 'image': 'x y w h fileId',
-       'fanout': 'from to', 'fanin': 'from to', 'pair': 'from to', 'callout': 'from to'}
+       'fanout': 'from to', 'fanin': 'from to', 'trunk': 'from to', 'pair': 'from to', 'callout': 'from to'}
 
 
 _BUILTIN_LOGO_URLS: frozenset[str] | None = None
@@ -2719,8 +3029,8 @@ def _tag_ve_interaction(items, link, tooltip, *, preserve_distinct=False):
     return items
 
 
-def _attach_ve_meta(el, ve_id, *, link=None, tooltip=None):
-    """Attach `customData.veId` / `veRole` / `veTooltip` and `link` without clobbering existing metadata."""
+def _attach_ve_meta(el, ve_id, *, link=None, tooltip=None, src=None):
+    """Attach `customData.veId` / `veRole` / `veTooltip` / v7 surface fx and `link` without clobbering existing metadata."""
     cd = dict(el.get('customData') or {})
     changed = False
     if ve_id:
@@ -2730,6 +3040,22 @@ def _attach_ve_meta(el, ve_id, *, link=None, tooltip=None):
     if tooltip:
         cd['veTooltip'] = tooltip
         changed = True
+    if isinstance(src, dict):
+        if src.get('_ve_elev'):
+            cd['veElev'] = int(src['_ve_elev'])
+            changed = True
+        if src.get('_ve_surf'):
+            cd['veSurf'] = str(src['_ve_surf'])
+            changed = True
+        if src.get('_ve_glow'):
+            cd['veGlow'] = str(src['_ve_glow'])
+            changed = True
+        if src.get('_ve_fw'):
+            cd['veFw'] = str(src['_ve_fw'])
+            changed = True
+        if src.get('_ve_tab'):
+            cd['veTab'] = True
+            changed = True
     if changed:
         el['customData'] = cd
     if link and not el.get('link'):
@@ -2830,8 +3156,11 @@ def _assign_primary_roles(out, raw):
 _AUTO_ID_PREFIXES = (
     'note@', 'badge@', 'icon@', 'frame@', 'bnd@', 'code@',
     'c4@', 'k8s@', 'uml@', 'state@', 'sticky@', 'bubble@', 'brace@',
-    'gantt@', 'mindmap@', 'bar@', 'donut@', 'cloudzone@',
+    'gantt@', 'mindmap@', 'bar@', 'donut@', 'cloudzone@', 'cloudsvc@',
     'matrix@', 'funnel@', 'trace@', 'sankey@', 'wireframe@',
+    'hex@', 'oct@', 'para@', 'trap@', 'chev@', 'pill@', 'cyl@', 'bnr@',
+    'isostack@', 'actor@', 'cmp@',
+    'ctxw@', 'pkt@', 'radar@', 'ds@', 'isoscene@',
 )
 
 _COMPOSITE_OUTER_ANCHOR_MACROS = frozenset({
@@ -2865,13 +3194,846 @@ def _kids_outer_bbox(kids):
     return min(xs), min(ys), max(xs), max(ys)
 
 
+_COLOR_MODE_TYPES = frozenset({
+    'node', 'cloudsvc', 'db', 'cache', 'bucket', 'queue', 'pipe', 'gateway', 'lb',
+    'service', 'stack', 'window', 'cloud', 'monitor', 'ai', 'rack', 'net', 'eip',
+    'repo', 'lake', 'ledger', 'cluster', 'bus', 'k8s', 'c4', 'doc', 'person', 'actor',
+})
+
+_SHADOWABLE_TYPES = frozenset({
+    'box', 'ellipse', 'diamond', 'card', 'service', 'node', 'cloudsvc', 'sticky',
+    'c4', 'k8s', 'frame', 'cloudzone', 'hexagon', 'octagon', 'parallelogram',
+    'trapezoid', 'chevron', 'stadium', 'pill', 'cylinder', 'banner',
+})
+
+
+_NON_BODY_ID_FRAGMENTS = (
+    '~ico~', '~shd~', '~gly~stripe', '~gly~pill', '~gly~rep', '~gly~rib',
+    '~gly~stat', '~gly~port', '~gly~zpill', '~gly~tag', '~gly~shade',
+    '~gly~ld', '~gly~btr', '~gly~bfl', '~gly~st', '~hach',
+)
+
+
+def _normalize_elevation(raw, default: int = 0) -> int:
+    if raw is None:
+        return default
+    if raw is True:
+        return 1
+    if raw is False:
+        return 0
+    try:
+        v = int(raw)
+        return max(0, min(3, v))
+    except (TypeError, ValueError):
+        return default
+
+
+def _normalize_font_weight(raw) -> str | None:
+    if raw is None:
+        return None
+    s = str(raw).strip().lower()
+    return _FONT_WEIGHT_MAP.get(s)
+
+
+_STATUS_DOT_COLORS: dict[str, str] = {
+    'healthy': 'emerald', 'ok': 'emerald', 'up': 'emerald', 'active': 'emerald',
+    'degraded': 'warn', 'warn': 'warn', 'warning': 'warn', 'slow': 'warn',
+    'down': 'err', 'error': 'err', 'critical': 'err', 'failed': 'err',
+    'beta': 'cyan', 'preview': 'cyan', 'new': 'cyan',
+    'deprecated': 'muted', 'idle': 'muted', 'paused': 'muted',
+}
+
+
+def _build_status_dot_el(e_work: dict, bbox: tuple[float, float, float, float]) -> list[dict]:
+    """Build a crisp semantic status indicator dot at top-right of `bbox` when `statusDot` is set."""
+    raw_st = e_work.get('statusDot')
+    if not raw_st:
+        return []
+    key = str(raw_st).strip().lower()
+    col = _STATUS_DOT_COLORS.get(key)
+    if col is None:
+        tok = resolve_color_token(key)
+        col = tok if tok in MAU else 'emerald'
+    bx, by, bw, _bh = bbox
+    if bw <= 10:
+        return []
+    eid = str(e_work.get('id') or f'st@{bx:.0f},{by:.0f}')
+    # Place cleanly below top-right ribbon when both are present so neither hides the other
+    cx = round(bx + bw - 13.0, 2)
+    cy = round(by + (24.0 if e_work.get('ribbon') else 12.0), 2)
+    fill_tok = col if col in ACCENT else 'soft'
+    return [
+        {'t': 'ellipse', 'id': f'{eid}~gly~statH', 'x': round(cx - 7.0, 2), 'y': round(cy - 7.0, 2),
+         'w': 14.0, 'h': 14.0, 'ghost': True, 'fill': fill_tok, 'opacity': 35, 'rough': 0, '_no_accent': True},
+        {'t': 'ellipse', 'id': f'{eid}~gly~statD', 'x': round(cx - 4.0, 2), 'y': round(cy - 4.0, 2),
+         'w': 8.0, 'h': 8.0, 'color': col, 'fill': fill_tok, 'weight': 1.8, 'rough': 0, '_no_accent': True},
+    ]
+
+
+def _build_replicas_els(e_work: dict, bbox: tuple[float, float, float, float], kids: list[dict]) -> tuple[list[dict], list[dict]]:
+    """Build universal staggered rear stack + `×N` badge pill when `replicas` is set and not already drawn."""
+    raw_rep = e_work.get('replicas')
+    if raw_rep is None or raw_rep is False or raw_rep == 1 or raw_rep == '1':
+        return [], []
+    if any('~gly~rep' in str(c.get('id', '')) for c in kids if isinstance(c, dict)):
+        return [], []
+    bx, by, bw, bh = bbox
+    if bw <= 10 or bh <= 10:
+        return [], []
+    eid = str(e_work.get('id') or f'rep@{bx:.0f},{by:.0f}')
+    col = str(e_work.get('color') or 'ink')
+    rtxt = f'×{raw_rep}' if (isinstance(raw_rep, int) or str(raw_rep).isdigit()) else str(raw_rep)
+    rw = max(46.0, round(rong_chu(rtxt, 12) * 1.32 + 24.0, 1))
+    rh = 28.0
+    under_els = [{
+        't': 'box', 'id': f'{eid}~gly~repst', 'x': round(bx + 6.0, 2), 'y': round(by - 6.0, 2),
+        'w': round(bw, 2), 'h': round(bh, 2), 'color': col, 'fill': 'soft',
+        'weight': 1.2, 'opacity': 80, 'rough': 0, '_no_accent': True,
+    }]
+    over_els = [{
+        't': 'box', 'id': f'{eid}~gly~rep', 'x': round(bx + bw - rw - 6.0, 2), 'y': round(by + bh - rh * 0.5, 2),
+        'w': rw, 'h': rh, 'color': col, 'fill': 'soft', 'weight': 1.2, 'rough': 0,
+        'text': rtxt, 'size': 12, 'textColor': 'ink', '_ve_fw': '600', '_ve_tab': True, '_no_accent': True,
+    }]
+    return under_els, over_els
+
+
+def _iter_normalized_ports(ports_cfg) -> list[tuple[str, str, str, str | None]]:
+    """Normalize `ports` spec into `(side, port_id, port_label, color)` tuples."""
+    res: list[tuple[str, str, str, str | None]] = []
+    if isinstance(ports_cfg, dict):
+        for side in ('left', 'right', 'top', 'bottom'):
+            items = ports_cfg.get(side)
+            if not isinstance(items, list):
+                continue
+            for item in items:
+                if isinstance(item, dict):
+                    pid_s = str(item.get('id') or item.get('name') or item.get('label') or '').strip()
+                    plab = str(item.get('label') or item.get('name') or pid_s).strip()
+                    pcol = item.get('color')
+                else:
+                    pid_s = str(item).strip()
+                    plab = pid_s
+                    pcol = None
+                if pid_s:
+                    res.append((side, pid_s, plab, pcol))
+    elif isinstance(ports_cfg, list):
+        for item in ports_cfg:
+            if isinstance(item, dict):
+                side = str(item.get('side') or 'right').strip().lower()
+                if side not in ('left', 'right', 'top', 'bottom'):
+                    side = 'right'
+                pid_s = str(item.get('id') or item.get('name') or item.get('label') or '').strip()
+                plab = str(item.get('label') or item.get('name') or pid_s).strip()
+                pcol = item.get('color')
+                if pid_s:
+                    res.append((side, pid_s, plab, pcol))
+    return res
+
+
+def _build_ports_els(e_work: dict, bbox: tuple[float, float, float, float]) -> list[dict]:
+    """Emit crisp pin circles, micro-labels, and named `nodeId:portId` sub-anchors on `bbox`."""
+    ports_cfg = e_work.get('ports')
+    if not ports_cfg:
+        return []
+    norm = _iter_normalized_ports(ports_cfg)
+    if not norm:
+        return []
+    bx, by, bw, bh = bbox
+    eid = str(e_work.get('id') or f'p@{bx:.0f},{by:.0f}')
+    base_col = str(e_work.get('color') or 'ink')
+    by_side: dict[str, list[tuple[str, str, str | None]]] = {'left': [], 'right': [], 'top': [], 'bottom': []}
+    for side, pid_s, plab, pcol in norm:
+        by_side[side].append((pid_s, plab, pcol))
+
+    out: list[dict] = []
+    seen_anc: set[str] = set()
+    for side, plist in by_side.items():
+        k = len(plist)
+        if not k:
+            continue
+        for idx, (pid_s, plab, pcol) in enumerate(plist):
+            frac = (idx + 1.0) / (k + 1.0)
+            above_wire = (idx == 0) or (k == 1)
+            if side == 'left':
+                px, py = bx, by + bh * frac
+                lx, ly, al = px - 9.0, (py - 18.0 if above_wire else py + 7.0), 'right'
+            elif side == 'right':
+                px, py = bx + bw, by + bh * frac
+                lx, ly, al = px + 9.0, (py - 18.0 if above_wire else py + 7.0), 'left'
+            elif side == 'top':
+                px, py = bx + bw * frac, by
+                lx, ly, al = px + 7.0, py - 18.0, 'left'
+            else:
+                px, py = bx + bw * frac, by + bh
+                lx, ly, al = px + 7.0, py + 7.0, 'left'
+            pc = str(pcol or base_col)
+            ptok = resolve_color_token(pc)
+            pfill = ptok if ptok in ACCENT else 'soft'
+            out.append({
+                't': 'ellipse', 'id': f'{eid}~gly~port~{side}_{idx}',
+                'x': round(px - 4.0, 2), 'y': round(py - 4.0, 2), 'w': 8.0, 'h': 8.0,
+                'color': pc, 'fill': pfill, 'weight': 1.6, 'rough': 0, '_no_accent': True,
+            })
+            if plab:
+                out.append({
+                    't': 'text', 'id': f'{eid}~gly~plab~{side}_{idx}',
+                    'x': round(lx, 2), 'y': round(ly, 2), 'text': plab,
+                    'size': 12, 'color': 'muted', 'align': al, 'mono': True, '_no_accent': True,
+                })
+            for alias_k in (pid_s, plab):
+                aid = f'{eid}:{alias_k}'
+                if alias_k and aid not in seen_anc:
+                    seen_anc.add(aid)
+                    out.append({
+                        't': 'anchor', 'id': aid,
+                        'x': round(px - 4.0, 2), 'y': round(py - 4.0, 2), 'w': 8.0, 'h': 8.0,
+                        'portSide': side, 'under': True,
+                    })
+    return out
+
+
+def _build_ribbon_el(e_work: dict, bbox: tuple[float, float, float, float]) -> list[dict]:
+    """Build a crisp corner ribbon pill at top-right of `bbox` when `ribbon` is set."""
+    raw_r = e_work.get('ribbon')
+    if not raw_r:
+        return []
+    if isinstance(raw_r, dict):
+        rtxt = str(raw_r.get('text') or raw_r.get('label') or '').strip()
+        rcol = str(raw_r.get('color') or e_work.get('color') or 'orange')
+    else:
+        rtxt = str(raw_r).strip()
+        rcol = str(e_work.get('color') or 'orange')
+    if not rtxt:
+        return []
+    bx, by, bw, _bh = bbox
+    if bw <= 4:
+        return []
+    eid = str(e_work.get('id') or f'rib@{bx:.0f},{by:.0f}')
+    rtok = resolve_color_token(rcol)
+    rfill = rtok if rtok in ACCENT else 'soft'
+    rsz = 12
+    rw = max(54.0, round(rong_chu(rtxt, rsz) * 1.32 + 28.0, 1))
+    rh = 28.0
+    rx = round(bx + bw - rw - 6.0, 1)
+    ry = round(by - rh * 0.5, 1)
+    tc = 'ink' if (rfill == 'soft' or rtok in ('warn', 'gold')) else rcol
+    return [{
+        't': 'box', 'id': f'{eid}~gly~rib', 'x': rx, 'y': ry, 'w': rw, 'h': rh,
+        'color': rcol, 'fill': rfill, 'weight': 1.2, 'rough': 0, 'sharp': False,
+        'text': rtxt, 'size': rsz, 'textColor': tc, '_ve_fw': '700', '_no_accent': True,
+    }]
+
+
+def _is_primary_fx_candidate(el: dict) -> bool:
+    t = el.get('t')
+    if t not in SHAPES and not (t == 'line' and el.get('closed')):
+        return False
+    if el.get('ghost') or el.get('under') or el.get('panel'):
+        return False
+    eid = str(el.get('id') or '')
+    if any(frag in eid for frag in _NON_BODY_ID_FRAGMENTS):
+        return False
+    return True
+
+
+def _tag_v7_fx(kids: list[dict], e_work: dict, active: RenderContext) -> list[dict]:
+    """Attach `_ve_elev`, `_ve_surf`, `_ve_glow`, `_ve_fw`, `_ve_tab` onto compiled children."""
+    t = str(e_work.get('t') or '')
+    is_container = t in ('frame', 'cloudzone', 'boundary', 'lanes', 'swimlane')
+    explicit_elev = 'elevation' in e_work
+    explicit_surf = 'surface' in e_work
+    eff_elev = _normalize_elevation(e_work.get('elevation'), 0 if is_container else active.elevation)
+    if not explicit_elev and (is_container or t not in _SHADOWABLE_TYPES):
+        eff_elev = 0
+    eff_surf = str(e_work.get('surface') if explicit_surf else active.surface).strip().lower()
+    if eff_surf == 'gradient' and is_container and not explicit_surf:
+        eff_surf = 'flat'
+    raw_glow = e_work.get('glow')
+    eff_glow = None
+    if raw_glow is True:
+        g_tok = resolve_color_token(e_work.get('color') or 'l4')
+        eff_glow = g_tok if g_tok in ACCENT else 'l4'
+    elif isinstance(raw_glow, str) and raw_glow.strip():
+        eff_glow = resolve_color_token(raw_glow.strip())
+    explicit_fw = _normalize_font_weight(e_work.get('fontWeight'))
+    fp = active.font_preset
+
+    # Identify primary body indices among kids
+    body_idxs = [
+        idx for idx, c in enumerate(kids)
+        if isinstance(c, dict) and _is_primary_fx_candidate(c)
+        and (str(c.get('id') or '').endswith('~body') or str(c.get('id') or '').endswith('~gly~body'))
+    ]
+    if not body_idxs:
+        iso_idxs = [
+            idx for idx, c in enumerate(kids)
+            if isinstance(c, dict) and _is_primary_fx_candidate(c)
+            and (str(c.get('id') or '').endswith('~gly~isol') or str(c.get('id') or '').endswith('~gly~isor'))
+        ]
+        if iso_idxs:
+            body_idxs = iso_idxs
+        else:
+            body_idxs = [
+                idx for idx, c in enumerate(kids)
+                if isinstance(c, dict) and _is_primary_fx_candidate(c)
+            ][:1]
+
+    if eff_surf == 'glass' and is_container and not body_idxs:
+        body_idxs = [
+            idx for idx, c in enumerate(kids)
+            if isinstance(c, dict) and c.get('t') == 'box' and not c.get('ghost')
+            and str(c.get('id') or '').endswith('~body')
+        ]
+
+    if eff_elev or eff_surf != 'flat' or eff_glow or explicit_elev or explicit_surf:
+        for idx in body_idxs:
+            c = kids[idx]
+            upd = {}
+            if explicit_elev:
+                upd['_ve_elev'] = eff_elev
+            elif eff_elev and not c.get('_ve_elev'):
+                upd['_ve_elev'] = eff_elev
+            if eff_glow:
+                upd['_ve_glow'] = eff_glow
+            if eff_surf == 'gradient' and (explicit_surf or not c.get('_ve_surf')):
+                ft = resolve_color_token(c.get('fill')) if c.get('fill') else None
+                if ft == 'soft' or (isinstance(ft, str) and ft in ACCENT):
+                    upd['_ve_surf'] = f'gradient:{ft}'
+            elif eff_surf == 'glass' and (explicit_surf or not c.get('_ve_surf')):
+                if c.get('fill'):
+                    upd['_ve_surf'] = 'glass'
+            elif explicit_surf and eff_surf == 'flat' and c.get('_ve_surf'):
+                upd['_ve_surf'] = None
+            if upd:
+                kids[idx] = {**c, **upd}
+
+    if explicit_fw or fp in ('technical', 'editorial', 'mono-tech'):
+        for idx, c in enumerate(kids):
+            if not isinstance(c, dict):
+                continue
+            ct = c.get('t')
+            cid = str(c.get('id') or '')
+            if ct != 'text' and not (ct in SHAPES and c.get('text')):
+                continue
+            upd = {}
+            if not c.get('_ve_fw'):
+                if explicit_fw:
+                    upd['_ve_fw'] = explicit_fw
+                elif fp in ('technical', 'editorial', 'mono-tech'):
+                    sz = float(c.get('size', 16) or 16)
+                    if cid.endswith('~title') or cid == '_hdr~title' or sz >= 20:
+                        upd['_ve_fw'] = '700'
+                    elif (cid.endswith('~lab') or '~h' in cid
+                          or (ct in SHAPES and sz >= 15 and not cid.endswith('~sub') and '~gly~' not in cid)):
+                        upd['_ve_fw'] = '600'
+            if c.get('mono') and not c.get('_ve_tab'):
+                upd['_ve_tab'] = True
+            if upd:
+                kids[idx] = {**c, **upd}
+    return kids
+
+
+def _make_shadow_el(e_work: dict, bbox: tuple[float, float, float, float], active_style: str) -> dict | None:
+    """Return a subtle `under: True` tokenized shadow element when `shadow` is enabled on `e_work` or style."""
+    t = e_work.get('t')
+    if t not in _SHADOWABLE_TYPES or e_work.get('ghost') or e_work.get('under') or e_work.get('panel'):
+        return None
+    eid = str(e_work.get('id') or '')
+    if '~' in eid:
+        return None
+    active = get_active_ctx()
+    eff_elev = _normalize_elevation(e_work.get('elevation'), 0 if t in ('frame', 'cloudzone') else active.elevation)
+    if eff_elev >= 1 and str(e_work.get('shadow') or '').strip().lower() != 'hard':
+        return None
+    if 'shadow' in e_work:
+        raw_sh = e_work.get('shadow')
+    else:
+        raw_sh = STYLE_PRESETS.get(active_style, {}).get('default_shadow', False)
+        # Auto-shadow in modern-saas only applies to rectangular tiles/cards/boxes (never frames, iso cubes, or non-rectangular cloud silhouettes)
+        if t in ('frame', 'cloudzone', 'hexagon', 'octagon', 'parallelogram', 'trapezoid', 'chevron', 'diamond', 'cylinder', 'banner'):
+            raw_sh = False
+        elif str(e_work.get('variant') or '').strip().lower() == 'iso':
+            raw_sh = False
+        elif t in ('node', 'cloudsvc'):
+            eff_v = str(e_work.get('variant') or get_active_ctx().variant or 'silhouette').strip().lower()
+            if eff_v in ('silhouette', 'iso', 'badge'):
+                raw_sh = False
+            elif eff_v == 'tile':
+                # Only rectangular AWS tiles get box shadow; GCP hexagon & Azure chamfer tiles stay clean
+                prov_m, _cat_m = _infer_element_cloud_meta(e_work)
+                if prov_m in ('gcp', 'azure'):
+                    raw_sh = False
+    if not raw_sh:
+        return None
+    mode = 'hard' if str(raw_sh).strip().lower() == 'hard' else 'soft'
+    bx, by, bw, bh = bbox
+    if bw <= 4 or bh <= 4:
+        return None
+    dx, dy = (6.0, 6.0) if mode == 'hard' else (4.0, 5.0)
+    op = 44 if mode == 'hard' else 28
+    sh_t = 'ellipse' if t == 'ellipse' else ('diamond' if t == 'diamond' else 'box')
+    sh_id = f"{eid or f's@{bx:.0f},{by:.0f}'}~shd~0"
+    return {
+        't': sh_t, 'id': sh_id,
+        'x': round(bx + dx, 2), 'y': round(by + dy, 2),
+        'w': round(bw, 2), 'h': round(bh, 2),
+        'ghost': True, 'under': True, 'fill': 'l2', 'rough': 0,
+        'opacity': op, '_no_accent': True,
+    }
+
+_CLOUD_CATEGORY_COLORS: dict[str, str] = {
+    'compute': 'orange',
+    'networking': 'l6',
+    'network': 'l6',
+    'edge': 'l6',
+    'gateway': 'l6',
+    'database': 'indigo',
+    'data': 'indigo',
+    'analytics': 'indigo',
+    'storage': 'emerald',
+    'cache': 'err',
+    'messaging': 'magenta',
+    'integration': 'magenta',
+    'stream': 'magenta',
+    'security': 'err',
+    'auth': 'err',
+    'ai': 'cyan',
+    'ml': 'cyan',
+    'observability': 'l3',
+    'monitor': 'l3',
+    'devops': 'gold',
+    'cicd': 'gold',
+    'client': 'l4',
+    'container': 'orange',
+}
+
+_PROVIDER_MODE_COLORS: dict[str, str] = {
+    'aws': 'orange',
+    'gcp': 'l4',
+    'azure': 'cyan',
+    'k8s': 'indigo',
+    'client': 'l4',
+    'oss': 'emerald',
+    'generic': 'l3',
+}
+
+_TIER_CATEGORY_COLORS: dict[str, str] = {
+    'client': 'l4',
+    'edge': 'l6',
+    'networking': 'l6',
+    'network': 'l6',
+    'gateway': 'l6',
+    'compute': 'orange',
+    'container': 'orange',
+    'messaging': 'magenta',
+    'integration': 'magenta',
+    'stream': 'magenta',
+    'database': 'emerald',
+    'data': 'emerald',
+    'analytics': 'emerald',
+    'storage': 'emerald',
+    'cache': 'err',
+    'security': 'err',
+    'auth': 'err',
+    'ai': 'cyan',
+    'ml': 'cyan',
+    'observability': 'l3',
+    'monitor': 'l3',
+    'devops': 'gold',
+    'cicd': 'gold',
+}
+
+
+def _infer_element_cloud_meta(e: dict) -> tuple[str, str]:
+    """Infer `(provider, category)` for semantic auto-coloring (`colorMode`: cloud/provider/tier)."""
+    t = str(e.get('t') or '')
+    prov = str(e.get('provider') or '').strip().lower()
+    cat = str(e.get('category') or '').strip().lower()
+
+    if t == 'node' and e.get('preset'):
+        pre_meta = getattr(VC, 'preset_meta', None)
+        if callable(pre_meta):
+            pm = pre_meta(e['preset'])
+            if pm:
+                prov = prov or pm[0]
+                cat = cat or pm[1]
+        if not prov or not cat:
+            pk = str(e['preset']).strip().lower()
+            if not prov:
+                if pk.startswith('aws-') or pk in ('ec2', 'lambda', 's3', 'rds', 'aurora', 'dynamodb', 'sqs', 'sns',
+                                                   'kinesis', 'ecs', 'eks', 'fargate', 'cloudfront', 'route53',
+                                                   'apigateway', 'eventbridge', 'cloudwatch', 'cognito', 'kms', 'waf',
+                                                   'redshift', 'elasticache', 'secretsmanager', 'alb', 'nlb'):
+                    prov = 'aws'
+                elif pk.startswith('gcp-') or pk in ('gce', 'gke', 'gcs', 'bigquery', 'pubsub', 'cloudrun',
+                                                     'cloudfunctions', 'spanner', 'firestore', 'dataflow', 'vertexai',
+                                                     'cloudsql', 'bigtable', 'memorystore', 'apigee'):
+                    prov = 'gcp'
+                elif pk.startswith('azure-') or pk in ('aks', 'cosmosdb', 'servicebus', 'eventhubs', 'frontdoor',
+                                                       'keyvault', 'entraid', 'appservice', 'synapse'):
+                    prov = 'azure'
+                elif pk in ('k8s', 'kubernetes', 'helm', 'istio', 'envoy', 'ingress', 'pod', 'deployment'):
+                    prov = 'k8s'
+            if not cat:
+                key, entry = VC.resolve_preset(e['preset'])
+                if entry is not None:
+                    t = entry[0]
+                    defaults = entry[4] if len(entry) > 4 and isinstance(entry[4], dict) else {}
+                    e_kind = str(e.get('kind') or defaults.get('kind') or '').lower()
+                else:
+                    e_kind = str(e.get('kind') or '').lower()
+            else:
+                e_kind = str(e.get('kind') or '').lower()
+    else:
+        e_kind = str(e.get('kind') or '').lower()
+
+    if not prov:
+        if t == 'k8s':
+            prov = 'k8s'
+        elif t in ('window', 'person', 'actor'):
+            prov = 'client'
+        else:
+            prov = 'oss'
+
+    if not cat:
+        if t in ('db', 'lake', 'ledger'):
+            cat = 'database'
+        elif t == 'cache':
+            cat = 'cache'
+        elif t in ('bucket', 'doc'):
+            cat = 'storage'
+        elif t in ('queue', 'pipe', 'bus', 'eip'):
+            cat = 'messaging'
+        elif t in ('gateway', 'lb', 'net', 'cloud'):
+            cat = 'security' if e_kind in ('waf', 'auth', 'firewall', 'iam', 'kms', 'vault') else 'networking'
+        elif t == 'ai':
+            cat = 'ai'
+        elif t == 'monitor':
+            cat = 'observability'
+        elif t == 'repo':
+            cat = 'devops'
+        elif t in ('window', 'person', 'actor'):
+            cat = 'client'
+        elif t == 'k8s':
+            cat = 'security' if e_kind in ('secret',) else ('storage' if e_kind in ('pvc', 'configmap') else 'compute')
+        elif t == 'service':
+            if e_kind in ('lock', 'vault', 'auth', 'waf'):
+                cat = 'security'
+            elif e_kind in ('etl', 'cdc'):
+                cat = 'analytics'
+            else:
+                cat = 'compute'
+        elif t in ('stack', 'cluster', 'rack', 'c4'):
+            cat = 'compute'
+        else:
+            cat = 'compute'
+
+    return prov, cat
+
+
+def _apply_color_mode_defaults(e: dict, mode: str) -> dict:
+    """Apply automatic semantic `color` + `fill` when `colorMode` != 'minimal' and element has no explicit color/fill."""
+    if mode == 'minimal' or not isinstance(e, dict):
+        return e
+    t = e.get('t')
+    if t not in _COLOR_MODE_TYPES:
+        return e
+    if e.get('color') is not None or e.get('fill') is not None:
+        return e
+    eid = str(e.get('id', ''))
+    if '~' in eid or e.get('_no_accent'):
+        return e
+    prov, cat = _infer_element_cloud_meta(e)
+    if mode == 'provider':
+        tok = _PROVIDER_MODE_COLORS.get(prov, _CLOUD_CATEGORY_COLORS.get(cat, 'l4'))
+    elif mode == 'tier':
+        tok = _TIER_CATEGORY_COLORS.get(cat, 'l4')
+    else:  # 'cloud'
+        tok = _CLOUD_CATEGORY_COLORS.get(cat, 'l4')
+    out = dict(e)
+    out['color'] = tok
+    if t not in ('person',):
+        out['fill'] = tok
+    return out
+
+
+_CAT_LEGEND_LABELS: dict[str, str] = {
+    'compute': 'Compute',
+    'container': 'Containers',
+    'networking': 'Networking / Edge',
+    'network': 'Networking',
+    'edge': 'Edge / CDN',
+    'gateway': 'Gateway',
+    'database': 'Database',
+    'data': 'Data / Analytics',
+    'analytics': 'Analytics',
+    'storage': 'Storage',
+    'cache': 'Cache',
+    'messaging': 'Messaging / Events',
+    'integration': 'Integration',
+    'stream': 'Streaming',
+    'security': 'Security / Auth',
+    'auth': 'Auth / IAM',
+    'ai': 'AI / ML',
+    'ml': 'AI / ML',
+    'observability': 'Observability',
+    'monitor': 'Observability',
+    'devops': 'DevOps / CI-CD',
+    'cicd': 'CI / CD',
+    'client': 'Client / User',
+}
+
+_PROV_LEGEND_LABELS: dict[str, str] = {
+    'aws': 'AWS',
+    'gcp': 'Google Cloud',
+    'azure': 'Microsoft Azure',
+    'k8s': 'Kubernetes',
+    'client': 'Users / Client',
+    'oss': 'Open Source',
+    'generic': 'Platform',
+}
+
+_EDGE_LEGEND_META: dict[str, tuple[str, str, str, dict]] = {
+    'sync':        ('line',   'ink',     'Sync RPC',      {}),
+    'async':       ('dashed', 'magenta', 'Async Event',   {}),
+    'stream':      ('double', 'cyan',    'Data Stream',   {}),
+    'mtls':        ('line',   'emerald', 'mTLS Secured',  {}),
+    'encrypted':   ('line',   'emerald', 'Encrypted',     {}),
+    'realtime':    ('line',   'l6',      'Real-time',     {}),
+    'replication': ('double', 'indigo',  'Replication',   {}),
+    'fallback':    ('dashed', 'warn',    'Fallback',      {'dotted': True}),
+    'error':       ('dashed', 'err',     'Error Path',    {}),
+}
+
+_TOKEN_LEGEND_NAMES: dict[str, str] = {
+    'orange': 'Compute / AWS',
+    'l4': 'Primary / App',
+    'indigo': 'Database',
+    'emerald': 'Storage / OK',
+    'l6': 'Edge / Gateway',
+    'magenta': 'Async / Events',
+    'cyan': 'AI / Stream',
+    'err': 'Security / Error',
+    'warn': 'Warning / Fallback',
+    'l3': 'Observability',
+    'gold': 'DevOps / Highlight',
+    'node': 'Service / Node',
+    'heap': 'Memory / Queue',
+    'hot': 'Hot Path',
+    'l7': 'Auxiliary',
+}
+
+
+def _iter_spec_dicts(items):
+    """Yield every element dict recursively inside `group`/`row`/`col` wrappers."""
+    for item in items or []:
+        if not isinstance(item, dict):
+            continue
+        yield item
+        if item.get('t') in ('group', 'row', 'col') and isinstance(item.get('elements'), list):
+            yield from _iter_spec_dicts(item['elements'])
+
+
+def _build_header_els(header_cfg, bbox: tuple[float, float, float, float]) -> list[dict]:
+    """Build a publication-grade title banner cleanly above `bbox`."""
+    cfg = {'title': header_cfg} if isinstance(header_cfg, str) else (dict(header_cfg) if isinstance(header_cfg, dict) else {})
+    title = str(cfg.get('title') or '').strip()
+    subtitle = str(cfg.get('subtitle') or '').strip()
+    badge = str(cfg.get('badge') or '').strip()
+    if not (title or subtitle or badge):
+        return []
+    min_x, min_y, max_x, _max_y = bbox
+    span_w = max(max_x - min_x, 380.0)
+    right_x = min_x + span_w
+    t_sz = 24
+    s_sz = 15
+    t_lines = title.count('\n') + 1 if title else 0
+    s_lines = subtitle.count('\n') + 1 if subtitle else 0
+    t_h = round(t_lines * t_sz * 1.32) if title else 0
+    s_h = round(s_lines * s_sz * 1.35) if subtitle else 0
+    div_y = round(min_y - 20.0, 1)
+    top_pad = 12.0
+    total_h = (t_h if t_h else (28 if badge else 0)) + (s_h + 6 if s_h else 0) + top_pad
+    hy = round(div_y - total_h, 1)
+
+    res: list[dict] = []
+    cur_y = hy
+    title_w = rong_chu(title, t_sz) if title else 0.0
+    if title:
+        res.append({
+            't': 'text', 'id': '_hdr~title', 'x': round(min_x, 1), 'y': round(cur_y, 1),
+            'text': title, 'size': t_sz, 'color': 'ink', 'align': 'left', '_ve_fw': '700', '_no_accent': True,
+        })
+        cur_y += t_h + 4
+    if subtitle:
+        res.append({
+            't': 'text', 'id': '_hdr~sub', 'x': round(min_x, 1), 'y': round(cur_y, 1),
+            'text': subtitle, 'size': s_sz, 'color': 'muted', 'align': 'left', '_no_accent': True,
+        })
+    if badge:
+        b_col = str(cfg.get('color') or 'l4')
+        b_tok = resolve_color_token(b_col)
+        b_fill = b_tok if b_tok in ACCENT else 'soft'
+        b_sz = 13
+        bw = max(72.0, round(rong_chu(badge, b_sz) + 26.0, 1))
+        bh = 26.0
+        bx = round(max(min_x + title_w + 24.0, right_x - bw), 1)
+        by = round(hy + max(0.0, (t_h - bh) / 2.0), 1)
+        right_x = max(right_x, bx + bw)
+        res.append({
+            't': 'box', 'id': '_hdr~gly~badge', 'x': bx, 'y': by, 'w': bw, 'h': bh,
+            'text': badge, 'size': b_sz, 'color': b_col, 'fill': b_fill,
+            'weight': 1.4, 'rough': 0, '_no_accent': True,
+        })
+    res.append({
+        't': 'line', 'id': '_hdr~gly~div',
+        'points': [[round(min_x, 1), div_y], [round(right_x, 1), div_y]],
+        'color': 'line', 'weight': 1.2, 'rough': 0, '_no_accent': True,
+    })
+    return res
+
+
+def _build_auto_legend_els(raw_els: list, expanded_els: list, pos, color_mode: str,
+                           bbox: tuple[float, float, float, float]) -> list[dict]:
+    """Auto-generate a deduplicated, collision-free legend from active colors, cloud roles, and `edgeKind`s."""
+    items: list[dict] = []
+    seen_keys: set[tuple] = set()
+
+    def _add(item: dict, key: tuple):
+        if key not in seen_keys and len(items) < 8:
+            seen_keys.add(key)
+            items.append(item)
+
+    # 1. Semantic categories / providers from spec elements when colorMode != 'minimal'
+    if color_mode != 'minimal':
+        for e in _iter_spec_dicts(raw_els):
+            t = e.get('t')
+            if t not in _COLOR_MODE_TYPES:
+                continue
+            prov, cat = _infer_element_cloud_meta(e)
+            if color_mode == 'provider':
+                tok = _PROVIDER_MODE_COLORS.get(prov, 'l4')
+                label = _PROV_LEGEND_LABELS.get(prov, prov.title())
+                _add({'kind': 'box', 'color': tok, 'fill': tok if tok in ACCENT else 'soft', 'text': label}, ('p', prov))
+            else:
+                cmap = _TIER_CATEGORY_COLORS if color_mode == 'tier' else _CLOUD_CATEGORY_COLORS
+                tok = resolve_color_token(e.get('color')) if e.get('color') else cmap.get(cat, 'l4')
+                label = _CAT_LEGEND_LABELS.get(cat, cat.title())
+                # Deduplicate by (tok, label) so identical color roles stay concise
+                _add({'kind': 'box', 'color': tok, 'fill': tok if tok in ACCENT else 'soft', 'text': label}, ('c', tok))
+
+    # 2. Active edgeKind connectors
+    for e in _iter_spec_dicts(raw_els):
+        ek = e.get('edgeKind')
+        if isinstance(ek, str):
+            ek_k = ek.strip().lower()
+            meta = _EDGE_LEGEND_META.get(ek_k)
+            if meta:
+                kind_s, col_s, lbl_s, extra = meta
+                eff_c = resolve_color_token(e['color']) if e.get('color') else col_s
+                it = {'kind': kind_s, 'color': eff_c, 'text': lbl_s, **extra}
+                _add(it, ('e', ek_k))
+
+    # 3. Fallback: distinct accent tokens on shapes if neither categories nor edgeKinds populated
+    if not items:
+        for e in expanded_els:
+            if not isinstance(e, dict) or e.get('_no_accent'):
+                continue
+            eid = str(e.get('id') or '')
+            if '~gly~' in eid or '~shd~' in eid or '~ico~' in eid:
+                continue
+            for ck in ('color', 'fill'):
+                cv = e.get(ck)
+                if cv is not None:
+                    tok = resolve_color_token(cv)
+                    if tok in ACCENT:
+                        lbl = _TOKEN_LEGEND_NAMES.get(tok, tok.upper())
+                        _add({'kind': 'box', 'color': tok, 'fill': tok, 'text': lbl}, ('t', tok))
+
+    if not items:
+        return []
+
+    min_x, min_y, max_x, max_y = bbox
+    is_right = str(pos).strip().lower() == 'right'
+    if is_right:
+        leg_spec = {
+            't': 'legend', 'id': '_auto_legend',
+            'x': round(max_x + 36.0, 1), 'y': round(min_y, 1),
+            'title': 'Legend', 'dir': 'y', 'frame': True, 'size': 14,
+            'color': 'line', 'fill': 'soft', 'items': items,
+        }
+    else:
+        span_w = max(max_x - min_x, 420.0)
+        est_row_w = sum(44 + rong_chu(it['text'], 14) + 26 for it in items) + 28
+        leg_spec = {
+            't': 'legend', 'id': '_auto_legend',
+            'x': round(min_x, 1), 'y': round(max_y + 28.0, 1),
+            'frame': True, 'size': 14, 'gap': 22,
+            'color': 'line', 'fill': 'soft', 'items': items,
+        }
+        if est_row_w <= span_w + 80 and len(items) <= 5:
+            leg_spec['dir'] = 'x'
+        else:
+            leg_spec['cols'] = min(4, max(2, len(items)))
+    kids = m_legend(leg_spec)
+    return [dict(c, _no_accent=True) if isinstance(c, dict) else c for c in kids]
+
+
+def _build_footer_els(footer_cfg, bbox: tuple[float, float, float, float]) -> list[dict]:
+    """Build a subtle publication caption/source footer cleanly below `bbox`."""
+    cfg = {'text': footer_cfg} if isinstance(footer_cfg, str) else (dict(footer_cfg) if isinstance(footer_cfg, dict) else {})
+    left_txt = str(cfg.get('text') or '').strip()
+    src_txt = str(cfg.get('source') or '').strip()
+    right_txt = str(cfg.get('right') or '').strip()
+    if not left_txt and src_txt:
+        left_txt, src_txt = src_txt, ''
+    if src_txt and not right_txt:
+        right_txt = src_txt
+    if not (left_txt or right_txt):
+        return []
+    min_x, _min_y, max_x, max_y = bbox
+    span_w = max(max_x - min_x, 380.0)
+    right_x = min_x + span_w
+    div_y = round(max_y + 20.0, 1)
+    f_col = str(cfg.get('color') or 'muted')
+    sz = 13
+    res: list[dict] = [{
+        't': 'line', 'id': '_ftr~gly~div',
+        'points': [[round(min_x, 1), div_y], [round(right_x, 1), div_y]],
+        'color': 'line', 'weight': 1.0, 'rough': 0, '_no_accent': True,
+    }]
+    ty = round(div_y + 8.0, 1)
+    lw = rong_chu(left_txt, sz) if left_txt else 0.0
+    rw = rong_chu(right_txt, sz) if right_txt else 0.0
+    if left_txt:
+        res.append({
+            't': 'text', 'id': '_ftr~left', 'x': round(min_x, 1), 'y': ty,
+            'text': left_txt, 'size': sz, 'color': f_col, 'align': 'left', '_no_accent': True,
+        })
+    if right_txt:
+        if left_txt and (lw + rw + 28.0 > span_w):
+            l_lines = left_txt.count('\n') + 1
+            res.append({
+                't': 'text', 'id': '_ftr~right', 'x': round(min_x, 1),
+                'y': round(ty + l_lines * sz * 1.35 + 4.0, 1),
+                'text': right_txt, 'size': sz, 'color': f_col, 'align': 'left', '_no_accent': True,
+            })
+        else:
+            res.append({
+                't': 'text', 'id': '_ftr~right', 'x': round(right_x, 1), 'y': ty,
+                'text': right_txt, 'size': sz, 'color': f_col, 'align': 'right', '_no_accent': True,
+            })
+    return res
+
+
 def bung(els, *, ctx: RenderContext | None = None):
     tok = _ACTIVE_CTX.set(ctx) if ctx is not None else None
     is_top = not _IN_BUNG.get()
     bung_tok = _IN_BUNG.set(True) if is_top else None
     try:
+        active = get_active_ctx(ctx)
         if is_top:
-            active = get_active_ctx(ctx)
             lcfg = VAUTO.parse_layout_config(
                 active.layout,
                 layout_gap=active.layout_gap,
@@ -2886,6 +4048,8 @@ def bung(els, *, ctx: RenderContext | None = None):
         for i, e in enumerate(els):
             is_dim_base = isinstance(e, dict) and bool(e.get('_dim_base'))
             e_work = {k: v for k, v in e.items() if k != '_dim_base'} if is_dim_base else e
+            if isinstance(e_work, dict) and not is_dim_base and active.color_mode != 'minimal':
+                e_work = _apply_color_mode_defaults(e_work, active.color_mode)
             t = e_work.get('t') if isinstance(e_work, dict) else None
             el_link = None
             el_tooltip = None
@@ -2901,13 +4065,27 @@ def bung(els, *, ctx: RenderContext | None = None):
             has_tags = isinstance(e_work, dict) and t not in ('frame', 'cloudzone') and (e_work.get('tag') is not None or bool(e_work.get('tags')))
             if t == 'box' and (e_work.get('icon') or e_work.get('logo')):
                 _kiem_goc(e_work, i)
-                drop_k = {'link', 'tooltip', '_ve_link', '_ve_tooltip'}
+                drop_k = {'link', 'tooltip', '_ve_link', '_ve_tooltip', 'ribbon', 'statusDot', 'ports', 'replicas'}
                 if has_tags:
                     drop_k |= {'tag', 'tags'}
                 e_clean = {k: v for k, v in e_work.items() if k not in drop_k}
                 kids = bung(_box_co_icon(e_clean))
+                bb = _body_box_of(kids, e_work)
                 if has_tags:
-                    kids.extend(VLAY.build_component_tags(e_work, _body_box_of(kids, e_work), ACCENT))
+                    kids.extend(VLAY.build_component_tags(e_work, bb, ACCENT))
+                rep_u, rep_o = _build_replicas_els(e_work, bb, kids)
+                if rep_u:
+                    kids = rep_u + kids + rep_o
+                if e_work.get('statusDot'):
+                    kids.extend(_build_status_dot_el(e_work, bb))
+                if e_work.get('ribbon'):
+                    kids.extend(_build_ribbon_el(e_work, bb))
+                if e_work.get('ports'):
+                    kids.extend(_build_ports_els(e_work, bb))
+                kids = _tag_v7_fx(kids, e_work, active)
+                sh_el = _make_shadow_el(e_work, bb, active.style)
+                if sh_el is not None:
+                    kids.insert(0, sh_el)
                 if e_work.get('id'):
                     _tag_group(kids, f"grp_{e_work['id']}")
                     _tag_ve_id(kids, str(e_work['id']))
@@ -2917,7 +4095,9 @@ def bung(els, *, ctx: RenderContext | None = None):
                 out.extend(kids)
             elif t in MACRO:
                 try:
-                    drop_k = {'link', 'tooltip', '_ve_link', '_ve_tooltip'}
+                    drop_k = {'link', 'tooltip', '_ve_link', '_ve_tooltip', 'ribbon', 'statusDot'}
+                    if t != 'uml':
+                        drop_k.add('ports')
                     if has_tags:
                         drop_k |= {'tag', 'tags'}
                     e_clean = {k: v for k, v in e_work.items() if k not in drop_k}
@@ -2930,8 +4110,23 @@ def bung(els, *, ctx: RenderContext | None = None):
                             bx0, by0, bx1, by1 = bbox
                             kids.append({'t': 'anchor', 'id': e_work['id'], 'x': bx0, 'y': by0,
                                          'w': max(1.0, bx1 - bx0), 'h': max(1.0, by1 - by0), 'under': True})
+                    bb = _body_box_of(kids, e_work)
                     if has_tags:
-                        kids.extend(VLAY.build_component_tags(e_work, _body_box_of(kids, e_work), ACCENT))
+                        kids.extend(VLAY.build_component_tags(e_work, bb, ACCENT))
+                    if t not in ('service', 'k8s'):
+                        rep_u, rep_o = _build_replicas_els(e_work, bb, kids)
+                        if rep_u:
+                            kids = rep_u + kids + rep_o
+                    if e_work.get('statusDot'):
+                        kids.extend(_build_status_dot_el(e_work, bb))
+                    if e_work.get('ribbon'):
+                        kids.extend(_build_ribbon_el(e_work, bb))
+                    if e_work.get('ports') and t != 'uml':
+                        kids.extend(_build_ports_els(e_work, bb))
+                    kids = _tag_v7_fx(kids, e_work, active)
+                    sh_el = _make_shadow_el(e_work, bb, active.style)
+                    if sh_el is not None:
+                        kids.insert(0, sh_el)
                     if t in GROUPED_MACROS and e_work.get('id'):
                         _tag_group(kids, f"grp_{e_work['id']}")
                     if t not in ('group', 'row', 'col') and e_work.get('id'):
@@ -2952,9 +4147,27 @@ def bung(els, *, ctx: RenderContext | None = None):
                          f"Compare it with references/spec.md")
             elif t in GOC:
                 _kiem_goc(e_work, i)
-                if has_tags and t in SHAPES:
-                    e_clean = {k: v for k, v in e_work.items() if k not in ('tag', 'tags', 'link', 'tooltip', '_ve_link', '_ve_tooltip')}
-                    kids = [e_clean] + VLAY.build_component_tags(e_work, (e_work['x'], e_work['y'], e_work['w'], e_work['h']), ACCENT)
+                sh_el = (
+                    _make_shadow_el(e_work, (float(e_work['x']), float(e_work['y']), float(e_work['w']), float(e_work['h'])), active.style)
+                    if t in SHAPES else None
+                )
+                has_decor = any(e_work.get(k) for k in ('ribbon', 'statusDot', 'ports')) or (e_work.get('replicas') not in (None, False, 1, '1'))
+                if (has_tags or has_decor or sh_el is not None) and t in SHAPES:
+                    bb_s = (float(e_work['x']), float(e_work['y']), float(e_work['w']), float(e_work['h']))
+                    e_clean = {k: v for k, v in e_work.items() if k not in ('tag', 'tags', 'ribbon', 'statusDot', 'ports', 'replicas', 'shadow', 'link', 'tooltip', '_ve_link', '_ve_tooltip')}
+                    kids = ([sh_el] if sh_el is not None else []) + [e_clean]
+                    rep_u, rep_o = _build_replicas_els(e_work, bb_s, kids)
+                    if rep_u:
+                        kids = rep_u + kids + rep_o
+                    if has_tags:
+                        kids.extend(VLAY.build_component_tags(e_work, bb_s, ACCENT))
+                    if e_work.get('statusDot'):
+                        kids.extend(_build_status_dot_el(e_work, bb_s))
+                    if e_work.get('ribbon'):
+                        kids.extend(_build_ribbon_el(e_work, bb_s))
+                    if e_work.get('ports'):
+                        kids.extend(_build_ports_els(e_work, bb_s))
+                    kids = _tag_v7_fx(kids, e_work, active)
                     if e_work.get('id'):
                         _tag_group(kids, f"grp_{e_work['id']}")
                         _tag_ve_id(kids, str(e_work['id']))
@@ -2976,11 +4189,24 @@ def bung(els, *, ctx: RenderContext | None = None):
                         item_out = {**e_work, **extra_meta}
                     else:
                         item_out = e_work
+                    item_out = _tag_v7_fx([item_out], e_work, active)[0]
                     if is_dim_base:
                         item_out = _dim_expanded_elem(item_out)
                     out.append(item_out)
             else:
                 chet(f"{_ten(e_work, i)}: t='{t}' is not supported. Available: {' '.join(GOC[:6])} {' '.join(MACRO)}")
+        if is_top and out and (active.header or active.auto_legend or active.footer):
+            base_bbox = _kids_outer_bbox(out)
+            if base_bbox is not None:
+                if active.header:
+                    out = _build_header_els(active.header, base_bbox) + out
+                if active.auto_legend:
+                    aleg_els = _build_auto_legend_els(els, out, active.auto_legend, active.color_mode, base_bbox)
+                    if aleg_els:
+                        out.extend(aleg_els)
+                if active.footer:
+                    ftr_bbox = _kids_outer_bbox(out) or base_bbox
+                    out.extend(_build_footer_els(active.footer, ftr_bbox))
         return out
     finally:
         if bung_tok is not None:
@@ -3089,14 +4315,19 @@ def nap(path, seen=(), preloaded=None, *, root_dir=None):
 HEAD = {'arrow': 'arrow', 'triangle': 'triangle', 'dot': 'circle', 'bar': 'bar', 'none': None,
         'one': 'crowfoot_one', 'many': 'crowfoot_many', 'one-many': 'crowfoot_one_or_many',
         'zero-one': 'crowfoot_one', 'zero-many': 'crowfoot_many', 'exactly-one': 'crowfoot_one',
-        'inherit': 'triangle_outline', 'compose': 'diamond', 'aggregate': 'diamond_outline', 'circle': 'circle_outline'}
+        'crow-one': 'crowfoot_one', 'crow-many': 'crowfoot_many', 'crow-zero-one': 'crowfoot_one', 'crow-zero-many': 'crowfoot_many',
+        'inherit': 'triangle_outline', 'hollow-triangle': 'triangle_outline',
+        'compose': 'diamond', 'diamond-filled': 'diamond',
+        'aggregate': 'diamond_outline', 'diamond-hollow': 'diamond_outline',
+        'circle': 'circle_outline', 'circle-open': 'circle_outline',
+        'cross': None}
 
 HACH_HEP = 30        # a hachure shape whose short side is under this many units counts as narrow
 
 
 def _hachure_ro(e, o):
     """Make a hachure fill visible where Excalidraw's own one is not."""
-    f = e['fill']
+    f = resolve_color_token(e['fill'])
     if f == 'soft':
         o['backgroundColor'] = MAU['line']
         return None
@@ -3129,12 +4360,17 @@ def _duong(e, a, b, than=None, *, existing_segments=None, hinh=None):
     if r in VCONN.U_ROUTES:
         return VCONN._u_route_pts(e, a, b, mep, lui)
     ca, cb = tam(a), tam(b)
-    p = mep(a, e['fromSide'], e.get('fromAt', .5)) if e.get('fromSide') else None
-    q = mep(b, e['toSide'], e.get('toAt', .5)) if e.get('toSide') else None
+    eff_fs = e.get('fromSide') or a.get('portSide')
+    eff_ts = e.get('toSide') or b.get('portSide')
+    p = mep(a, eff_fs, e.get('fromAt', .5)) if eff_fs else None
+    q = mep(b, eff_ts, e.get('toAt', .5)) if eff_ts else None
     if p is None:
         p = cat(a, *(q or cb))
     if q is None:
-        q = cat(b, *p) if e.get('fromSide') else cat(b, *ca)
+        q = cat(b, *p) if eff_fs else cat(b, *ca)
+    if r in ('spline', 'cubic'):
+        p2, q2 = lui(p, q), lui(q, p)
+        return VCONN.cubic_spline_points(p2, q2, eff_fs, eff_ts, tension=e.get('tension', 0.45)), True
     if r in ('hv', 'vh', 'hvh', 'vhv'):
         if r == 'hv':
             mid = [(q[0], p[1])]
@@ -3216,8 +4452,13 @@ def dung(spec_els, *, ctx: RenderContext | None = None):
                 if '~' not in str(eid) and not is_auto:
                     user_ids.add(eid)
                 hinh.setdefault(eid, e)
-        if any(isinstance(e, dict) and e.get('t') in ('fanout', 'fanin', 'pair', 'callout') for e in els):
-            els = VCONN.expand_high_level_connectors(els, hinh, mep, lui, chet, bung)
+        if any(isinstance(e, dict) and e.get('t') in ('fanout', 'fanin', 'trunk', 'pair', 'callout') for e in els):
+            # Guard with `_IN_BUNG = True` so high-level connector expansion never re-emits top-level header/autoLegend/footer!
+            nested_tok = _IN_BUNG.set(True)
+            try:
+                els = VCONN.expand_high_level_connectors(els, hinh, mep, lui, chet, bung)
+            finally:
+                _IN_BUNG.reset(nested_tok)
             if any(isinstance(e, dict) and e.get('t') == 'callout' for e in els):
                 tmp_els = []
                 for e in els:
@@ -3252,6 +4493,8 @@ def dung(spec_els, *, ctx: RenderContext | None = None):
                     _attach_ve_meta(rc, ve_id, link=el_link, tooltip=el_tooltip)
                     raw.append(rc)
                 continue
+            if t == 'arrow' and (e.get('edgeKind') or e.get('traffic')):
+                e = VCONN.apply_edge_semantics(e, color_mode=active.color_mode)
             c = mau(e.get('color', 'ink'))
             chung = {'strokeColor': 'transparent' if e.get('ghost') else c, 'strokeWidth': e.get('weight', 2),
                      'roughness': e.get('rough', default_rough), 'opacity': e.get('opacity', 100),
@@ -3276,7 +4519,7 @@ def dung(spec_els, *, ctx: RenderContext | None = None):
                         if grps:
                             u['groupIds'] = grps
                         out.append(_attach_ve_meta(u, ve_id, link=el_link, tooltip=el_tooltip))
-                out.append(_attach_ve_meta(o, ve_id, link=el_link, tooltip=el_tooltip))
+                out.append(_attach_ve_meta(o, ve_id, link=el_link, tooltip=el_tooltip, src=e))
             elif t in ('arrow', 'line'):
                 sharp = False
                 el_id = e.get('id') or f'_{t}{i}'
@@ -3324,6 +4567,8 @@ def dung(spec_els, *, ctx: RenderContext | None = None):
                         corner_r = active.elbow_radius
                     else:
                         corner_r = 0
+                if t == 'arrow' and e.get('route') in ('spline', 'cubic'):
+                    corner_r = 0
                 draw_pts = VCONN.fillet_corners(pts, corner_r) if (corner_r and len(pts) >= 3 and not cong) else pts
                 x0, y0 = draw_pts[0]
                 o = {'type': t, 'id': el_id, 'x': x0, 'y': y0,
@@ -3343,7 +4588,17 @@ def dung(spec_els, *, ctx: RenderContext | None = None):
                             chet(f"{_ten(e, i)}: {k}='{e[k]}' is not a head name. Use: {' '.join(HEAD)}")
                     o['endArrowhead'] = HEAD.get(e.get('head', 'arrow'), 'arrow')
                     o['startArrowhead'] = HEAD.get(e.get('tail', 'arrow' if e.get('both') else 'none'))
-                    if any(e.get(k) is not None for k in ('step', 'edgeBadge', 'pill', 'protocol')) or e.get('labelStyle') == 'pill':
+                    eff_lstyle = e.get('labelStyle') or (
+                        STYLE_PRESETS[active.style].get('default_label_style')
+                        if (e.get('text') and not e.get('axis') and not e.get('legend') and not e.get('bar'))
+                        else None
+                    )
+                    if eff_lstyle and 'labelStyle' not in e:
+                        e = dict(e, labelStyle=eff_lstyle)
+                    if (any(e.get(k) is not None for k in ('step', 'edgeBadge', 'pill', 'protocol'))
+                            or str(e.get('labelStyle') or '').strip().lower() in ('pill', 'auto-halo', 'halo')
+                            or str(e.get('edgeKind') or '').strip().lower() in ('mtls', 'encrypted')
+                            or e.get('_padlock')):
                         deco_els, suppress_label = VCONN.build_edge_decorations(
                             e, i, pts, c, mau, nen, rong_chu, TINT_TEXT_FAILS, ACCENT, curved=cong)
                     if e.get('double') and e.get('text') and not suppress_label:
@@ -3389,20 +4644,20 @@ def dung(spec_els, *, ctx: RenderContext | None = None):
                                 tail_el['groupIds'] = grps
                             out.append(_attach_ve_meta(tail_el, ve_id, link=el_link, tooltip=el_tooltip))
                             o['startArrowhead'] = None
-                        out.append(_attach_ve_meta(o, ve_id, link=el_link, tooltip=el_tooltip))
+                        out.append(_attach_ve_meta(o, ve_id, link=el_link, tooltip=el_tooltip, src=e))
                     elif o.get('startArrowhead'):
                         st_tip, st_nxt = draw_pts[0], draw_pts[1]
                         s1 = lui(st_tip, st_nxt, min(18, math.hypot(st_nxt[0] - st_tip[0], st_nxt[1] - st_tip[1]) * 0.5))
                         o['x'], o['y'] = st_tip[0], st_tip[1]
                         o['points'] = [[0, 0], [s1[0] - st_tip[0], s1[1] - st_tip[1]]]
                         o['roundness'] = None
-                        out.append(_attach_ve_meta(o, ve_id, link=el_link, tooltip=el_tooltip))
+                        out.append(_attach_ve_meta(o, ve_id, link=el_link, tooltip=el_tooltip, src=e))
                 else:
                     out_idx = len(out)
-                    out.append(_attach_ve_meta(o, ve_id, link=el_link, tooltip=el_tooltip))
+                    out.append(_attach_ve_meta(o, ve_id, link=el_link, tooltip=el_tooltip, src=e))
                     if t == 'arrow' and not cong and lint_idx is not None:
                         arrow_draw_meta.append((out_idx, pts, corner_r, e.get('from'), e.get('to'), e, lint_idx))
-                ER_ENDS = ('one', 'many', 'one-many', 'zero-one', 'zero-many', 'exactly-one')
+                ER_ENDS = ('one', 'many', 'one-many', 'zero-one', 'zero-many', 'exactly-one', 'crow-one', 'crow-many', 'crow-zero-one', 'crow-zero-many')
                 ve_lien = t == 'arrow' and chung['strokeStyle'] != 'solid'
                 for k, (tip, prev) in (('head', (pts[-1], pts[-2])), ('tail', (pts[0], pts[1]))):
                     if ve_lien and e.get(k) in ER_ENDS:
@@ -3416,12 +4671,21 @@ def dung(spec_els, *, ctx: RenderContext | None = None):
                                     'endArrowhead': HEAD[e[k]] if k == 'head' else None,
                                     'startArrowhead': HEAD[e[k]] if k == 'tail' else None, **dict(chung, strokeStyle='solid')}, ve_id))
                 for k, (tip, prev) in (('head', (pts[-1], pts[-2])), ('tail', (pts[0], pts[1]))):
-                    if t == 'arrow' and e.get(k) in ('zero-one', 'zero-many'):
+                    if t == 'arrow' and e.get(k) in ('zero-one', 'zero-many', 'crow-zero-one', 'crow-zero-many'):
                         L = math.hypot(tip[0] - prev[0], tip[1] - prev[1]) or 1
-                        d = min(20, L * .5) + (14 if e[k] == 'zero-one' else 10)
+                        d = min(20, L * .5) + (14 if e[k] in ('zero-one', 'crow-zero-one') else 10)
                         cx, cy = tip[0] + (prev[0] - tip[0]) / L * d, tip[1] + (prev[1] - tip[1]) / L * d
                         out.append(_attach_ve_meta({'type': 'ellipse', 'id': f'_zero{i}{k}', 'x': cx - 6, 'y': cy - 6, 'width': 12,
                                     'height': 12, 'backgroundColor': MAU['paper'], 'fillStyle': 'solid',
+                                    **dict(chung, strokeStyle='solid')}, ve_id))
+                for k, (tip, prev) in (('head', (pts[-1], pts[-2])), ('tail', (pts[0], pts[1]))):
+                    if t == 'arrow' and e.get(k) == 'cross':
+                        r_x = 6.5
+                        out.append(_attach_ve_meta({'type': 'line', 'id': f'_crs{i}{k}a', 'x': tip[0] - r_x, 'y': tip[1] - r_x,
+                                    'points': [[0, 0], [2 * r_x, 2 * r_x]], 'roundness': None,
+                                    **dict(chung, strokeStyle='solid')}, ve_id))
+                        out.append(_attach_ve_meta({'type': 'line', 'id': f'_crs{i}{k}b', 'x': tip[0] - r_x, 'y': tip[1] + r_x,
+                                    'points': [[0, 0], [2 * r_x, -2 * r_x]], 'roundness': None,
                                     **dict(chung, strokeStyle='solid')}, ve_id))
                 for k, (tip, prev) in (('head', (pts[-1], pts[-2])), ('tail', (pts[0], pts[1]))):
                     if t == 'arrow' and e.get(k) == 'exactly-one':
@@ -3452,7 +4716,7 @@ def dung(spec_els, *, ctx: RenderContext | None = None):
                     o['groupIds'] = grps
                 if e.get('mono'):
                     o['_mono'] = True
-                out.append(_attach_ve_meta(o, ve_id, link=el_link, tooltip=el_tooltip))
+                out.append(_attach_ve_meta(o, ve_id, link=el_link, tooltip=el_tooltip, src=e))
             elif t == 'image':
                 data_url = e.get('dataURL', '')
                 if data_url is not None and data_url != '' and not _is_allowed_image_data_url(data_url):
@@ -3463,7 +4727,7 @@ def dung(spec_els, *, ctx: RenderContext | None = None):
                      '_dataURL': data_url or ''}
                 if grps:
                     o['groupIds'] = grps
-                out.append(_attach_ve_meta(o, ve_id, link=el_link, tooltip=el_tooltip))
+                out.append(_attach_ve_meta(o, ve_id, link=el_link, tooltip=el_tooltip, src=e))
         if arrow_draw_meta and (active.line_jumps or any(m[5].get('jump') for m in arrow_draw_meta)):
             for k, (out_idx, raw_pts, c_rad, a1, b1, sp1, l_idx1) in enumerate(arrow_draw_meta):
                 if sp1.get('axis') or sp1.get('legend') or sp1.get('bar'):
@@ -3555,13 +4819,14 @@ CAU_TRUC = {'t', 'id', 'from', 'to', 'color', 'fill', 'fillStyle', 'titleColor',
             'centerX', 'centerY', 'contains', 'padding', 'padX', 'padY', 'padTop', 'padBottom', 'padLeft', 'padRight',
             'zone', 'subColor', 'between', 'extend', 'pos', 'activate', 'deactivate', 'activateColor', 'sync', 'async',
             'style', 'target', 'transparent', 'frameless', 'standaloneSvg',
-            'palette', '$schema', 'strategy', 'source', 'layout', 'layoutGap', 'layoutRankGap', 'layoutAlign',
-            'external', 'provider', 'innerRatio', 'innerR', 'showPct', 'showValues', 'stacked', 'milestone',
+            'palette', 'colorMode', 'canvasBg', 'variant', 'shadow', 'surface', 'elevation', 'glow', 'fontPreset', 'fontWeight', 'statusDot', 'badgePos', 'ports', 'metrics', 'tech', 'edgeKind', 'traffic', 'autoLegend', '$schema', 'strategy', 'source', 'layout', 'layoutGap', 'layoutRankGap', 'layoutAlign',
+            'external', 'provider', 'service', 'category', 'role', 'chamfer', 'skew', 'inset', 'inverted', 'capRatio', 'planeH', 'leaders', 'innerRatio', 'innerR', 'showPct', 'showValues', 'stacked', 'milestone',
             'dependsOn', 'rowH', 'labelW', 'headW', 'colW', 'laneH', 'today', 'depth', 'fold', 'tailSide',
             'history', 'initial', 'final', 'box', 'frame', 'targets', 'target', 'for', 'rankGap', 'nodeGap',
             'pad', 'mode', 'col', 'legend', 'labelAwareGap',
             'animate', 'show', 'highlight', 'dim', 'hide', 'cumulative', 'replace',
             'lineNumbers', 'startLine', 'diff', 'quadrant', 'showRates', 'totalMs',
+            'bitsPerRow', 'maxTokens', 'quadrants', 'rings', 'blips', 'buckets', 'levels', 'cellW', 'cellH', 'links', 'slot', 'tension', 'busStyle', 'colSpan', 'rowSpan', 'tileSize', 'planeGap', 'showGrid', 'planes',
             'start', 'duration', 'status', 'nodeW', 'device', 'cols', 'url', 'link'}
 
 

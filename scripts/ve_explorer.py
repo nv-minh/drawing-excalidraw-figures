@@ -9,7 +9,7 @@ Provides:
     `engine.theme.audit(svg) == []`.
   - `build_interactive_html(svg_text, *, title=..., caption=..., palette=..., views=...)` —
     single-file, 100% offline Architecture Explorer with pan/zoom, instant node search and
-    highlight, Light/Dark + all 5 WCAG palettes from `ve_schema.PALETTES`, hover tooltip card,
+    highlight, Light/Dark + all 12 WCAG palettes from `ve_schema.PALETTES`, hover tooltip card,
     cross-view drill-down tabs, `ve_svg_sanitize.sanitize_svg_for_html`, and strict CSP.
   - `write_interactive_html(out_path, ..., root_dir=None)` — symlink-safe atomic write via
     `ve_fs_guard.atomic_write_text_nofollow`.
@@ -479,7 +479,7 @@ def _palette_rules_for(name: str, pal: dict) -> str:
 
 
 def _resolve_initial_palette(palette: str | dict | None) -> tuple[str, dict[str, dict]]:
-    """Return `(initial_palette_name, palette_catalog)` including all 5 `ve_schema.PALETTES`."""
+    """Return `(initial_palette_name, palette_catalog)` including all 12 `ve_schema.PALETTES`."""
     catalog: dict[str, dict] = {
         k: {'name': k, 'tokens': dict(v.get('tokens') or {}), 'fills': dict(v.get('fills') or {})}
         for k, v in VS.PALETTES.items()

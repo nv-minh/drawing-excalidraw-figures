@@ -60,7 +60,10 @@
       "enum": [
         "sketch",
         "clean",
-        "blueprint"
+        "blueprint",
+        "modern-saas",
+        "whiteboard",
+        "polished"
       ],
       "default": "sketch"
     },
@@ -84,6 +87,146 @@
       ],
       "default": "brand"
     },
+    "colorMode": {
+      "type": "string",
+      "enum": [
+        "minimal",
+        "cloud",
+        "provider",
+        "tier"
+      ],
+      "default": "minimal"
+    },
+    "canvasBg": {
+      "type": "string",
+      "enum": [
+        "plain",
+        "dot-grid",
+        "grid",
+        "blueprint"
+      ],
+      "default": "plain"
+    },
+    "variant": {
+      "type": "string",
+      "enum": [
+        "silhouette",
+        "tile",
+        "card",
+        "badge",
+        "iso"
+      ],
+      "default": "silhouette"
+    },
+    "surface": {
+      "type": "string",
+      "enum": [
+        "flat",
+        "gradient",
+        "glass"
+      ],
+      "default": "flat"
+    },
+    "elevation": {
+      "oneOf": [
+        {
+          "type": "boolean"
+        },
+        {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 3
+        }
+      ],
+      "default": 0
+    },
+    "fontPreset": {
+      "type": "string",
+      "enum": [
+        "auto",
+        "sketch",
+        "technical",
+        "editorial",
+        "mono-tech"
+      ],
+      "default": "auto"
+    },
+    "autoLegend": {
+      "description": "Auto-generate a deduplicated legend from active colors, cloud roles, and edgeKinds.",
+      "oneOf": [
+        {
+          "type": "boolean"
+        },
+        {
+          "type": "string",
+          "enum": [
+            "bottom",
+            "right"
+          ]
+        }
+      ],
+      "default": false
+    },
+    "header": {
+      "description": "Optional publication-grade title banner above the diagram.",
+      "oneOf": [
+        {
+          "type": "string"
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "title": {
+              "type": "string"
+            },
+            "subtitle": {
+              "type": "string"
+            },
+            "badge": {
+              "type": "string"
+            },
+            "color": {
+              "$ref": "#/$defs/color"
+            },
+            "align": {
+              "type": "string",
+              "enum": [
+                "left",
+                "center",
+                "right"
+              ]
+            }
+          }
+        }
+      ]
+    },
+    "footer": {
+      "description": "Optional publication caption/source bar below the diagram.",
+      "oneOf": [
+        {
+          "type": "string"
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "text": {
+              "type": "string"
+            },
+            "source": {
+              "type": "string"
+            },
+            "right": {
+              "type": "string"
+            },
+            "color": {
+              "$ref": "#/$defs/color"
+            }
+          }
+        }
+      ]
+    },
     "palette": {
       "anyOf": [
         {
@@ -93,7 +236,14 @@
             "warm",
             "slate",
             "ocean",
-            "pastel"
+            "pastel",
+            "cloud-vivid",
+            "nord",
+            "catppuccin",
+            "tokyo-night",
+            "solarized",
+            "forest",
+            "okabe-ito"
           ]
         },
         {
@@ -146,7 +296,8 @@
             "dag-tb",
             "dag-auto",
             "radial",
-            "grid"
+            "grid",
+            "bento"
           ]
         },
         {
@@ -161,7 +312,8 @@
                 "dag-tb",
                 "dag-auto",
                 "radial",
-                "grid"
+                "grid",
+                "bento"
               ],
               "default": "dag-lr"
             },
@@ -215,6 +367,14 @@
             "gapY": {
               "type": "number",
               "minimum": 0
+            },
+            "rowH": {
+              "type": "number",
+              "exclusiveMinimum": 0
+            },
+            "width": {
+              "type": "number",
+              "exclusiveMinimum": 0
             }
           }
         }
@@ -328,7 +488,8 @@
           "enum": [
             "flow",
             "pulse",
-            "steps"
+            "steps",
+            "packets"
           ]
         }
       ]
@@ -356,13 +517,33 @@
     "color": {
       "type": "string",
       "enum": [
+        "ai",
+        "amber",
+        "analytics",
+        "aws",
+        "azure",
+        "blue",
+        "brown",
         "card",
         "code-fg",
+        "compute",
+        "cyan",
+        "database",
+        "emerald",
         "err",
         "fill-soft",
+        "gcp",
+        "gold",
+        "gray",
+        "green",
+        "grey",
         "heap",
         "hot",
+        "indigo",
         "ink",
+        "integration",
+        "k8s",
+        "kubernetes",
         "l2",
         "l3",
         "l4",
@@ -371,20 +552,52 @@
         "line",
         "lit-dark",
         "lit-light",
+        "magenta",
         "muted",
+        "network",
         "node",
+        "orange",
         "paper",
-        "warn"
+        "pink",
+        "purple",
+        "red",
+        "rose",
+        "security",
+        "sky",
+        "slate",
+        "storage",
+        "teal",
+        "violet",
+        "warn",
+        "yellow"
       ]
     },
     "fill": {
       "type": "string",
       "enum": [
+        "ai",
+        "amber",
+        "analytics",
+        "aws",
+        "azure",
+        "blue",
+        "brown",
         "code",
+        "compute",
+        "cyan",
+        "database",
+        "emerald",
         "err",
+        "gcp",
+        "gold",
+        "green",
         "heap",
         "hot",
+        "indigo",
         "ink",
+        "integration",
+        "k8s",
+        "kubernetes",
         "l2",
         "l3",
         "l4",
@@ -392,9 +605,23 @@
         "l7",
         "lit-dark",
         "lit-light",
+        "magenta",
+        "network",
         "node",
+        "orange",
+        "pink",
+        "purple",
+        "red",
+        "rose",
+        "security",
+        "sky",
+        "slate",
         "soft",
-        "warn"
+        "storage",
+        "teal",
+        "violet",
+        "warn",
+        "yellow"
       ]
     },
     "side": {
@@ -418,7 +645,9 @@
         "u-top",
         "u-bottom",
         "u-left",
-        "u-right"
+        "u-right",
+        "spline",
+        "cubic"
       ]
     },
     "head": {
@@ -428,9 +657,18 @@
         "arrow",
         "bar",
         "circle",
+        "circle-open",
         "compose",
+        "cross",
+        "crow-many",
+        "crow-one",
+        "crow-zero-many",
+        "crow-zero-one",
+        "diamond-filled",
+        "diamond-hollow",
         "dot",
         "exactly-one",
+        "hollow-triangle",
         "inherit",
         "many",
         "none",
@@ -445,16 +683,35 @@
       "type": "string",
       "enum": [
         "aws-account",
+        "aws-asg",
         "aws-az",
+        "aws-cloud",
+        "aws-region",
+        "aws-sg",
+        "aws-subnet-private",
+        "aws-subnet-public",
         "aws-vpc",
         "az",
+        "azure-nsg",
+        "azure-region",
+        "azure-rg",
+        "azure-subnet",
+        "azure-subscription",
+        "azure-tenant",
         "azure-vnet",
         "cluster",
         "dmz",
+        "edge-pop",
         "external",
+        "gcp-gke-cluster",
+        "gcp-org",
         "gcp-project",
+        "gcp-region",
+        "gcp-subnet",
         "gcp-vpc",
+        "gcp-zone",
         "k8s-namespace",
+        "onprem",
         "region",
         "subnet-private",
         "subnet-public",
@@ -465,14 +722,20 @@
       "type": "string",
       "enum": [
         "3rdparty",
+        "acr",
         "agent",
         "aggregator",
         "ai",
+        "ai-agent",
+        "aifoundry",
         "airbyte",
         "airflow",
+        "aks",
         "alb",
         "alert",
+        "alloydb",
         "amd",
+        "amplify",
         "android",
         "angular",
         "ansible",
@@ -480,22 +743,129 @@
         "api",
         "api-gateway",
         "apigateway",
+        "apigee",
         "apigw",
+        "apim",
+        "app-engine",
+        "app-service",
+        "appengine",
+        "appgw",
+        "appinsights",
         "apple",
+        "appservice",
+        "appsync",
         "argo",
         "argocd",
         "artifact-registry",
         "asg",
+        "athena",
         "audit-log",
         "aurora",
         "auth",
         "auth0",
         "autoscaling",
+        "aws-alb",
+        "aws-amplify",
+        "aws-apigateway",
+        "aws-app-runner",
+        "aws-appsync",
+        "aws-athena",
+        "aws-aurora",
+        "aws-batch",
+        "aws-beanstalk",
+        "aws-bedrock",
+        "aws-cloudfront",
+        "aws-cloudtrail",
+        "aws-cloudwatch",
+        "aws-codepipeline",
+        "aws-cognito",
+        "aws-directconnect",
+        "aws-documentdb",
+        "aws-dynamodb",
+        "aws-ebs",
+        "aws-ec2",
+        "aws-ecr",
+        "aws-ecs",
+        "aws-efs",
+        "aws-eks",
+        "aws-elasticache",
+        "aws-eventbridge",
+        "aws-fargate",
+        "aws-fsx",
+        "aws-glacier",
+        "aws-glue",
+        "aws-guardduty",
+        "aws-iam",
+        "aws-kinesis",
+        "aws-kms",
+        "aws-lambda",
+        "aws-lightsail",
+        "aws-mq",
+        "aws-msk",
+        "aws-neptune",
+        "aws-nlb",
+        "aws-opensearch",
+        "aws-privatelink",
+        "aws-rds",
+        "aws-redshift",
+        "aws-route53",
+        "aws-s3",
+        "aws-sagemaker",
+        "aws-secretsmanager",
+        "aws-shield",
+        "aws-sns",
+        "aws-sqs",
+        "aws-stepfunctions",
+        "aws-timestream",
+        "aws-transitgateway",
+        "aws-waf",
+        "aws-xray",
+        "azure-acr",
+        "azure-aifoundry",
+        "azure-aks",
+        "azure-apim",
+        "azure-appgw",
+        "azure-appinsights",
+        "azure-appservice",
+        "azure-bastion",
+        "azure-batch",
+        "azure-blob",
+        "azure-blob-storage",
+        "azure-cdn",
+        "azure-containerapps",
+        "azure-cosmosdb",
+        "azure-datafactory",
+        "azure-datalake",
+        "azure-devops",
+        "azure-disks",
+        "azure-dns",
+        "azure-entraid",
+        "azure-eventgrid",
+        "azure-eventhubs",
+        "azure-files",
+        "azure-firewall",
+        "azure-frontdoor",
+        "azure-functions",
+        "azure-keyvault",
+        "azure-lb",
+        "azure-logicapps",
+        "azure-monitor",
+        "azure-openai",
+        "azure-postgres",
+        "azure-redis",
+        "azure-servicebus",
+        "azure-signalr",
+        "azure-sql",
+        "azure-synapse",
+        "azure-vm",
         "bare-metal",
         "baremetal",
         "bastion",
+        "beanstalk",
+        "bedrock",
         "bi",
         "bigquery",
+        "bigtable",
         "bitbucket",
         "blob",
         "blockchain",
@@ -509,6 +879,7 @@
         "cdn",
         "celery",
         "chainlink",
+        "chunker",
         "ci",
         "ci-cd",
         "cicd",
@@ -519,41 +890,65 @@
         "claude",
         "cli",
         "clickhouse",
+        "cloud-armor",
+        "cloud-sql",
+        "cloudarmor",
+        "cloudbuild",
+        "clouddns",
         "cloudflare",
         "cloudfront",
         "cloudfunctions",
+        "cloudnat",
         "cloudrun",
+        "cloudscheduler",
+        "cloudsql",
+        "cloudtasks",
+        "cloudtrail",
+        "cloudvpn",
         "cloudwatch",
         "cockroachdb",
+        "codepipeline",
         "cognito",
+        "composer",
         "consul",
         "container-registry",
+        "containerapps",
         "content-router",
         "control-plane",
         "controlplane",
+        "cosmos-db",
+        "cosmosdb",
         "cron",
         "dashboard",
         "data-warehouse",
         "database",
         "databricks",
         "datadog",
+        "datafactory",
+        "dataflow",
+        "dataproc",
         "db",
         "dbt",
         "dead-letter",
         "deadletter",
         "debian",
         "delta-lake",
+        "desktop",
+        "directconnect",
         "disk",
         "dlq",
         "dns",
         "docker",
+        "documentdb",
         "dotnet",
         "duckdb",
         "dwh",
         "dynamodb",
+        "ebs",
         "ec2",
         "ecr",
         "ecs",
+        "efs",
         "eip-router",
         "eks",
         "elastic",
@@ -561,24 +956,38 @@
         "elasticsearch",
         "elb",
         "embed",
+        "embedding-model",
+        "entra-id",
+        "entraid",
         "envoy",
         "es",
         "etcd",
         "eth",
         "ethereum",
         "etl",
+        "eval-judge",
+        "evals",
         "event-bus",
+        "event-grid",
+        "event-hubs",
+        "eventarc",
         "eventbridge",
         "eventbus",
+        "eventgrid",
+        "eventhubs",
         "external",
+        "fargate",
         "fastapi",
         "fastly",
         "feature-flag",
         "feature-store",
         "featurestore",
+        "filestore",
         "filter",
+        "fine-tune",
         "firestore",
         "firewall",
+        "firewall-wall",
         "flag",
         "flink",
         "fluentd",
@@ -586,8 +995,51 @@
         "fly",
         "flyway",
         "fn",
+        "front-door",
+        "frontdoor",
+        "fsx",
         "function",
         "gateway",
+        "gce",
+        "gcp-alloydb",
+        "gcp-apigee",
+        "gcp-appengine",
+        "gcp-artifactregistry",
+        "gcp-batch",
+        "gcp-bigquery",
+        "gcp-bigtable",
+        "gcp-cloudarmor",
+        "gcp-cloudbuild",
+        "gcp-cloudcdn",
+        "gcp-clouddns",
+        "gcp-cloudfunctions",
+        "gcp-cloudlb",
+        "gcp-cloudnat",
+        "gcp-cloudrun",
+        "gcp-cloudscheduler",
+        "gcp-cloudsql",
+        "gcp-cloudtasks",
+        "gcp-cloudvpn",
+        "gcp-composer",
+        "gcp-dataflow",
+        "gcp-dataproc",
+        "gcp-eventarc",
+        "gcp-filestore",
+        "gcp-firestore",
+        "gcp-gce",
+        "gcp-gcs",
+        "gcp-gke",
+        "gcp-iam",
+        "gcp-kms",
+        "gcp-logging",
+        "gcp-looker",
+        "gcp-memorystore",
+        "gcp-monitoring",
+        "gcp-pubsub",
+        "gcp-secretmanager",
+        "gcp-spanner",
+        "gcp-vertexai",
+        "gcp-workflows",
         "gcs",
         "gemini",
         "ghcr",
@@ -597,13 +1049,19 @@
         "github-actions",
         "githubactions",
         "gitlab",
+        "gke",
+        "glacier",
+        "glue",
         "go",
         "google",
         "gpu",
+        "gpu-cluster",
         "grafana",
         "graphql",
         "grpc",
+        "guardduty",
         "guardrail",
+        "h100",
         "haproxy",
         "harbor",
         "hasura",
@@ -618,17 +1076,22 @@
         "intel",
         "ios",
         "iot",
+        "iot-sensor",
+        "ipad",
         "ipc",
         "istio",
         "jaeger",
         "java",
         "jenkins",
+        "judge",
         "jump-host",
         "jumpbox",
         "k8s",
         "k8s-pod",
         "kafka",
+        "key-vault",
         "keycloak",
+        "keyvault",
         "kibana",
         "kinesis",
         "kms",
@@ -639,21 +1102,29 @@
         "lakehouse",
         "lambda",
         "langchain",
+        "laptop",
         "launchdarkly",
         "lb",
         "ledger",
+        "lightsail",
         "linkerd",
         "linux",
         "llm",
+        "llm-core",
         "load-balancer",
         "loadbalancer",
         "lock",
+        "logicapps",
         "logs",
         "looker",
+        "macbook",
         "mariadb",
         "mcp",
+        "mcp-server",
         "meilisearch",
         "memcached",
+        "memory-store",
+        "memorystore",
         "merkle",
         "metabase",
         "metrics",
@@ -666,12 +1137,16 @@
         "mq",
         "mqtt",
         "msg-filter",
+        "msk",
         "mysql",
         "nat",
         "nat-gateway",
         "nats",
         "neo4j",
+        "neptune",
         "nestjs",
+        "net-router",
+        "net-switch",
         "netfirewall",
         "nextjs",
         "nginx",
@@ -708,8 +1183,10 @@
         "prefect",
         "presto",
         "prisma",
+        "privatelink",
         "prom",
         "prometheus",
+        "prompt-template",
         "pub-sub",
         "pubsub",
         "pulsar",
@@ -721,6 +1198,7 @@
         "queue",
         "rabbitmq",
         "raft-log",
+        "rag-chunker",
         "railway",
         "rancher",
         "rate-limiter",
@@ -739,23 +1217,33 @@
         "rmq",
         "route53",
         "router",
+        "router-llm",
         "rust",
         "s3",
+        "sagemaker",
+        "satellite",
+        "satlink",
         "scheduler",
         "scylladb",
         "secretsmanager",
         "sentry",
         "server",
+        "server-rack",
         "serverless",
         "service",
+        "service-bus",
+        "servicebus",
         "shared-memory",
         "shm",
+        "signalr",
         "slack",
+        "smartphone",
         "snowflake",
         "sns",
         "socket",
         "socket.io",
         "socketio",
+        "spanner",
         "spark",
         "splitter",
         "splunk",
@@ -763,29 +1251,41 @@
         "sql",
         "sqlite",
         "sqs",
+        "step-functions",
+        "stepfunctions",
         "storage",
         "stream",
         "stripe",
         "supabase",
         "superset",
         "switch",
+        "synapse",
         "tableau",
+        "tablet",
         "tailscale",
         "temporal",
+        "tensor",
         "terminal",
         "terraform",
         "thirdparty",
         "timescaledb",
+        "timestream",
+        "tool-plug",
         "tpu",
         "trace",
         "traefik",
+        "transit-gateway",
+        "transitgateway",
         "trino",
         "twilio",
         "ubuntu",
         "user",
         "valkey",
         "vault",
+        "vector-db",
         "vectordb",
+        "vertex-ai",
+        "vertexai",
         "vllm",
         "vm",
         "vpn",
@@ -805,8 +1305,11 @@
         "wireguard",
         "wiretap",
         "worker",
+        "workstation",
         "write-ahead-log",
-        "ws"
+        "ws",
+        "x-ray",
+        "xray"
       ]
     },
     "element": {
@@ -818,11 +1321,13 @@
         "t": {
           "type": "string",
           "enum": [
+            "actor",
             "ai",
             "anchor",
             "arrow",
             "axis",
             "badge",
+            "banner",
             "bar",
             "boundary",
             "box",
@@ -836,12 +1341,18 @@
             "card",
             "cells",
             "check",
+            "chevron",
             "cloud",
+            "cloudsvc",
             "cloudzone",
             "cluster",
             "code",
             "col",
+            "comparison",
+            "context_window",
             "cross",
+            "cylinder",
+            "datastruct",
             "db",
             "diamond",
             "doc",
@@ -859,8 +1370,11 @@
             "gateway",
             "grid",
             "group",
+            "hexagon",
             "icon",
             "image",
+            "isoscene",
+            "isostack",
             "k8s",
             "lake",
             "lanes",
@@ -874,12 +1388,17 @@
             "net",
             "node",
             "note",
+            "octagon",
+            "packet",
             "pair",
+            "parallelogram",
             "person",
+            "pill",
             "pipe",
             "plot",
             "queue",
             "rack",
+            "radar",
             "raw",
             "repo",
             "ring",
@@ -889,6 +1408,7 @@
             "service",
             "span",
             "stack",
+            "stadium",
             "start",
             "state",
             "steps",
@@ -897,7 +1417,9 @@
             "table",
             "text",
             "trace",
+            "trapezoid",
             "tree",
+            "trunk",
             "uml",
             "window",
             "wireframe"
@@ -1006,6 +1528,164 @@
             "left"
           ]
         },
+        "variant": {
+          "type": "string",
+          "enum": [
+            "silhouette",
+            "tile",
+            "card",
+            "badge",
+            "iso"
+          ]
+        },
+        "surface": {
+          "type": "string",
+          "enum": [
+            "flat",
+            "gradient",
+            "glass"
+          ]
+        },
+        "elevation": {
+          "oneOf": [
+            {
+              "type": "boolean"
+            },
+            {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 3
+            }
+          ]
+        },
+        "glow": {
+          "oneOf": [
+            {
+              "type": "boolean"
+            },
+            {
+              "$ref": "#/$defs/color"
+            }
+          ]
+        },
+        "ribbon": {
+          "oneOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "object"
+            }
+          ]
+        },
+        "statusDot": {
+          "type": "string"
+        },
+        "badgePos": {
+          "type": "string",
+          "enum": [
+            "corner",
+            "top-right",
+            "tr",
+            "none"
+          ]
+        },
+        "metrics": {
+          "oneOf": [
+            {
+              "type": "array"
+            },
+            {
+              "type": "object"
+            }
+          ]
+        },
+        "tech": {
+          "oneOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            }
+          ]
+        },
+        "ports": {
+          "oneOf": [
+            {
+              "type": "object"
+            },
+            {
+              "type": "array"
+            }
+          ]
+        },
+        "replicas": {
+          "oneOf": [
+            {
+              "type": "integer",
+              "minimum": 1
+            },
+            {
+              "type": "string"
+            }
+          ]
+        },
+        "fontWeight": {
+          "oneOf": [
+            {
+              "type": "integer",
+              "enum": [
+                400,
+                500,
+                600,
+                700
+              ]
+            },
+            {
+              "type": "string",
+              "enum": [
+                "normal",
+                "regular",
+                "medium",
+                "semibold",
+                "bold",
+                "400",
+                "500",
+                "600",
+                "700"
+              ]
+            }
+          ]
+        },
+        "shadow": {
+          "oneOf": [
+            {
+              "type": "boolean"
+            },
+            {
+              "type": "string",
+              "enum": [
+                "soft",
+                "hard"
+              ]
+            }
+          ]
+        },
+        "role": {
+          "type": "string",
+          "enum": [
+            "user",
+            "developer",
+            "admin",
+            "bot",
+            "team",
+            "attacker"
+          ]
+        },
         "zone": {
           "$ref": "#/$defs/zone"
         },
@@ -1057,11 +1737,35 @@
         "resHead": {
           "$ref": "#/$defs/head"
         },
+        "edgeKind": {
+          "type": "string",
+          "enum": [
+            "sync",
+            "async",
+            "stream",
+            "mtls",
+            "encrypted",
+            "realtime",
+            "replication",
+            "fallback",
+            "error"
+          ]
+        },
+        "traffic": {
+          "type": "string",
+          "enum": [
+            "high",
+            "medium",
+            "low"
+          ]
+        },
         "labelStyle": {
           "type": "string",
           "enum": [
             "plain",
-            "pill"
+            "pill",
+            "auto-halo",
+            "halo"
           ]
         },
         "rightOf": {

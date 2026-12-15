@@ -40,6 +40,12 @@ MAX_CONFIG_BYTES: int = 256 * 1024  # 256 KiB cap
 
 SUPPORTED_CONFIG_KEYS: frozenset[str] = frozenset({
     'palette',
+    'colorMode',
+    'canvasBg',
+    'variant',
+    'surface',
+    'elevation',
+    'fontPreset',
     'style',
     'target',
     'scale',
@@ -76,6 +82,21 @@ _HEX_RE = re.compile(r'^#(?:[0-9a-fA-F]{3}|[0-9a-fA-F]{4}|[0-9a-fA-F]{6}|[0-9a-f
 _CLI_KEY_ALIASES: dict[str, str] = {
     'palette': 'palette',
     '--palette': 'palette',
+    'colorMode': 'colorMode',
+    'color_mode': 'colorMode',
+    '--color-mode': 'colorMode',
+    'canvasBg': 'canvasBg',
+    'canvas_bg': 'canvasBg',
+    '--canvas-bg': 'canvasBg',
+    'variant': 'variant',
+    '--variant': 'variant',
+    'surface': 'surface',
+    '--surface': 'surface',
+    'elevation': 'elevation',
+    '--elevation': 'elevation',
+    'fontPreset': 'fontPreset',
+    'font_preset': 'fontPreset',
+    '--font-preset': 'fontPreset',
     'style': 'style',
     '--style': 'style',
     'target': 'target',
@@ -309,6 +330,57 @@ def validate_project_config(
         else:
             errors.append(f'palette must be a string or object, got {type(pal).__name__}')
 
+    # colorMode
+    if 'colorMode' in cfg and cfg['colorMode'] is not None:
+        cm = cfg['colorMode']
+        if not isinstance(cm, str) or cm not in _vc.VALID_COLOR_MODES:
+            errors.append(
+                f"colorMode {cm!r} is invalid (use: {' '.join(_vc.VALID_COLOR_MODES)})."
+                f"{_suggest(str(cm), _vc.VALID_COLOR_MODES)}"
+            )
+
+    # canvasBg
+    if 'canvasBg' in cfg and cfg['canvasBg'] is not None:
+        cb = cfg['canvasBg']
+        if not isinstance(cb, str) or cb not in _vc.VALID_CANVAS_BGS:
+            errors.append(
+                f"canvasBg {cb!r} is invalid (use: {' '.join(_vc.VALID_CANVAS_BGS)})."
+                f"{_suggest(str(cb), _vc.VALID_CANVAS_BGS)}"
+            )
+
+    # variant
+    if 'variant' in cfg and cfg['variant'] is not None:
+        vr = cfg['variant']
+        if not isinstance(vr, str) or vr not in _vc.VALID_VARIANTS:
+            errors.append(
+                f"variant {vr!r} is invalid (use: {' '.join(_vc.VALID_VARIANTS)})."
+                f"{_suggest(str(vr), _vc.VALID_VARIANTS)}"
+            )
+
+    # surface
+    if 'surface' in cfg and cfg['surface'] is not None:
+        sf = cfg['surface']
+        if not isinstance(sf, str) or sf not in _vc.VALID_SURFACES:
+            errors.append(
+                f"surface {sf!r} is invalid (use: {' '.join(_vc.VALID_SURFACES)})."
+                f"{_suggest(str(sf), _vc.VALID_SURFACES)}"
+            )
+
+    # elevation
+    if 'elevation' in cfg and cfg['elevation'] is not None:
+        ev = cfg['elevation']
+        if not isinstance(ev, bool) and (not isinstance(ev, int) or not (0 <= ev <= 3)):
+            errors.append(f"elevation {ev!r} is invalid (use: 0 1 2 3 or boolean).")
+
+    # fontPreset
+    if 'fontPreset' in cfg and cfg['fontPreset'] is not None:
+        fp = cfg['fontPreset']
+        if not isinstance(fp, str) or fp not in _vc.VALID_FONT_PRESETS:
+            errors.append(
+                f"fontPreset {fp!r} is invalid (use: {' '.join(_vc.VALID_FONT_PRESETS)})."
+                f"{_suggest(str(fp), _vc.VALID_FONT_PRESETS)}"
+            )
+
     # style
     if 'style' in cfg and cfg['style'] is not None:
         st = cfg['style']
@@ -408,7 +480,7 @@ def validate_project_config(
                     errors.append(f'brand.watermark must be a string or boolean, got {type(bw).__name__}')
             if 'accent' in br and br['accent'] is not None:
                 ba = br['accent']
-                valid_colors = set(_vc.MAU) | set(_vc.LIT)
+                valid_colors = set(_vc.MAU) | set(_vc.LIT) | set(_vc.COLOR_ALIASES)
                 if not isinstance(ba, str) or not ba.strip():
                     errors.append('brand.accent must be a semantic color token string')
                 elif _HEX_RE.fullmatch(ba.strip()):

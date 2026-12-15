@@ -29,8 +29,11 @@ import ve_layout as VLAY
 
 
 # ───────────────────────── shared text & geometry helpers ─────────────────────────
-_DEFAULT_SERIES_COLORS = ('l4', 'l3', 'l6', 'node', 'heap', 'warn', 'err', 'l7')
-_FILLABLE = frozenset({'l2', 'l3', 'l4', 'l6', 'l7', 'err', 'warn', 'node', 'heap', 'hot'})
+_DEFAULT_SERIES_COLORS = ('l4', 'l3', 'l6', 'node', 'heap', 'warn', 'err', 'l7', 'orange', 'cyan', 'emerald', 'indigo', 'magenta', 'gold')
+_FILLABLE = frozenset({
+    'l2', 'l3', 'l4', 'l6', 'l7', 'err', 'warn', 'node', 'heap', 'hot',
+    'orange', 'cyan', 'emerald', 'indigo', 'magenta', 'gold',
+})
 
 
 def _est_w(txt, sz=16) -> float:
@@ -67,6 +70,11 @@ def _wrap_text(txt: str, max_w: float, sz: float) -> str:
 
 
 def _safe_fill_tok(c: str, default: str = 'soft') -> str:
+    try:
+        import ve_core as _vc
+        c = _vc.resolve_color_token(c)
+    except Exception:
+        pass
     if c in _FILLABLE:
         return c
     return default
@@ -433,11 +441,11 @@ def m_k8s(e, ctx):
         gc = _text_on_fill(f) if f != 'soft' else c
         out.extend(_gly_k8s_mark(pid, kind, x + w - 24, y + 7, 16, gc))
 
-    # Centered title & optional sub
+    # Centered title & optional sub (reserve bottom clearance when replicas pill is shown)
     tc = _text_on_fill(f, e.get('textColor'))
     sc, sc_op = _secondary_on_fill(f)
     body_top = y + 18.0
-    body_avail = h - 24.0
+    body_avail = h - (32.0 if replicas is not None else 24.0)
     tot_th = title_h + (3.0 + sub_h if sub else 0.0)
     ty = body_top + max(0.0, (body_avail - tot_th) / 2.0)
     if title:
@@ -448,15 +456,21 @@ def m_k8s(e, ctx):
         out.append(ctx['khung']({'x': x + 8, 'y': ty, 'w': w - 16, 'h': sub_h + 4,
                                  'text': sub, 'size': max(13, fs - 3), 'color': sc, 'opacity': sc_op}))
 
-    # Optional replicas pill at bottom-right
+    # Optional replicas pill at bottom-right (protruding cleanly below border so sub never collides)
+    pad_b = 0.0
     if replicas is not None:
         rtxt = f'×{replicas}' if isinstance(replicas, int) or str(replicas).isdigit() else str(replicas)
         rw = max(30.0, _est_w(rtxt, 13) + 16.0)
         rh = 22.0
-        out.extend(_pill_pair(ctx, f'{pid}~gly~rep', x + w - rw - 6, y + h - rh / 2, rw, rh,
+        ry_p = round(y + h - rh * 0.32, 2)
+        pad_b = round(rh * 0.68, 1)
+        out.extend(_pill_pair(ctx, f'{pid}~gly~rep', x + w - rw - 6, ry_p, rw, rh,
                               rtxt, 13, c, 'soft', weight=1.3))
 
-    out.append({'t': 'anchor', 'id': pid, 'x': x, 'y': y, 'w': w, 'h': h, 'padR': pad_r, 'padT': pad_t})
+    anc_k8s = {'t': 'anchor', 'id': pid, 'x': x, 'y': y, 'w': w, 'h': h, 'padR': pad_r, 'padT': pad_t}
+    if pad_b > 0:
+        anc_k8s['padB'] = pad_b
+    out.append(anc_k8s)
     return out
 
 
@@ -3172,4 +3186,959 @@ def m_wireframe(e, ctx):
         cur_y += sh + gap
 
     out.append({'t': 'anchor', 'id': pid, 'x': x, 'y': y, 'w': round(w, 2), 'h': round(h, 2)})
+    return out
+
+
+# ───────────────────────── Phase P9C: Geometric Shapes, 2.5D IsoStack, Actor & Comparison ─────────────────────────
+def _poly_shape_emit(
+    e: dict,
+    pts: list[list[float]],
+    ctx: dict,
+    *,
+    shape_prefix: str,
+    pad_x_frac: float = 0.14,
+    pad_y_frac: float = 0.12,
+    extra: list[dict] | None = None,
+    anchor_shape: str | None = None,
+) -> list[dict]:
+    pid = e.get('id') or f"{shape_prefix}@{e['x']},{e['y']}"
+    x, y, w, h = float(e['x']), float(e['y']), float(e['w']), float(e['h'])
+    c = e.get('color', 'ink')
+    fill = e.get('fill', 'soft')
+    wt = e.get('weight', 2)
+    out: list[dict] = [{
+        't': 'line', 'id': f'{pid}~gly~body',
+        'points': [[round(px, 2), round(py, 2)] for px, py in pts],
+        'closed': True, 'smooth': False,
+        'color': c, 'fill': fill, 'fillStyle': e.get('fillStyle', 'solid'),
+        'weight': wt, 'dashed': e.get('dashed'), 'dotted': e.get('dotted'),
+    }]
+    if extra:
+        out.extend(extra)
+    anc = {'t': 'anchor', 'id': pid, 'x': x, 'y': y, 'w': w, 'h': h}
+    if anchor_shape:
+        anc['shape'] = anchor_shape
+    out.append(anc)
+    if e.get('icon') or e.get('logo'):
+        d = min(26, max(20, round(min(w, h) * 0.34)))
+        out.extend(VC._place_badge(e, pid, x + w - 6, y + 6, d, c, ctx))
+    if e.get('text'):
+        tc = e.get('textColor') or ctx['mau_nhan'](e)
+        out.append(ctx['khung']({
+            'x': round(x + w * pad_x_frac, 2), 'y': round(y + h * pad_y_frac, 2),
+            'w': round(w * (1.0 - 2 * pad_x_frac), 2), 'h': round(h * (1.0 - 2 * pad_y_frac), 2),
+            'text': str(e['text']), 'size': e.get('size', 16), 'color': tc,
+            'align': e.get('align', 'center'), 'valign': e.get('valign', 'middle'),
+        }))
+    return out
+
+
+def m_hexagon(e: dict, ctx: dict) -> list[dict]:
+    """6-vertex hexagon (`kind="flat"` default or `kind="pointy"`)."""
+    x, y, w, h = float(e['x']), float(e['y']), float(e['w']), float(e['h'])
+    if str(e.get('kind', 'flat')).lower() == 'pointy':
+        dy = h * 0.25
+        pts = [[x + w * 0.5, y], [x + w, y + dy], [x + w, y + h - dy],
+               [x + w * 0.5, y + h], [x, y + h - dy], [x, y + dy]]
+    else:
+        dx = w * 0.22
+        pts = [[x + dx, y], [x + w - dx, y], [x + w, y + h * 0.5],
+               [x + w - dx, y + h], [x + dx, y + h], [x, y + h * 0.5]]
+    return _poly_shape_emit(e, pts, ctx, shape_prefix='hex', pad_x_frac=0.18, anchor_shape='ellipse')
+
+
+def m_octagon(e: dict, ctx: dict) -> list[dict]:
+    """8-vertex chamfered octagon (gates, firewalls, stop nodes)."""
+    x, y, w, h = float(e['x']), float(e['y']), float(e['w']), float(e['h'])
+    k = min(w, h) * float(e.get('chamfer', 0.24))
+    pts = [[x + k, y], [x + w - k, y], [x + w, y + k], [x + w, y + h - k],
+           [x + w - k, y + h], [x + k, y + h], [x, y + h - k], [x, y + k]]
+    return _poly_shape_emit(e, pts, ctx, shape_prefix='oct', pad_x_frac=0.15)
+
+
+def m_parallelogram(e: dict, ctx: dict) -> list[dict]:
+    """Slanted flowchart I/O / data parallelogram."""
+    x, y, w, h = float(e['x']), float(e['y']), float(e['w']), float(e['h'])
+    sk = min(w * 0.28, max(12.0, w * float(e.get('skew', 0.16))))
+    pts = [[x + sk, y], [x + w, y], [x + w - sk, y + h], [x, y + h]]
+    return _poly_shape_emit(e, pts, ctx, shape_prefix='para', pad_x_frac=0.18)
+
+
+def m_trapezoid(e: dict, ctx: dict) -> list[dict]:
+    """Tapered trapezoid (funnel / manual operation; `inverted: true` flips narrow edge down)."""
+    x, y, w, h = float(e['x']), float(e['y']), float(e['w']), float(e['h'])
+    inset = w * float(e.get('inset', 0.16))
+    if e.get('inverted'):
+        pts = [[x, y], [x + w, y], [x + w - inset, y + h], [x + inset, y + h]]
+    else:
+        pts = [[x + inset, y], [x + w - inset, y], [x + w, y + h], [x, y + h]]
+    return _poly_shape_emit(e, pts, ctx, shape_prefix='trap', pad_x_frac=0.16)
+
+
+def m_chevron(e: dict, ctx: dict) -> list[dict]:
+    """Directional process chevron block (`dir`: `'right'` | `'left'` | `'down'`)."""
+    x, y, w, h = float(e['x']), float(e['y']), float(e['w']), float(e['h'])
+    d = str(e.get('dir', 'right')).lower()
+    tip = min(w * 0.25, h * 0.45)
+    if d == 'left':
+        pts = [[x + tip, y], [x + w, y], [x + w - tip, y + h * 0.5], [x + w, y + h], [x + tip, y + h], [x, y + h * 0.5]]
+    elif d == 'down':
+        tip = min(h * 0.28, w * 0.4)
+        pts = [[x, y], [x + w * 0.5, y + tip], [x + w, y], [x + w, y + h - tip], [x + w * 0.5, y + h], [x, y + h - tip]]
+    else:
+        pts = [[x, y], [x + w - tip, y], [x + w, y + h * 0.5], [x + w - tip, y + h], [x, y + h], [x + tip, y + h * 0.5]]
+    return _poly_shape_emit(e, pts, ctx, shape_prefix='chev', pad_x_frac=0.14)
+
+
+def m_stadium(e: dict, ctx: dict) -> list[dict]:
+    """Full rounded pill / terminator capsule (`stadium` / `pill`)."""
+    x, y, w, h = float(e['x']), float(e['y']), float(e['w']), float(e['h'])
+    rr = min(h * 0.5, w * 0.45)
+    n_arc = 7
+    pts = []
+    for k in range(n_arc + 1):
+        a = -math.pi / 2 + math.pi * k / n_arc
+        pts.append([x + w - rr + rr * math.cos(a), y + rr + rr * math.sin(a)])
+    for k in range(n_arc + 1):
+        a = math.pi / 2 + math.pi * k / n_arc
+        pts.append([x + rr + rr * math.cos(a), y + rr + rr * math.sin(a)])
+    return _poly_shape_emit(e, pts, ctx, shape_prefix='pill', pad_x_frac=0.12)
+
+
+def m_cylinder(e: dict, ctx: dict) -> list[dict]:
+    """Standalone 3D vertical cylinder (generic storage / drum / buffer)."""
+    pid = e.get('id') or f"cyl@{e['x']},{e['y']}"
+    x, y, w, h = float(e['x']), float(e['y']), float(e['w']), float(e['h'])
+    c = e.get('color', 'ink')
+    fill = e.get('fill', 'soft')
+    wt = e.get('weight', 2)
+    ey = min(h * float(e.get('capRatio', 0.24)), 28.0)
+    out = [
+        {'t': 'ellipse', 'id': f'{pid}~gly~bot', 'x': x, 'y': round(y + h - ey, 2), 'w': w, 'h': round(ey, 2),
+         'color': c, 'fill': fill, 'weight': wt, '_no_accent': True},
+        {'t': 'box', 'id': f'{pid}~body', 'x': x, 'y': round(y + ey * 0.5, 2), 'w': w, 'h': round(h - ey, 2),
+         'ghost': True, 'fill': fill, '_no_accent': True},
+        {'t': 'line', 'id': f'{pid}~gly~l', 'points': [[x, round(y + ey * 0.5, 2)], [x, round(y + h - ey * 0.5, 2)]],
+         'color': c, 'weight': wt, '_no_accent': True},
+        {'t': 'line', 'id': f'{pid}~gly~r', 'points': [[x + w, round(y + ey * 0.5, 2)], [x + w, round(y + h - ey * 0.5, 2)]],
+         'color': c, 'weight': wt, '_no_accent': True},
+        {'t': 'ellipse', 'id': f'{pid}~gly~top', 'x': x, 'y': y, 'w': w, 'h': round(ey, 2),
+         'color': c, 'fill': fill, 'weight': wt, '_no_accent': True},
+        {'t': 'anchor', 'id': pid, 'x': x, 'y': y, 'w': w, 'h': h},
+    ]
+    if e.get('text'):
+        tc = e.get('textColor') or ctx['mau_nhan'](e)
+        out.append(ctx['khung']({
+            'x': round(x + 8, 2), 'y': round(y + ey, 2), 'w': round(w - 16, 2), 'h': round(h - ey * 1.4, 2),
+            'text': str(e['text']), 'size': e.get('size', 16), 'color': tc,
+        }))
+    return out
+
+
+def m_banner(e: dict, ctx: dict) -> list[dict]:
+    """Notched milestone / phase ribbon banner (`both: true` notches both ends)."""
+    x, y, w, h = float(e['x']), float(e['y']), float(e['w']), float(e['h'])
+    notch = min(w * 0.16, h * 0.42)
+    if e.get('both'):
+        pts = [[x, y], [x + w, y], [x + w - notch, y + h * 0.5], [x + w, y + h],
+               [x, y + h], [x + notch, y + h * 0.5]]
+    else:
+        pts = [[x, y], [x + w, y], [x + w - notch, y + h * 0.5], [x + w, y + h], [x, y + h]]
+    return _poly_shape_emit(e, pts, ctx, shape_prefix='bnr', pad_x_frac=0.14)
+
+
+def m_isostack(e: dict, ctx: dict) -> list[dict]:
+    """2.5D Isometric Layer Stack (3-6 extruded diamond planes with leader callout labels).
+
+    Ideal for OSI layers, Cloud Stack (IaaS/PaaS/SaaS), Storage Engines, and K8s architecture.
+    """
+    pid = e.get('id') or f"isostack@{e['x']},{e['y']}"
+    x, y = float(e['x']), float(e['y'])
+    layers = e.get('layers') or []
+    if not layers:
+        ctx['chet'](f"isostack '{pid}': requires non-empty 'layers' list")
+    pw = float(e.get('w', 240))
+    plane_h = float(e.get('planeH', 74))
+    thick = float(e.get('depth', 14))
+    step_y = float(e.get('gap', 44))
+    show_leaders = bool(e.get('leaders', True))
+    title = e.get('title')
+    out: list[dict] = []
+
+    top_y = y
+    if title:
+        out.append({'t': 'text', 'id': f'{pid}~title', 'x': x, 'y': top_y,
+                    'text': str(title), 'size': e.get('size', 18), 'color': e.get('titleColor', 'ink')})
+        top_y += 32
+
+    n = len(layers)
+    default_cols = ('l4', 'cyan', 'orange', 'emerald', 'l6', 'indigo')
+    max_right = x + pw
+    # Draw bottom-to-top so upper layers naturally overlap lower planes in 2.5D depth order!
+    for idx in range(n - 1, -1, -1):
+        lay = layers[idx] if isinstance(layers[idx], dict) else {'label': str(layers[idx])}
+        ly = top_y + idx * step_y
+        lc = lay.get('color') or default_cols[idx % len(default_cols)]
+        lf = lay.get('fill') or _safe_fill_tok(lc, 'soft')
+        cx = x + pw * 0.5
+        cy_m = ly + plane_h * 0.5
+        top_pts = [[cx, ly], [x + pw, cy_m], [cx, ly + plane_h], [x, cy_m]]
+        left_pts = [[x, cy_m], [cx, ly + plane_h], [cx, ly + plane_h + thick], [x, cy_m + thick]]
+        right_pts = [[cx, ly + plane_h], [x + pw, cy_m], [x + pw, cy_m + thick], [cx, ly + plane_h + thick]]
+        l_pts = [[round(px, 2), round(py, 2)] for px, py in left_pts]
+        r_pts = [[round(px, 2), round(py, 2)] for px, py in right_pts]
+        t_pts = [[round(px, 2), round(py, 2)] for px, py in top_pts]
+        out.append({'t': 'line', 'id': f'{pid}~gly~l{idx}L', 'points': l_pts,
+                    'closed': True, 'smooth': False, 'color': lc, 'fill': lf, 'weight': 1.6, '_no_accent': True})
+        out.append({'t': 'line', 'id': f'{pid}~gly~shadeL{idx}', 'points': l_pts,
+                    'closed': True, 'smooth': False, 'ghost': True, 'fill': 'lit-dark', 'opacity': 10, 'rough': 0, '_no_accent': True})
+        out.append({'t': 'line', 'id': f'{pid}~gly~l{idx}R', 'points': r_pts,
+                    'closed': True, 'smooth': False, 'color': lc, 'fill': lf, 'weight': 1.6, '_no_accent': True})
+        out.append({'t': 'line', 'id': f'{pid}~gly~shadeR{idx}', 'points': r_pts,
+                    'closed': True, 'smooth': False, 'ghost': True, 'fill': 'lit-dark', 'opacity': 24, 'rough': 0, '_no_accent': True})
+        out.append({'t': 'line', 'id': f'{pid}~gly~l{idx}T', 'points': t_pts,
+                    'closed': True, 'smooth': False, 'color': lc, 'fill': lf, 'weight': 2.0})
+        lab_txt = str(lay.get('label') or lay.get('text') or f'Layer {idx + 1}')
+        sub_txt = lay.get('sub')
+        # Leader line + right-hand callout label so isometric faces never clip text
+        if show_leaders:
+            lx0 = x + pw * 0.82
+            ly0 = ly + plane_h * 0.34
+            lx1 = x + pw + 34
+            out.append({'t': 'line', 'id': f'{pid}~gly~ld{idx}',
+                        'points': [[round(lx0, 2), round(ly0, 2)], [round(lx1, 2), round(ly0, 2)]],
+                        'color': lc, 'dashed': True, 'weight': 1.3, '_no_accent': True})
+            full_lab = f'{lab_txt} — {sub_txt}' if sub_txt else lab_txt
+            lsz = e.get('labelSize', 15)
+            out.append({'t': 'text', 'id': f'{pid}~lab~{idx}', 'x': round(lx1 + 8, 2), 'y': round(ly0 - 10, 2),
+                        'text': full_lab, 'size': lsz, 'color': 'ink', 'align': 'left'})
+            lay_right = lx1 + 8 + _est_w(full_lab, lsz) + 6
+            max_right = max(max_right, lay_right)
+            lay_w = lay_right - x
+        else:
+            out.append(ctx['khung']({
+                'x': round(x + pw * 0.2, 2), 'y': round(ly + plane_h * 0.22, 2),
+                'w': round(pw * 0.6, 2), 'h': round(plane_h * 0.56, 2),
+                'text': lab_txt, 'size': 14, 'color': 'ink',
+            }))
+            lay_w = pw
+        lid = lay.get('id') or f'{pid}.{idx}'
+        out.append({'t': 'anchor', 'id': lid, 'x': x, 'y': round(ly, 2), 'w': round(lay_w, 2), 'h': round(plane_h + thick, 2), 'under': True})
+
+    tot_h = (top_y - y) + (n - 1) * step_y + plane_h + thick
+    out.append({'t': 'anchor', 'id': pid, 'x': x, 'y': y, 'w': round(max_right - x, 2), 'h': round(tot_h, 2)})
+    return out
+
+
+def m_actor(e: dict, ctx: dict) -> list[dict]:
+    """Rich persona silhouette (`role`/`kind`: `user`, `developer`, `admin`, `bot`, `team`, `attacker`)."""
+    pid = e.get('id') or f"actor@{e['x']},{e['y']}"
+    x, y = float(e['x']), float(e['y'])
+    w = float(e.get('w', 68))
+    h = float(e.get('h', 78))
+    c = e.get('color', 'ink')
+    fill = e.get('fill', 'soft')
+    role = str(e.get('role') or e.get('kind') or 'user').strip().lower()
+    sf = _safe_fill_tok(c, 'l4')
+    cx = x + w * 0.5
+    out: list[dict] = []
+
+    def _bust(tag: str, bx: float, by: float, bw: float, bh: float, *, head_fill=fill, body_fill=fill):
+        hr = min(bw * 0.26, bh * 0.22)
+        bcx = bx + bw * 0.5
+        out.append({'t': 'ellipse', 'id': f'{pid}~gly~{tag}h', 'x': round(bcx - hr, 2), 'y': round(by, 2),
+                    'w': round(hr * 2, 2), 'h': round(hr * 2, 2), 'color': c, 'fill': head_fill, 'weight': 2, '_no_accent': True})
+        top_b = by + hr * 2.15
+        pts = [
+            [bx + bw * 0.10, by + bh],
+            [bx + bw * 0.14, top_b + bh * 0.14],
+            [bx + bw * 0.32, top_b],
+            [bx + bw * 0.68, top_b],
+            [bx + bw * 0.86, top_b + bh * 0.14],
+            [bx + bw * 0.90, by + bh],
+        ]
+        out.append({'t': 'line', 'id': f'{pid}~gly~{tag}b', 'points': [[round(px, 2), round(py, 2)] for px, py in pts],
+                    'closed': True, 'smooth': True, 'color': c, 'fill': body_fill, 'weight': 2, '_no_accent': True})
+
+    if role == 'bot':
+        # Friendly robot head with antenna + visor eyes
+        out.append({'t': 'line', 'id': f'{pid}~gly~ant', 'points': [[cx, y + h * 0.18], [cx, y + 4]], 'color': c, 'weight': 2, '_no_accent': True})
+        out.append({'t': 'ellipse', 'id': f'{pid}~gly~atip', 'x': round(cx - 4, 2), 'y': round(y, 2), 'w': 8, 'h': 8, 'color': c, 'fill': sf, 'weight': 1.5, '_no_accent': True})
+        out.append({'t': 'box', 'id': f'{pid}~body', 'x': round(x + w * 0.10, 2), 'y': round(y + h * 0.18, 2),
+                    'w': round(w * 0.80, 2), 'h': round(h * 0.52, 2), 'color': c, 'fill': fill, 'weight': 2})
+        out.append({'t': 'ellipse', 'id': f'{pid}~gly~e1', 'x': round(cx - w * 0.22, 2), 'y': round(y + h * 0.34, 2), 'w': 9, 'h': 9, 'color': c, 'fill': sf, 'weight': 1.4, '_no_accent': True})
+        out.append({'t': 'ellipse', 'id': f'{pid}~gly~e2', 'x': round(cx + w * 0.10, 2), 'y': round(y + h * 0.34, 2), 'w': 9, 'h': 9, 'color': c, 'fill': sf, 'weight': 1.4, '_no_accent': True})
+        out.append({'t': 'line', 'id': f'{pid}~gly~mo', 'points': [[round(cx - w * 0.14, 2), round(y + h * 0.56, 2)], [round(cx + w * 0.14, 2), round(y + h * 0.56, 2)]], 'color': c, 'weight': 1.8, '_no_accent': True})
+        out.append({'t': 'box', 'id': f'{pid}~gly~sh', 'x': round(x + w * 0.22, 2), 'y': round(y + h * 0.74, 2), 'w': round(w * 0.56, 2), 'h': round(h * 0.24, 2), 'color': c, 'fill': sf, 'weight': 1.8, '_no_accent': True})
+    elif role == 'team':
+        # 3 overlapping user silhouettes (left & right recessed, center foreground)
+        _bust('tl', x, y + h * 0.12, w * 0.54, h * 0.82, head_fill='soft', body_fill='soft')
+        _bust('tr', x + w * 0.46, y + h * 0.12, w * 0.54, h * 0.82, head_fill='soft', body_fill='soft')
+        _bust('tc', x + w * 0.18, y, w * 0.64, h, head_fill=fill, body_fill=sf)
+    elif role == 'developer':
+        _bust('dv', x, y, w, h * 0.86)
+        # Compact laptop bar across bottom foreground
+        out.append({'t': 'box', 'id': f'{pid}~gly~lap', 'x': round(x + w * 0.12, 2), 'y': round(y + h * 0.66, 2),
+                    'w': round(w * 0.76, 2), 'h': round(h * 0.32, 2), 'color': c, 'fill': sf, 'weight': 1.8, 'sharp': True, '_no_accent': True})
+        out.append({'t': 'line', 'id': f'{pid}~gly~lp1', 'points': [[round(x + w * 0.04, 2), round(y + h, 2)], [round(x + w * 0.96, 2), round(y + h, 2)]], 'color': c, 'weight': 2.2, '_no_accent': True})
+    elif role == 'admin':
+        _bust('ad', x, y, w, h)
+        # Corner security shield emblem on bottom-right
+        sx, sy, sw, sh = x + w * 0.58, y + h * 0.52, w * 0.42, h * 0.46
+        spts = [[sx + sw * 0.5, sy], [sx + sw, sy + sh * 0.22], [sx + sw * 0.86, sy + sh * 0.72],
+                [sx + sw * 0.5, sy + sh], [sx + sw * 0.14, sy + sh * 0.72], [sx, sy + sh * 0.22]]
+        out.append({'t': 'line', 'id': f'{pid}~gly~shd', 'points': [[round(px, 2), round(py, 2)] for px, py in spts],
+                    'closed': True, 'smooth': False, 'color': c, 'fill': sf, 'weight': 1.7, '_no_accent': True})
+    elif role == 'attacker':
+        # Hooded figure + warning triangle badge
+        hpts = [[cx, y], [x + w * 0.82, y + h * 0.24], [x + w * 0.90, y + h], [x + w * 0.10, y + h], [x + w * 0.18, y + h * 0.24]]
+        out.append({'t': 'line', 'id': f'{pid}~body', 'points': [[round(px, 2), round(py, 2)] for px, py in hpts],
+                    'closed': True, 'smooth': True, 'color': c, 'fill': fill, 'weight': 2})
+        out.append({'t': 'ellipse', 'id': f'{pid}~gly~fc', 'x': round(cx - w * 0.18, 2), 'y': round(y + h * 0.16, 2),
+                    'w': round(w * 0.36, 2), 'h': round(h * 0.28, 2), 'color': c, 'fill': 'lit-dark', 'weight': 1.5, '_no_accent': True})
+        tx, ty, ts = x + w * 0.60, y + h * 0.58, w * 0.40
+        out.append({'t': 'line', 'id': f'{pid}~gly~wrn', 'points': [[round(tx + ts * 0.5, 2), round(ty, 2)], [round(tx + ts, 2), round(ty + ts * 0.86, 2)], [round(tx, 2), round(ty + ts * 0.86, 2)]],
+                    'closed': True, 'smooth': False, 'color': 'err', 'fill': 'err', 'weight': 1.5, '_no_accent': True})
+    else:  # 'user'
+        _bust('us', x, y, w, h)
+
+    anc = {'t': 'anchor', 'id': pid, 'x': x, 'y': y, 'w': w, 'h': h}
+    out.append(anc)
+    label = e.get('text')
+    if label:
+        sz = e.get('size', 15)
+        lh = round((str(label).count('\n') + 1) * sz * 1.35)
+        out.append({'t': 'text', 'id': f'{pid}~lab', 'x': round(cx, 2), 'y': round(y + h + 7, 2),
+                    'align': 'center', 'text': str(label), 'size': sz, 'color': e.get('textColor', 'ink')})
+        anc['padB'] = 7 + lh
+    return out
+
+
+def m_comparison(e: dict, ctx: dict) -> list[dict]:
+    """2-4 column Feature / Architecture Comparison Matrix with colored headers, ✓/✗ pills & score bars."""
+    pid = e.get('id') or f"cmp@{e['x']},{e['y']}"
+    x, y = float(e['x']), float(e['y'])
+    cols_spec = e.get('columns') or e.get('cols') or []
+    rows_spec = e.get('rows') or []
+    if not cols_spec:
+        ctx['chet'](f"comparison '{pid}': requires non-empty 'columns' list")
+    label_w = float(e.get('labelW', 165))
+    col_w = float(e.get('colW', 150))
+    row_h = float(e.get('rowH', 42))
+    head_h = float(e.get('headH', 52))
+    sz = e.get('size', 15)
+    title = e.get('title')
+    out: list[dict] = []
+
+    cur_y = y
+    if title:
+        out.append({'t': 'text', 'id': f'{pid}~title', 'x': x, 'y': cur_y,
+                    'text': str(title), 'size': sz + 3, 'color': e.get('titleColor', 'ink')})
+        cur_y += 32
+
+    total_w = label_w + len(cols_spec) * col_w
+    default_cols = ('l4', 'emerald', 'orange', 'l6')
+
+    # Top-left corner header cell
+    out.append({'t': 'box', 'id': f'{pid}~gly~h0', 'x': x, 'y': cur_y, 'w': label_w, 'h': head_h,
+                'sharp': True, 'color': 'line', 'fill': 'soft', 'weight': 1.2,
+                'text': str(e.get('cornerLabel', 'Criteria')), 'size': sz, 'textColor': 'muted', '_no_accent': True})
+    for ci, col in enumerate(cols_spec):
+        cobj = col if isinstance(col, dict) else {'title': str(col)}
+        cc = cobj.get('color') or default_cols[ci % len(default_cols)]
+        cf = cobj.get('fill') or _safe_fill_tok(cc, 'soft')
+        cx = x + label_w + ci * col_w
+        hl = bool(cobj.get('highlight'))
+        out.append({'t': 'box', 'id': f'{pid}~h{ci}', 'x': round(cx, 2), 'y': round(cur_y, 2),
+                    'w': col_w, 'h': head_h, 'sharp': True, 'color': cc, 'fill': cf,
+                    'weight': 2.5 if hl else 1.6, 'text': str(cobj.get('title', f'Option {ci + 1}')),
+                    'size': sz + 1, 'textColor': 'ink'})
+
+    cur_y += head_h
+    for ri, row in enumerate(rows_spec):
+        robj = row if isinstance(row, dict) else {'label': str(row), 'values': []}
+        rlab = str(robj.get('label') or robj.get('name') or '')
+        vals = robj.get('values') or []
+        rf = 'soft' if ri % 2 == 1 else None
+        out.append({'t': 'box', 'id': f'{pid}~r{ri}~lbl', 'x': x, 'y': round(cur_y, 2),
+                    'w': label_w, 'h': row_h, 'sharp': True, 'color': 'line', 'fill': rf,
+                    'weight': 1.0, 'text': rlab, 'size': sz, 'textColor': 'ink', 'align': 'left', '_no_accent': True})
+        for ci in range(len(cols_spec)):
+            cx = x + label_w + ci * col_w
+            val = vals[ci] if ci < len(vals) else ''
+            cobj = cols_spec[ci] if isinstance(cols_spec[ci], dict) else {}
+            col_c = cobj.get('color') or default_cols[ci % len(default_cols)]
+            out.append({'t': 'box', 'id': f'{pid}~r{ri}~c{ci}', 'x': round(cx, 2), 'y': round(cur_y, 2),
+                        'w': col_w, 'h': row_h, 'sharp': True, 'color': 'line', 'fill': rf, 'weight': 1.0, '_no_accent': True})
+            # Render semantic value: boolean / ✓ / ✗ / numeric score bar / text
+            if val is True or (isinstance(val, str) and val.strip().lower() in ('✓', 'yes', 'true')):
+                out.append({'t': 'text', 'id': f'{pid}~r{ri}~v{ci}', 'x': round(cx + col_w * 0.5, 2), 'y': round(cur_y + row_h * 0.5 - 10, 2),
+                            'align': 'center', 'text': '✓', 'size': sz + 4, 'color': 'emerald'})
+            elif val is False or (isinstance(val, str) and val.strip().lower() in ('✗', 'no', 'false')):
+                out.append({'t': 'text', 'id': f'{pid}~r{ri}~v{ci}', 'x': round(cx + col_w * 0.5, 2), 'y': round(cur_y + row_h * 0.5 - 10, 2),
+                            'align': 'center', 'text': '✗', 'size': sz + 3, 'color': 'err'})
+            elif (
+                (isinstance(val, (int, float)) and not isinstance(val, bool) and 0 <= float(val) <= 100)
+                or (isinstance(val, dict) and isinstance(val.get('score'), (int, float)) and not isinstance(val.get('score'), bool) and 0 <= float(val['score']) <= 100)
+            ):
+                raw_score = val['score'] if isinstance(val, dict) else val
+                pct = max(0.0, min(100.0, float(raw_score)))
+                bw_max = col_w - 58
+                out.append({'t': 'box', 'id': f'{pid}~gly~btr{ri}_{ci}', 'x': round(cx + 12, 2), 'y': round(cur_y + row_h * 0.5 - 5, 2),
+                            'w': round(bw_max, 2), 'h': 10, 'sharp': True, 'rough': 0, 'color': 'line', 'fill': 'soft', 'weight': 1, '_no_accent': True})
+                if pct > 0:
+                    out.append({'t': 'box', 'id': f'{pid}~gly~bfl{ri}_{ci}', 'x': round(cx + 12, 2), 'y': round(cur_y + row_h * 0.5 - 5, 2),
+                                'w': round(max(4.0, bw_max * pct / 100.0), 2), 'h': 10, 'sharp': True, 'rough': 0,
+                                'color': col_c, 'fill': _safe_fill_tok(col_c, 'l4'), 'weight': 1, '_no_accent': True})
+                out.append({'t': 'text', 'id': f'{pid}~r{ri}~v{ci}', 'x': round(cx + 12 + bw_max + 8, 2), 'y': round(cur_y + row_h * 0.5 - 9, 2),
+                            'align': 'left', 'text': f'{int(pct)}%', 'size': max(12, sz - 2), 'color': 'muted'})
+            else:
+                out.append(ctx['khung']({
+                    'x': round(cx + 6, 2), 'y': round(cur_y + 3, 2), 'w': round(col_w - 12, 2), 'h': round(row_h - 6, 2),
+                    'text': str(val), 'size': sz, 'color': 'ink',
+                }))
+        cur_y += row_h
+
+    out.append({'t': 'anchor', 'id': pid, 'x': x, 'y': y, 'w': round(total_w, 2), 'h': round(cur_y - y, 2)})
+    return out
+
+
+# ───────────────────────── Phase P10C: Systems & AI Architecture Diagrams ─────────────────────────
+def _fmt_tokens(n) -> str:
+    if isinstance(n, str):
+        return n
+    try:
+        v = float(n)
+    except (TypeError, ValueError):
+        return str(n)
+    if v >= 1_000_000:
+        s = f'{v / 1_000_000:.1f}'.rstrip('0').rstrip('.')
+        return f'{s}M'
+    if v >= 1000:
+        s = f'{v / 1000:.1f}'.rstrip('0').rstrip('.')
+        return f'{s}k'
+    return str(int(v))
+
+
+def m_context_window(e: dict, ctx: dict) -> list[dict]:
+    """LLM Context Window & Token Budget Bar (`t: 'context_window'`)."""
+    pid = e.get('id') or f"ctxw@{e['x']},{e['y']}"
+    x, y = float(e['x']), float(e['y'])
+    w = float(e.get('w', 620))
+    h = float(e.get('h', 52))
+    segs = e.get('segments') or []
+    if not segs:
+        ctx['chet'](f"context_window '{pid}': requires non-empty 'segments' list")
+    title = e.get('title')
+    out: list[dict] = []
+
+    used_total = 0.0
+    norm_segs = []
+    default_cols = ('l4', 'orange', 'emerald', 'l6', 'cyan', 'magenta', 'gold')
+    for idx, seg in enumerate(segs):
+        so = seg if isinstance(seg, dict) else {'label': str(seg), 'tokens': 1}
+        tok_v = float(so.get('tokens', so.get('value', 1)) or 0)
+        if tok_v <= 0:
+            tok_v = 1.0
+        used_total += tok_v
+        sc = so.get('color') or default_cols[idx % len(default_cols)]
+        sf = so.get('fill') or _safe_fill_tok(sc, 'soft')
+        norm_segs.append({
+            'id': so.get('id') or str(idx),
+            'label': str(so.get('label') or so.get('name') or f'Seg {idx + 1}'),
+            'tokens': tok_v,
+            'color': sc,
+            'fill': sf,
+        })
+
+    raw_max = e.get('maxTokens')
+    max_tok = float(raw_max) if isinstance(raw_max, (int, float)) and float(raw_max) >= used_total else used_total
+    bar_y = y
+    if title:
+        out.append({'t': 'text', 'id': f'{pid}~title', 'x': x, 'y': bar_y,
+                    'text': str(title), 'size': e.get('size', 16), 'color': e.get('titleColor', 'ink'), '_ve_fw': '600'})
+        pct_used = round(100.0 * used_total / max(max_tok, 1.0))
+        summary = f"{_fmt_tokens(used_total)} / {_fmt_tokens(max_tok)} tokens ({pct_used}%)"
+        out.append({'t': 'text', 'id': f'{pid}~sum', 'x': round(x + w, 2), 'y': round(bar_y + 2, 2),
+                    'text': summary, 'size': 13, 'color': 'muted', 'align': 'right', 'mono': True, '_ve_tab': True, '_no_accent': True})
+        bar_y += 28.0
+
+    # Outer capacity track
+    out.append({'t': 'box', 'id': f'{pid}~body', 'x': x, 'y': round(bar_y, 2), 'w': w, 'h': h,
+                'color': 'line', 'fill': 'soft', 'weight': 1.4, 'rough': 0, '_no_accent': True})
+
+    cur_x = x
+    callout_count = 0
+    bottom_max = bar_y + h
+    for idx, sg in enumerate(norm_segs):
+        sw = max(8.0, w * (sg['tokens'] / max(max_tok, 1.0)))
+        if cur_x + sw > x + w:
+            sw = max(4.0, x + w - cur_x)
+        out.append({'t': 'box', 'id': f'{pid}~seg~{idx}', 'x': round(cur_x, 2), 'y': round(bar_y, 2),
+                    'w': round(sw, 2), 'h': h, 'sharp': True, 'rough': 0,
+                    'color': sg['color'], 'fill': sg['fill'], 'weight': 1.6})
+        out.append({'t': 'anchor', 'id': f"{pid}.{sg['id']}", 'x': round(cur_x, 2), 'y': round(bar_y, 2),
+                    'w': round(sw, 2), 'h': h, 'under': True})
+        if sg['id'] != str(idx):
+            out.append({'t': 'anchor', 'id': f'{pid}.{idx}', 'x': round(cur_x, 2), 'y': round(bar_y, 2),
+                        'w': round(sw, 2), 'h': h, 'under': True})
+        lbl = sg['label']
+        t_lbl = _fmt_tokens(sg['tokens'])
+        need_w = max(_est_w(lbl, 13), _est_w(t_lbl, 12)) + 12.0
+        if sw >= need_w:
+            out.append(ctx['khung']({'x': round(cur_x + 4, 2), 'y': round(bar_y + 4, 2), 'w': round(sw - 8, 2),
+                                     'h': round(h * 0.52, 2), 'text': lbl, 'size': 13, 'color': 'ink', '_ve_fw': '600'}))
+            out.append(ctx['khung']({'x': round(cur_x + 4, 2), 'y': round(bar_y + h * 0.52, 2), 'w': round(sw - 8, 2),
+                                     'h': round(h * 0.42, 2), 'text': t_lbl, 'size': 12, 'color': 'muted', 'mono': True, '_ve_tab': True}))
+        else:
+            cx_s = cur_x + sw * 0.5
+            tier_dy = 16.0 + (callout_count % 2) * 20.0
+            out.append({'t': 'line', 'id': f'{pid}~gly~ct{idx}',
+                        'points': [[round(cx_s, 2), round(bar_y + h, 2)], [round(cx_s, 2), round(bar_y + h + tier_dy - 2, 2)]],
+                        'color': sg['color'], 'weight': 1.2, 'rough': 0, '_no_accent': True})
+            out.append({'t': 'text', 'id': f'{pid}~lab~{idx}', 'x': round(cx_s, 2), 'y': round(bar_y + h + tier_dy, 2),
+                        'text': f'{lbl} ({t_lbl})', 'size': 12, 'color': sg['color'], 'align': 'center', '_no_accent': True})
+            bottom_max = max(bottom_max, bar_y + h + tier_dy + 18.0)
+            callout_count += 1
+        cur_x += sw
+
+    # Optional free-space caption inside remaining track
+    rem_w = x + w - cur_x
+    if rem_w >= 64.0 and max_tok > used_total:
+        rem_tok = _fmt_tokens(max_tok - used_total)
+        out.append(ctx['khung']({'x': round(cur_x + 4, 2), 'y': round(bar_y + 4, 2), 'w': round(rem_w - 8, 2),
+                                 'h': round(h - 8, 2), 'text': f'Free · {rem_tok}', 'size': 12, 'color': 'muted'}))
+
+    out.append({'t': 'anchor', 'id': pid, 'x': x, 'y': y, 'w': round(w, 2), 'h': round(bottom_max - y, 2)})
+    return out
+
+
+def m_packet(e: dict, ctx: dict) -> list[dict]:
+    """Binary Protocol Frame / Header / Memory Page Dissector (`t: 'packet'`)."""
+    pid = e.get('id') or f"pkt@{e['x']},{e['y']}"
+    x, y = float(e['x']), float(e['y'])
+    w = float(e.get('w', 640))
+    bits_per_row = max(4, int(e.get('bitsPerRow', 32)))
+    row_h = float(e.get('rowH', 44))
+    fields = e.get('fields') or []
+    if not fields:
+        ctx['chet'](f"packet '{pid}': requires non-empty 'fields' list")
+    title = e.get('title')
+    out: list[dict] = []
+
+    cur_y = y
+    if title:
+        out.append({'t': 'text', 'id': f'{pid}~title', 'x': x, 'y': cur_y,
+                    'text': str(title), 'size': e.get('size', 17), 'color': e.get('titleColor', 'ink'), '_ve_fw': '700'})
+        cur_y += 28.0
+
+    # Top bit-index ruler
+    ruler_h = 22.0
+    bit_w = w / bits_per_row
+    step_b = max(1, bits_per_row // 4)
+    tick_bits = list(range(0, bits_per_row, step_b))
+    if (bits_per_row - 1) not in tick_bits:
+        tick_bits.append(bits_per_row - 1)
+    for b_idx in tick_bits:
+        tx = x + b_idx * bit_w + (bit_w * 0.5 if b_idx == bits_per_row - 1 else 2.0)
+        al = 'right' if b_idx == bits_per_row - 1 else 'left'
+        out.append({'t': 'text', 'id': f'{pid}~gly~rk{b_idx}',
+                    'x': round(x + w if b_idx == bits_per_row - 1 else x + b_idx * bit_w, 2),
+                    'y': round(cur_y, 2), 'text': str(b_idx), 'size': 12, 'color': 'muted',
+                    'align': al, 'mono': True, '_ve_tab': True, '_no_accent': True})
+        out.append({'t': 'line', 'id': f'{pid}~gly~rt{b_idx}',
+                    'points': [[round(x + b_idx * bit_w, 2), round(cur_y + 17, 2)],
+                               [round(x + b_idx * bit_w, 2), round(cur_y + ruler_h, 2)]],
+                    'color': 'line', 'weight': 1.0, 'rough': 0, '_no_accent': True})
+    cur_y += ruler_h
+
+    default_cols = ('l4', 'cyan', 'orange', 'emerald', 'l6', 'indigo', 'magenta', 'gold')
+    bit_cursor = 0
+    row_idx = 0
+    for fi, fld in enumerate(fields):
+        fo = fld if isinstance(fld, dict) else {'label': str(fld), 'bits': 8}
+        fbits = max(1, int(fo.get('bits', 8)))
+        fid = str(fo.get('id') or fi)
+        flab = str(fo.get('label') or fo.get('name') or f'Field {fi}')
+        fsub = fo.get('sub') or f'{fbits}b'
+        fc = fo.get('color') or default_cols[fi % len(default_cols)]
+        ff = fo.get('fill') or _safe_fill_tok(fc, 'soft')
+        # Wrap to next row if this field won't fit on current row and is <= bits_per_row
+        if bit_cursor > 0 and fbits <= bits_per_row and (bit_cursor + fbits) > bits_per_row:
+            bit_cursor = 0
+            row_idx += 1
+        span_rows = max(1, math.ceil(fbits / bits_per_row)) if fbits > bits_per_row else 1
+        if span_rows > 1 and bit_cursor > 0:
+            bit_cursor = 0
+            row_idx += 1
+        fx = x + bit_cursor * bit_w
+        fy = cur_y + row_idx * row_h
+        fw = w if span_rows > 1 else min(w - bit_cursor * bit_w, fbits * bit_w)
+        fh = row_h * span_rows
+        out.append({'t': 'box', 'id': f'{pid}~f~{fi}', 'x': round(fx, 2), 'y': round(fy, 2),
+                    'w': round(fw, 2), 'h': round(fh, 2), 'sharp': True, 'rough': 0,
+                    'color': fc, 'fill': ff, 'weight': 1.6})
+        out.append({'t': 'anchor', 'id': f'{pid}.{fid}', 'x': round(fx, 2), 'y': round(fy, 2),
+                    'w': round(fw, 2), 'h': round(fh, 2), 'under': True})
+        if fid != str(fi):
+            out.append({'t': 'anchor', 'id': f'{pid}.{fi}', 'x': round(fx, 2), 'y': round(fy, 2),
+                        'w': round(fw, 2), 'h': round(fh, 2), 'under': True})
+        if fw >= 52 and fh >= 36:
+            out.append(ctx['khung']({'x': round(fx + 3, 2), 'y': round(fy + 3, 2), 'w': round(fw - 6, 2),
+                                     'h': round(fh * 0.56, 2), 'text': flab, 'size': 13, 'color': 'ink', '_ve_fw': '600'}))
+            out.append(ctx['khung']({'x': round(fx + 3, 2), 'y': round(fy + fh * 0.54, 2), 'w': round(fw - 6, 2),
+                                     'h': round(fh * 0.40, 2), 'text': str(fsub), 'size': 12, 'color': 'muted', 'mono': True, '_ve_tab': True}))
+        else:
+            out.append(ctx['khung']({'x': round(fx + 2, 2), 'y': round(fy + 2, 2), 'w': round(fw - 4, 2),
+                                     'h': round(fh - 4, 2), 'text': flab, 'size': 12, 'color': 'ink'}))
+        if span_rows > 1:
+            row_idx += span_rows
+            bit_cursor = 0
+        else:
+            bit_cursor += fbits
+            if bit_cursor >= bits_per_row:
+                bit_cursor = 0
+                row_idx += 1
+
+    total_rows = row_idx + (1 if bit_cursor > 0 else 0)
+    tot_h = (cur_y - y) + max(1, total_rows) * row_h
+    out.append({'t': 'anchor', 'id': pid, 'x': x, 'y': y, 'w': round(w, 2), 'h': round(tot_h, 2)})
+    return out
+
+
+def m_radar(e: dict, ctx: dict) -> list[dict]:
+    """Tech Radar / Concentric Capability Quadrant (`t: 'radar'`)."""
+    pid = e.get('id') or f"radar@{e['x']},{e['y']}"
+    x, y = float(e['x']), float(e['y'])
+    r = float(e.get('r', 165))
+    rings = list(e.get('rings') or ['Adopt', 'Trial', 'Assess', 'Hold'])
+    quads = list(e.get('quadrants') or ['Platforms', 'Tools', 'Techniques', 'Languages'])
+    blips = list(e.get('blips') or [])
+    show_legend = bool(e.get('legend', True))
+    title = e.get('title')
+    out: list[dict] = []
+
+    top_y = y
+    if title:
+        out.append({'t': 'text', 'id': f'{pid}~title', 'x': x, 'y': top_y,
+                    'text': str(title), 'size': e.get('size', 18), 'color': e.get('titleColor', 'ink'), '_ve_fw': '700'})
+        top_y += 34.0
+
+    pad_top = 24.0
+    cx = x + r + 14.0
+    cy = top_y + pad_top + r
+    q_cols = ('l4', 'emerald', 'orange', 'l6')
+    n_rings = max(1, len(rings))
+
+    # Non-linear ring radii so innermost Adopt ring has generous blip breathing room & outer bands fit names cleanly
+    if n_rings == 4:
+        r_fracs = [0.33, 0.55, 0.77, 1.0]
+    else:
+        r_fracs = [(ri + 1.0) / n_rings for ri in range(n_rings)]
+
+    # Concentric rings outermost -> innermost (high-contrast muted strokes pass WCAG on all light/dark palettes)
+    for ri in range(n_rings - 1, -1, -1):
+        rr = r * r_fracs[ri]
+        out.append({'t': 'ellipse', 'id': f'{pid}~gly~ring{ri}',
+                    'x': round(cx - rr, 2), 'y': round(cy - rr, 2), 'w': round(rr * 2, 2), 'h': round(rr * 2, 2),
+                    'color': 'muted', 'fill': 'soft' if ri % 2 == 0 else None,
+                    'dashed': ri < n_rings - 1, 'weight': 1.5 if ri == n_rings - 1 else 1.2,
+                    'opacity': 100 if ri == n_rings - 1 else 78, 'rough': 0, '_no_accent': True})
+
+    # Crosshair quadrant axes
+    out.append({'t': 'line', 'id': f'{pid}~gly~axh', 'points': [[round(cx - r - 6, 2), round(cy, 2)], [round(cx + r + 6, 2), round(cy, 2)]],
+                'color': 'muted', 'weight': 1.3, 'opacity': 82, 'rough': 0, '_no_accent': True})
+    out.append({'t': 'line', 'id': f'{pid}~gly~axv', 'points': [[round(cx, 2), round(cy - r - 6, 2)], [round(cx, 2), round(cy + r + 6, 2)]],
+                'color': 'muted', 'weight': 1.3, 'opacity': 82, 'rough': 0, '_no_accent': True})
+
+    # Ring names along the cleared +x horizontal axis corridor with soft paper halo so ring strokes never cut text
+    for ri, rname in enumerate(rings):
+        r_prev = r * (r_fracs[ri - 1] if ri > 0 else 0.0)
+        r_cur = r * r_fracs[ri]
+        r_mid = (r_prev + r_cur) * 0.5
+        rtxt = str(rname)
+        hw = round(max(30.0, _est_w(rtxt, 12) + 8.0), 1)
+        out.append({'t': 'box', 'id': f'{pid}~gly~rlh{ri}', 'x': round(cx + r_mid - hw * 0.5, 2), 'y': round(cy - 10, 2),
+                    'w': hw, 'h': 20.0, 'ghost': True, 'fill': 'soft', 'rough': 0, '_no_accent': True})
+        out.append({'t': 'text', 'id': f'{pid}~gly~rl{ri}', 'x': round(cx + r_mid, 2), 'y': round(cy - 8.5, 2),
+                    'text': rtxt, 'size': 12, 'color': 'muted', 'align': 'center', '_ve_fw': '600', '_no_accent': True})
+
+    # Quadrant corner headings (0: TL, 1: TR, 2: BL, 3: BR)
+    q_pos = [
+        (cx - r + 4, cy - r - 18, 'left'),
+        (cx + r - 4, cy - r - 18, 'right'),
+        (cx - r + 4, cy + r + 8, 'left'),
+        (cx + r - 4, cy + r + 8, 'right'),
+    ]
+    for qi, qname in enumerate(quads[:4]):
+        qx, qy, qal = q_pos[qi]
+        out.append({'t': 'text', 'id': f'{pid}~gly~ql{qi}', 'x': round(qx, 2), 'y': round(qy, 2),
+                    'text': str(qname), 'size': 14, 'color': q_cols[qi % 4], 'align': qal, '_ve_fw': '600', '_no_accent': True})
+
+    # Deterministic non-overlapping blip placement per (quadrant, ring) bucket (keeps +x axis label corridor clear!)
+    q_angles = [
+        (200.0, 250.0),   # 0: top-left
+        (284.0, 326.0),   # 1: top-right (34deg clear above +x axis)
+        (110.0, 160.0),   # 2: bottom-left
+        (36.0, 78.0),     # 3: bottom-right (36deg clear below +x axis)
+    ]
+    buckets: dict[tuple[int, int], list[tuple[int, dict]]] = {}
+    for bi, blip in enumerate(blips):
+        bo = blip if isinstance(blip, dict) else {'label': str(blip), 'quadrant': bi % 4, 'ring': 0}
+        qi = int(bo.get('quadrant', 0)) % 4
+        ri = max(0, min(n_rings - 1, int(bo.get('ring', 0))))
+        buckets.setdefault((qi, ri), []).append((bi, bo))
+
+    legend_entries: dict[int, list[tuple[int, str, str]]] = {0: [], 1: [], 2: [], 3: []}
+    for (qi, ri), items in buckets.items():
+        a0, a1 = q_angles[qi]
+        r_prev = r * (r_fracs[ri - 1] if ri > 0 else 0.0)
+        r_cur = r * r_fracs[ri]
+        r_in = r_prev + (16.0 if ri == 0 else 10.0)
+        r_out = r_cur - 10.0
+        r_mid = max(18.0, (r_in + r_out) * 0.5)
+        cnt = len(items)
+        qcol = q_cols[qi % 4]
+        qfill = _safe_fill_tok(qcol, 'l4')
+        for k, (bi, bo) in enumerate(items):
+            if cnt == 1:
+                frac = 0.5
+                rad_b = r_mid
+            else:
+                frac = 0.14 + 0.72 * (k / max(1, cnt - 1))
+                rad_b = (r_in + (r_out - r_in) * (0.28 if k % 2 == 0 else 0.82)) if ri == 0 else (
+                    r_mid + (((k % 2) * 2 - 1) * min(8.0, max(0.0, (r_out - r_in) * 0.28)))
+                )
+            ang = math.radians(a0 + (a1 - a0) * frac)
+            rad_b = max(18.0, rad_b)
+            bx = cx + rad_b * math.cos(ang)
+            by = cy + rad_b * math.sin(ang)
+            num_s = str(bi + 1)
+            status = str(bo.get('status') or 'stable').lower()
+            if status == 'new':
+                tpts = [[round(bx, 2), round(by - 12, 2)], [round(bx + 12, 2), round(by + 10, 2)], [round(bx - 12, 2), round(by + 10, 2)]]
+                out.append({'t': 'line', 'id': f'{pid}~gly~bl{bi}', 'points': tpts, 'closed': True, 'smooth': False,
+                            'color': qcol, 'fill': qfill, 'weight': 1.6, 'rough': 0})
+            else:
+                out.append({'t': 'ellipse', 'id': f'{pid}~gly~bl{bi}', 'x': round(bx - 11, 2), 'y': round(by - 11, 2),
+                            'w': 22, 'h': 22, 'color': qcol, 'fill': qfill, 'weight': 1.6, 'rough': 0})
+            out.append({'t': 'text', 'id': f'{pid}~gly~bn{bi}', 'x': round(bx, 2), 'y': round(by - 7.5, 2),
+                        'text': num_s, 'size': 12, 'color': 'ink', 'align': 'center', '_ve_fw': '700', '_ve_tab': True, '_no_accent': True})
+            bid = bo.get('id')
+            if isinstance(bid, str) and bid:
+                out.append({'t': 'anchor', 'id': f'{pid}.{bid}', 'x': round(bx - 10, 2), 'y': round(by - 10, 2), 'w': 20, 'h': 20, 'under': True})
+            out.append({'t': 'anchor', 'id': f'{pid}.{bi}', 'x': round(bx - 10, 2), 'y': round(by - 10, 2), 'w': 20, 'h': 20, 'under': True})
+            legend_entries[qi].append((bi + 1, str(bo.get('label') or f'Item {bi + 1}'), rings[ri]))
+
+    max_right = cx + r + 14.0
+    max_bot = cy + r + 32.0
+    if show_legend and blips:
+        lx = cx + r + 36.0
+        ly = top_y + 10.0
+        leg_w = 195.0
+        for qi in range(4):
+            q_items = legend_entries[qi]
+            if not q_items:
+                continue
+            out.append({'t': 'text', 'id': f'{pid}~leg~qh{qi}', 'x': round(lx, 2), 'y': round(ly, 2),
+                        'text': str(quads[qi] if qi < len(quads) else f'Q{qi + 1}'), 'size': 13,
+                        'color': q_cols[qi % 4], 'align': 'left', '_ve_fw': '700', '_no_accent': True})
+            ly += 20.0
+            for num_i, blab, rname in q_items:
+                entry_s = f'{num_i}. {blab} ({rname})'
+                leg_w = max(leg_w, _est_w(entry_s, 12) + 12.0)
+                out.append({'t': 'text', 'id': f'{pid}~leg~i{num_i}', 'x': round(lx + 4, 2), 'y': round(ly, 2),
+                            'text': entry_s, 'size': 12, 'color': 'ink', 'align': 'left', '_no_accent': True})
+                ly += 18.0
+            ly += 8.0
+        max_right = max(max_right, lx + leg_w)
+        max_bot = max(max_bot, ly)
+
+    out.append({'t': 'anchor', 'id': pid, 'x': x, 'y': y, 'w': round(max_right - x, 2), 'h': round(max_bot - y, 2)})
+    return out
+
+
+def m_datastruct(e: dict, ctx: dict) -> list[dict]:
+    """Pointer & Memory Data Structure Visualizer (`kind`: `btree`, `linked-list`, `ring-buffer`, `hash-table`, `lsm-levels`)."""
+    pid = e.get('id') or f"ds@{e['x']},{e['y']}"
+    x, y = float(e['x']), float(e['y'])
+    kind = str(e.get('kind') or 'btree').strip().lower()
+    c = e.get('color', 'l4')
+    title = e.get('title')
+    out: list[dict] = []
+
+    top_y = y
+    if title:
+        out.append({'t': 'text', 'id': f'{pid}~title', 'x': x, 'y': top_y,
+                    'text': str(title), 'size': e.get('size', 17), 'color': e.get('titleColor', 'ink'), '_ve_fw': '700'})
+        top_y += 30.0
+
+    if kind == 'btree':
+        nodes = list(e.get('nodes') or [])
+        links = list(e.get('links') or [])
+        cell_w = float(e.get('cellW', 46))
+        cell_h = float(e.get('cellH', 36))
+        gap_x = float(e.get('gapX', 26))
+        gap_y = float(e.get('gapY', 56))
+        by_lvl: dict[int, list[dict]] = {}
+        for ni, nd in enumerate(nodes):
+            no = dict(nd) if isinstance(nd, dict) else {'id': f'n{ni}', 'keys': [str(nd)], 'level': 0}
+            no.setdefault('id', f'n{ni}')
+            lvl = int(no.get('level', 0))
+            by_lvl.setdefault(lvl, []).append(no)
+        # Compute widths per level to center hierarchy cleanly
+        lvl_widths: dict[int, float] = {}
+        for lvl, lnodes in by_lvl.items():
+            tot_w = sum(max(1, len(n.get('keys') or [])) * cell_w for n in lnodes) + max(0, len(lnodes) - 1) * gap_x
+            lvl_widths[lvl] = tot_w
+        max_w = max(lvl_widths.values()) if lvl_widths else 180.0
+        node_geom: dict[str, tuple[float, float, float, float, int]] = {}
+        max_bot = top_y + cell_h
+        for lvl in sorted(by_lvl):
+            lnodes = by_lvl[lvl]
+            nx = x + (max_w - lvl_widths[lvl]) * 0.5
+            ny = top_y + lvl * (cell_h + gap_y)
+            for no in lnodes:
+                keys = list(no.get('keys') or [''])
+                nw = max(1, len(keys)) * cell_w
+                nc = no.get('color') or c
+                nf = no.get('fill') or (_safe_fill_tok(nc, 'soft') if lvl == 0 else 'soft')
+                nid = str(no['id'])
+                for ki, kval in enumerate(keys):
+                    out.append({'t': 'box', 'id': f'{pid}~{nid}~k{ki}', 'x': round(nx + ki * cell_w, 2), 'y': round(ny, 2),
+                                'w': cell_w, 'h': cell_h, 'sharp': True, 'rough': 0,
+                                'color': nc, 'fill': nf, 'weight': 1.6,
+                                'text': str(kval), 'size': 14, 'textColor': 'ink', 'mono': True, '_ve_tab': True})
+                out.append({'t': 'anchor', 'id': f'{pid}.{nid}', 'x': round(nx, 2), 'y': round(ny, 2),
+                            'w': round(nw, 2), 'h': cell_h, 'under': True})
+                node_geom[nid] = (nx, ny, nw, cell_h, len(keys))
+                nx += nw + gap_x
+            max_bot = max(max_bot, ny + cell_h)
+
+        # Draw slot pointer dots & crisp pointer arrows between parent slots and children
+        for li, lk in enumerate(links):
+            src_id = str(lk.get('from', ''))
+            dst_id = str(lk.get('to', ''))
+            if src_id not in node_geom or dst_id not in node_geom:
+                continue
+            sx, sy, sw, sh, nkeys = node_geom[src_id]
+            dx, dy, dw, _dh, _ = node_geom[dst_id]
+            slot = max(0, min(nkeys, int(lk.get('slot', 0))))
+            px = sx + slot * cell_w
+            py = sy + sh
+            out.append({'t': 'ellipse', 'id': f'{pid}~gly~pd{li}', 'x': round(px - 3.5, 2), 'y': round(py - 3.5, 2),
+                        'w': 7, 'h': 7, 'color': c, 'fill': _safe_fill_tok(c, 'l4'), 'weight': 1.2, 'rough': 0, '_no_accent': True})
+            out.append({'t': 'arrow', 'id': f'{pid}~ptr~{li}',
+                        'points': [[round(px, 2), round(py + 3.5, 2)], [round(dx + dw * 0.5, 2), round(dy - 3.0, 2)]],
+                        'color': lk.get('color') or c, 'weight': 1.6, 'sharp': True})
+        out.append({'t': 'anchor', 'id': pid, 'x': x, 'y': y, 'w': round(max_w, 2), 'h': round(max_bot - y, 2)})
+        return out
+
+    if kind == 'lsm-levels':
+        levels = list(e.get('levels') or ['MemTable (RAM)', 'L0 · 4 MB', 'L1 · 40 MB', 'L2 · 400 MB'])
+        base_w = float(e.get('w', 380))
+        lh = float(e.get('rowH', 36))
+        gap_y = 38.0
+        l_cols = ('orange', 'cyan', 'l4', 'indigo', 'emerald')
+        cur_y = top_y
+        max_lw = base_w
+        for idx, lv in enumerate(levels):
+            lo = lv if isinstance(lv, dict) else {'label': str(lv)}
+            lbl_s = str(lo.get('label') or f'L{idx}')
+            frac = min(1.0, 0.58 + idx * (0.42 / max(1, len(levels) - 1))) if len(levels) > 1 else 1.0
+            lw = round(max(base_w * frac, _est_w(lbl_s, 14) + 34.0), 2)
+            max_lw = max(max_lw, lw)
+            lx = round(x + (base_w - lw) * 0.5, 2)
+            lc = lo.get('color') or l_cols[idx % len(l_cols)]
+            lf = lo.get('fill') or _safe_fill_tok(lc, 'soft')
+            out.append({'t': 'box', 'id': f'{pid}~lv~{idx}', 'x': lx, 'y': round(cur_y, 2), 'w': lw, 'h': lh,
+                        'sharp': False, 'rough': 0, 'color': lc, 'fill': lf, 'weight': 1.6,
+                        'text': lbl_s, 'size': 14, 'textColor': 'ink', '_ve_fw': '600'})
+            lid = str(lo.get('id') or f'L{idx}')
+            out.append({'t': 'anchor', 'id': f'{pid}.{lid}', 'x': lx, 'y': round(cur_y, 2), 'w': lw, 'h': lh, 'under': True})
+            if idx < len(levels) - 1:
+                cx_m = round(x + base_w * 0.5, 2)
+                out.append({'t': 'arrow', 'id': f'{pid}~cmp~{idx}',
+                            'points': [[cx_m, round(cur_y + lh + 2, 2)], [cx_m, round(cur_y + lh + gap_y - 2, 2)]],
+                            'color': 'muted', 'weight': 1.5, 'sharp': True})
+            cur_y += lh + gap_y
+        out.append({'t': 'anchor', 'id': pid, 'x': x, 'y': y, 'w': round(max_lw, 2), 'h': round(cur_y - gap_y - y, 2)})
+        return out
+
+    if kind == 'hash-table':
+        buckets = list(e.get('buckets') or [])
+        bw, bh = 54.0, 34.0
+        cw = 86.0
+        max_right = x + bw
+        cur_y = top_y
+        for bi, b in enumerate(buckets):
+            bo = b if isinstance(b, dict) else {'index': bi, 'chain': b if isinstance(b, list) else [b]}
+            idx_lbl = str(bo.get('index', bi))
+            chain = list(bo.get('chain') or [])
+            out.append({'t': 'box', 'id': f'{pid}~bk~{bi}', 'x': x, 'y': round(cur_y, 2), 'w': bw, 'h': bh,
+                        'sharp': True, 'rough': 0, 'color': c, 'fill': 'soft', 'weight': 1.5,
+                        'text': idx_lbl, 'size': 13, 'mono': True, '_ve_tab': True})
+            cx_c = x + bw + 32.0
+            prev_x = x + bw
+            for ci, item in enumerate(chain):
+                out.append({'t': 'arrow', 'id': f'{pid}~ha~{bi}_{ci}',
+                            'points': [[round(prev_x + 2, 2), round(cur_y + bh * 0.5, 2)], [round(cx_c - 2, 2), round(cur_y + bh * 0.5, 2)]],
+                            'color': c, 'weight': 1.4, 'sharp': True})
+                out.append({'t': 'box', 'id': f'{pid}~hc~{bi}_{ci}', 'x': round(cx_c, 2), 'y': round(cur_y + 2, 2),
+                            'w': cw, 'h': bh - 4, 'sharp': True, 'rough': 0,
+                            'color': c, 'fill': _safe_fill_tok(c, 'soft'), 'weight': 1.4,
+                            'text': str(item), 'size': 12, 'mono': True})
+                prev_x = cx_c + cw
+                max_right = max(max_right, prev_x)
+                cx_c += cw + 26.0
+            cur_y += bh
+        out.append({'t': 'anchor', 'id': pid, 'x': x, 'y': y, 'w': round(max_right - x, 2), 'h': round(cur_y - y, 2)})
+        return out
+
+    # Default: 'linked-list' or 'ring-buffer'
+    items = list(e.get('items') or ['A', 'B', 'C'])
+    nw, nh = float(e.get('cellW', 76)), float(e.get('cellH', 38))
+    if kind == 'ring-buffer':
+        head_i = int(e.get('head', 0))
+        tail_i = int(e.get('tail', max(0, len(items) - 1)))
+        for idx, val in enumerate(items):
+            sx = x + idx * nw
+            is_act = (head_i <= idx <= tail_i) if head_i <= tail_i else (idx >= head_i or idx <= tail_i)
+            out.append({'t': 'box', 'id': f'{pid}~rb~{idx}', 'x': round(sx, 2), 'y': round(top_y + 24, 2),
+                        'w': nw, 'h': nh, 'sharp': True, 'rough': 0,
+                        'color': c if is_act else 'line', 'fill': _safe_fill_tok(c, 'soft') if is_act else 'soft',
+                        'weight': 1.6 if is_act else 1.2, 'text': str(val), 'size': 14, 'mono': True})
+            out.append({'t': 'anchor', 'id': f'{pid}.{idx}', 'x': round(sx, 2), 'y': round(top_y + 24, 2), 'w': nw, 'h': nh, 'under': True})
+        hx = x + head_i * nw + nw * 0.5
+        tx = x + tail_i * nw + nw * 0.5
+        out.append({'t': 'text', 'id': f'{pid}~rb~h', 'x': round(hx, 2), 'y': round(top_y - 2, 2), 'text': 'HEAD', 'size': 12, 'color': 'emerald', 'align': 'center', '_ve_fw': '700'})
+        out.append({'t': 'arrow', 'id': f'{pid}~rb~ha', 'points': [[round(hx, 2), round(top_y + 14, 2)], [round(hx, 2), round(top_y + 23, 2)]], 'color': 'emerald', 'weight': 1.5, 'sharp': True})
+        out.append({'t': 'text', 'id': f'{pid}~rb~t', 'x': round(tx, 2), 'y': round(top_y + 24 + nh + 18, 2), 'text': 'TAIL', 'size': 12, 'color': 'orange', 'align': 'center', '_ve_fw': '700'})
+        out.append({'t': 'arrow', 'id': f'{pid}~rb~ta', 'points': [[round(tx, 2), round(top_y + 24 + nh + 15, 2)], [round(tx, 2), round(top_y + 24 + nh + 2, 2)]], 'color': 'orange', 'weight': 1.5, 'sharp': True})
+        tot_w = len(items) * nw
+        out.append({'t': 'anchor', 'id': pid, 'x': x, 'y': y, 'w': round(tot_w, 2), 'h': round((top_y - y) + 24 + nh + 36, 2)})
+        return out
+
+    # linked-list: [val | ptr] -> ... -> NULL
+    pw = 24.0
+    gap = 34.0
+    cur_x = x
+    for idx, val in enumerate(items):
+        out.append({'t': 'box', 'id': f'{pid}~ll~{idx}', 'x': round(cur_x, 2), 'y': round(top_y, 2),
+                    'w': nw, 'h': nh, 'sharp': True, 'rough': 0, 'color': c, 'fill': _safe_fill_tok(c, 'soft'),
+                    'weight': 1.6, 'text': str(val), 'size': 14, 'mono': True})
+        out.append({'t': 'box', 'id': f'{pid}~gly~lp{idx}', 'x': round(cur_x + nw, 2), 'y': round(top_y, 2),
+                    'w': pw, 'h': nh, 'sharp': True, 'rough': 0, 'color': c, 'fill': 'soft', 'weight': 1.5, '_no_accent': True})
+        out.append({'t': 'ellipse', 'id': f'{pid}~gly~ld{idx}', 'x': round(cur_x + nw + pw * 0.5 - 3, 2), 'y': round(top_y + nh * 0.5 - 3, 2),
+                    'w': 6, 'h': 6, 'color': c, 'fill': _safe_fill_tok(c, 'l4'), 'weight': 1.2, 'rough': 0, '_no_accent': True})
+        out.append({'t': 'anchor', 'id': f'{pid}.{idx}', 'x': round(cur_x, 2), 'y': round(top_y, 2), 'w': nw + pw, 'h': nh, 'under': True})
+        nx_x = cur_x + nw + pw + gap
+        out.append({'t': 'arrow', 'id': f'{pid}~la~{idx}',
+                    'points': [[round(cur_x + nw + pw * 0.5 + 3, 2), round(top_y + nh * 0.5, 2)],
+                               [round(nx_x - 2, 2), round(top_y + nh * 0.5, 2)]],
+                    'color': c, 'weight': 1.5, 'sharp': True})
+        cur_x = nx_x
+    out.append({'t': 'text', 'id': f'{pid}~null', 'x': round(cur_x + 4, 2), 'y': round(top_y + nh * 0.5 - 9, 2),
+                'text': 'NULL', 'size': 13, 'color': 'muted', 'mono': True, '_ve_fw': '600'})
+    out.append({'t': 'anchor', 'id': pid, 'x': x, 'y': y, 'w': round(cur_x + 44 - x, 2), 'h': round((top_y - y) + nh, 2)})
     return out

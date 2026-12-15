@@ -36,22 +36,38 @@ PALETTES: dict[str, dict[str, dict[str, tuple[str, str]]]] = {
             'muted': ('#6E6259', '#ABA097'),
             'line':  ('#C9BEB2', '#4D443D'),
             'fill-soft': ('#F1EBE1', '#2E2924'),
-            'l4':    ('#B85D3B', '#E89270'),   # terracotta
-            'l3':    ('#5C7A4B', '#98BF82'),   # olive
-            'l6':    ('#8E4A6B', '#D48EB0'),   # plum
-            'l7':    ('#7B5E3B', '#CFAF86'),   # bronze
-            'err':   ('#B83737', '#EF7B7B'),   # crimson
-            'warn':  ('#A86A14', '#F0B85A'),   # amber
-            'node':  ('#3F7D58', '#7EC89B'),   # sage
+            'l4':      ('#B85D3B', '#E89270'),   # terracotta
+            'l3':      ('#5C7A4B', '#98BF82'),   # olive
+            'l6':      ('#8E4A6B', '#D48EB0'),   # plum
+            'l7':      ('#7B5E3B', '#CFAF86'),   # bronze
+            'err':     ('#B83737', '#EF7B7B'),   # crimson
+            'warn':    ('#A86A14', '#F0B85A'),   # amber
+            'node':    ('#3F7D58', '#7EC89B'),   # sage
+            'heap':    ('#8A4F24', '#DCA270'),   # sienna
+            'hot':     ('#A8325E', '#EB84AA'),   # mulberry
+            'orange':  ('#B54812', '#F59B69'),   # burnt orange
+            'cyan':    ('#29707A', '#73C6D1'),   # dusty teal
+            'emerald': ('#2E734B', '#74C998'),   # pine sage
+            'indigo':  ('#4F528C', '#A1A4E3'),   # warm slate-indigo
+            'magenta': ('#943B78', '#DC8CC2'),   # orchid plum
+            'gold':    ('#8F6810', '#EBC463'),   # ochre gold
         },
         'fills': {
-            'fill-l4':   ('#F6DDD2', '#522C1D'),
-            'fill-l3':   ('#DFEBDA', '#273820'),
-            'fill-l6':   ('#EFE0E8', '#462535'),
-            'fill-l7':   ('#EDE4D6', '#3E301E'),
-            'fill-err':  ('#F7D7D7', '#582222'),
-            'fill-warn': ('#F8E5C4', '#523811'),
-            'fill-node': ('#D5ECD9', '#1D3E2A'),
+            'fill-l4':      ('#F6DDD2', '#522C1D'),
+            'fill-l3':      ('#DFEBDA', '#273820'),
+            'fill-l6':      ('#EFE0E8', '#462535'),
+            'fill-l7':      ('#EDE4D6', '#3E301E'),
+            'fill-err':     ('#F7D7D7', '#582222'),
+            'fill-warn':    ('#F8E5C4', '#523811'),
+            'fill-node':    ('#D5ECD9', '#1D3E2A'),
+            'fill-heap':    ('#F2DFCD', '#4A2C16'),
+            'fill-hot':     ('#F5D8E4', '#4F1F33'),
+            'fill-orange':  ('#F9DEC9', '#572A13'),
+            'fill-cyan':    ('#D6EAEF', '#183C42'),
+            'fill-emerald': ('#D4ECDD', '#183D28'),
+            'fill-indigo':  ('#E1E2F2', '#282A4A'),
+            'fill-magenta': ('#F0DCEB', '#471F3A'),
+            'fill-gold':    ('#F7EBC9', '#4A360D'),
         },
     },
     'slate': {
@@ -63,22 +79,38 @@ PALETTES: dict[str, dict[str, dict[str, tuple[str, str]]]] = {
             'muted': ('#5A677A', '#97A5B8'),
             'line':  ('#BDC7D6', '#3C4759'),
             'fill-soft': ('#E8EDF5', '#242C3B'),
-            'l4':    ('#3B5BDB', '#8AA2FF'),   # indigo
-            'l3':    ('#2B7A78', '#6AD1CE'),   # slate-teal
-            'l6':    ('#5F4B8B', '#B09AE0'),   # slate-violet
-            'l7':    ('#495057', '#ADB5BD'),   # steel
-            'err':   ('#C23B4B', '#F07E8B'),
-            'warn':  ('#9C6F19', '#E5B95C'),
-            'node':  ('#2F7A53', '#71C99A'),
+            'l4':      ('#3B5BDB', '#8AA2FF'),   # indigo
+            'l3':      ('#2B7A78', '#6AD1CE'),   # slate-teal
+            'l6':      ('#5F4B8B', '#B09AE0'),   # slate-violet
+            'l7':      ('#495057', '#ADB5BD'),   # steel
+            'err':     ('#C23B4B', '#F07E8B'),
+            'warn':    ('#9C6F19', '#E5B95C'),
+            'node':    ('#2F7A53', '#71C99A'),
+            'heap':    ('#87562E', '#D9A477'),
+            'hot':     ('#AD316E', '#EE84B8'),
+            'orange':  ('#B34714', '#F59B6E'),
+            'cyan':    ('#1C7394', '#69CBEB'),
+            'emerald': ('#1F7A58', '#68CFA8'),
+            'indigo':  ('#3A4BB8', '#8F9EF5'),
+            'magenta': ('#8E3599', '#D88AE3'),
+            'gold':    ('#8C6B14', '#E8C666'),
         },
         'fills': {
-            'fill-l4':   ('#DCE3FC', '#223166'),
-            'fill-l3':   ('#D4EFEF', '#163B3A'),
-            'fill-l6':   ('#E4DFF2', '#31264A'),
-            'fill-l7':   ('#E2E6EA', '#2E343B'),
-            'fill-err':  ('#F6D8DC', '#592028'),
-            'fill-warn': ('#F5E7C6', '#4E3910'),
-            'fill-node': ('#D4ECDF', '#1A3E2B'),
+            'fill-l4':      ('#DCE3FC', '#223166'),
+            'fill-l3':      ('#D4EFEF', '#163B3A'),
+            'fill-l6':      ('#E4DFF2', '#31264A'),
+            'fill-l7':      ('#E2E6EA', '#2E343B'),
+            'fill-err':     ('#F6D8DC', '#592028'),
+            'fill-warn':    ('#F5E7C6', '#4E3910'),
+            'fill-node':    ('#D4ECDF', '#1A3E2B'),
+            'fill-heap':    ('#F0E1D2', '#472E1A'),
+            'fill-hot':     ('#F6D8E7', '#4F1C36'),
+            'fill-orange':  ('#F9DFD0', '#542613'),
+            'fill-cyan':    ('#D3ECF5', '#133B4A'),
+            'fill-emerald': ('#D2EFE3', '#133E2E'),
+            'fill-indigo':  ('#DCE0F8', '#20285E'),
+            'fill-magenta': ('#EEDAF2', '#441C4A'),
+            'fill-gold':    ('#F5EBC9', '#47370F'),
         },
     },
     'ocean': {
@@ -90,22 +122,38 @@ PALETTES: dict[str, dict[str, dict[str, tuple[str, str]]]] = {
             'muted': ('#4E6E80', '#8FB0C2'),
             'line':  ('#B2CBD9', '#324E60'),
             'fill-soft': ('#E4F1F6', '#1E3240'),
-            'l4':    ('#006D9C', '#56BFE8'),   # deep ocean
-            'l3':    ('#00857A', '#52D1C6'),   # seafoam teal
-            'l6':    ('#3D5A99', '#8CAAEB'),   # marine blue
-            'l7':    ('#5E60CE', '#A6A8F5'),   # cobalt
-            'err':   ('#C94A38', '#F28A7B'),   # coral red
-            'warn':  ('#B07414', '#F0BC5E'),   # sand gold
-            'node':  ('#1E8264', '#63CFAF'),   # kelp green
+            'l4':      ('#006D9C', '#56BFE8'),   # deep ocean
+            'l3':      ('#00857A', '#52D1C6'),   # seafoam teal
+            'l6':      ('#3D5A99', '#8CAAEB'),   # marine blue
+            'l7':      ('#5E60CE', '#A6A8F5'),   # cobalt
+            'err':     ('#C94A38', '#F28A7B'),   # coral red
+            'warn':    ('#B07414', '#F0BC5E'),   # sand gold
+            'node':    ('#1E8264', '#63CFAF'),   # kelp green
+            'heap':    ('#8F5624', '#E0A36C'),
+            'hot':     ('#B52D70', '#F086BA'),
+            'orange':  ('#B24810', '#F59E6C'),
+            'cyan':    ('#007499', '#52CEEE'),
+            'emerald': ('#0E7D5C', '#5AD4AF'),
+            'indigo':  ('#354DB3', '#8AA0F5'),
+            'magenta': ('#8F34A3', '#D98AE8'),
+            'gold':    ('#836309', '#EDC95F'),
         },
         'fills': {
-            'fill-l4':   ('#CBEAF7', '#133C52'),
-            'fill-l3':   ('#CCF0EC', '#113F3A'),
-            'fill-l6':   ('#DAE3F7', '#213154'),
-            'fill-l7':   ('#E0E0FA', '#2E2F66'),
-            'fill-err':  ('#F9DCD7', '#59241D'),
-            'fill-warn': ('#F7E6C4', '#523810'),
-            'fill-node': ('#CEEFE5', '#154033'),
+            'fill-l4':      ('#CBEAF7', '#133C52'),
+            'fill-l3':      ('#CCF0EC', '#113F3A'),
+            'fill-l6':      ('#DAE3F7', '#213154'),
+            'fill-l7':      ('#E0E0FA', '#2E2F66'),
+            'fill-err':     ('#F9DCD7', '#59241D'),
+            'fill-warn':    ('#F7E6C4', '#523810'),
+            'fill-node':    ('#CEEFE5', '#154033'),
+            'fill-heap':    ('#F2E1CE', '#472C15'),
+            'fill-hot':     ('#F7D8E8', '#4F1A36'),
+            'fill-orange':  ('#F9DFCE', '#542611'),
+            'fill-cyan':    ('#CBEFF7', '#0F3C4D'),
+            'fill-emerald': ('#CBF0E4', '#0E3F30'),
+            'fill-indigo':  ('#D9E0F9', '#1D295C'),
+            'fill-magenta': ('#EEDBF4', '#431C4D'),
+            'fill-gold':    ('#F7ECC6', '#4A380C'),
         },
     },
     'pastel': {
@@ -117,22 +165,341 @@ PALETTES: dict[str, dict[str, dict[str, tuple[str, str]]]] = {
             'muted': ('#6A6E82', '#A6AAC0'),
             'line':  ('#CBCEDF', '#45485C'),
             'fill-soft': ('#F0F1F8', '#2C2F3E'),
-            'l4':    ('#4C6EF5', '#91A7FF'),   # periwinkle
-            'l3':    ('#208C7E', '#6EE0D0'),   # mint
-            'l6':    ('#845EF7', '#BBA6FF'),   # lavender
-            'l7':    ('#C25B8E', '#F09CC5'),   # rose
-            'err':   ('#D65363', '#F593A0'),   # soft berry
-            'warn':  ('#B57622', '#F2C174'),   # peach amber
-            'node':  ('#3E8E5A', '#83D19E'),   # sage
+            'l4':      ('#4C6EF5', '#91A7FF'),   # periwinkle
+            'l3':      ('#208C7E', '#6EE0D0'),   # mint
+            'l6':      ('#845EF7', '#BBA6FF'),   # lavender
+            'l7':      ('#C25B8E', '#F09CC5'),   # rose
+            'err':     ('#D65363', '#F593A0'),   # soft berry
+            'warn':    ('#B57622', '#F2C174'),   # peach amber
+            'node':    ('#3E8E5A', '#83D19E'),   # sage
+            'heap':    ('#9E6334', '#E5B084'),
+            'hot':     ('#C24485', '#F294C4'),
+            'orange':  ('#B54D1D', '#F7A983'),
+            'cyan':    ('#197294', '#77D4F2'),
+            'emerald': ('#1F7858', '#75D9B3'),
+            'indigo':  ('#505CD6', '#9FA7FA'),
+            'magenta': ('#A349B5', '#E39CF0'),
+            'gold':    ('#87660B', '#F0D06E'),
         },
         'fills': {
-            'fill-l4':   ('#E2E8FE', '#27356E'),
-            'fill-l3':   ('#D6F5F0', '#16453F'),
-            'fill-l6':   ('#ECE6FE', '#3A2B69'),
-            'fill-l7':   ('#FAE3EE', '#54263D'),
-            'fill-err':  ('#FCE0E4', '#5C232B'),
-            'fill-warn': ('#FCEBD2', '#543914'),
-            'fill-node': ('#DCF4E4', '#1E452C'),
+            'fill-l4':      ('#E2E8FE', '#27356E'),
+            'fill-l3':      ('#D6F5F0', '#16453F'),
+            'fill-l6':      ('#ECE6FE', '#3A2B69'),
+            'fill-l7':      ('#FAE3EE', '#54263D'),
+            'fill-err':     ('#FCE0E4', '#5C232B'),
+            'fill-warn':    ('#FCEBD2', '#543914'),
+            'fill-node':    ('#DCF4E4', '#1E452C'),
+            'fill-heap':    ('#F5E4D5', '#4D3019'),
+            'fill-hot':     ('#FBE0EE', '#541F3B'),
+            'fill-orange':  ('#FCE4D7', '#592B16'),
+            'fill-cyan':    ('#D8F2FA', '#164152'),
+            'fill-emerald': ('#D8F5E9', '#164534'),
+            'fill-indigo':  ('#E3E5FC', '#282E66'),
+            'fill-magenta': ('#F4E2F8', '#4A2254'),
+            'fill-gold':    ('#FCF1CE', '#4D3B0F'),
+        },
+    },
+    # ── v6 Curated Palettes (Cloud, Developer Themes & Colorblind-Safe) ──
+    'cloud-vivid': {
+        'tokens': {
+            'paper': ('#F8FAFC', '#0F172A'),
+            'card':  ('#FFFFFF', '#1E293B'),
+            'bg':    ('#EEF2F7', '#090E1A'),
+            'ink':   ('#0F172A', '#F1F5F9'),
+            'muted': ('#475569', '#94A3B8'),
+            'line':  ('#CBD5E1', '#334155'),
+            'fill-soft': ('#F1F5F9', '#1E293B'),
+            'l4':      ('#1A56DB', '#60A5FA'),   # GCP blue
+            'l3':      ('#0D7A6F', '#2DD4BF'),   # analytics teal
+            'l6':      ('#7C3AED', '#C084FC'),   # AI violet
+            'l7':      ('#5B21B6', '#A78BFA'),   # AWS networking purple
+            'err':     ('#DC2626', '#F87171'),   # security red
+            'warn':    ('#B45309', '#FBBF24'),   # caution amber
+            'node':    ('#15803D', '#4ADE80'),   # healthy green
+            'heap':    ('#9A3412', '#FB923C'),   # disk rust
+            'hot':     ('#BE185D', '#F472B6'),   # cache hot pink
+            'orange':  ('#C2410C', '#FB923C'),   # AWS compute orange
+            'cyan':    ('#0369A1', '#38BDF8'),   # Azure sky cyan
+            'emerald': ('#047857', '#34D399'),   # AWS S3 emerald
+            'indigo':  ('#3730A3', '#818CF8'),   # AWS DB indigo
+            'magenta': ('#A21CAF', '#E879F9'),   # AWS integration magenta
+            'gold':    ('#A16207', '#FACC15'),   # billing / sticky gold
+        },
+        'fills': {
+            'fill-l4':      ('#DBEAFE', '#1E3A8A'),
+            'fill-l3':      ('#CCFBF1', '#134E4A'),
+            'fill-l6':      ('#F3E8FF', '#4C1D95'),
+            'fill-l7':      ('#EDE9FE', '#3B1E78'),
+            'fill-err':     ('#FEE2E2', '#7F1D1D'),
+            'fill-warn':    ('#FEF3C7', '#6B3410'),
+            'fill-node':    ('#DCFCE7', '#14532D'),
+            'fill-heap':    ('#FFEDD5', '#5C240E'),
+            'fill-hot':     ('#FCE7F3', '#6E143B'),
+            'fill-orange':  ('#FFEDD5', '#61250C'),
+            'fill-cyan':    ('#E0F2FE', '#0C4A6E'),
+            'fill-emerald': ('#D1FAE5', '#064E3B'),
+            'fill-indigo':  ('#E0E7FF', '#27236E'),
+            'fill-magenta': ('#FAE8FF', '#5E1369'),
+            'fill-gold':    ('#FEF9C3', '#5C3C09'),
+        },
+    },
+    'nord': {
+        'tokens': {
+            'paper': ('#ECEFF4', '#242933'),
+            'card':  ('#F7F9FC', '#2E3440'),
+            'bg':    ('#E5E9F0', '#1D222B'),
+            'ink':   ('#2E3440', '#ECEFF4'),
+            'muted': ('#4C566A', '#9AA5B8'),
+            'line':  ('#C2CAD8', '#434C5E'),
+            'fill-soft': ('#E5E9F0', '#343B4A'),
+            'l4':      ('#3B6699', '#81A1C1'),   # Nord Frost 3
+            'l3':      ('#236D6B', '#8FBCBB'),   # Nord Frost 0
+            'l6':      ('#834E7A', '#C892BD'),   # Nord Aurora purple
+            'l7':      ('#4F5D95', '#9AB0E0'),   # Nord Frost 4
+            'err':     ('#A63845', '#E07A85'),   # Nord Aurora red
+            'warn':    ('#9E6716', '#EBCB8B'),   # Nord Aurora yellow
+            'node':    ('#487842', '#A3BE8C'),   # Nord Aurora green
+            'heap':    ('#8F4F2D', '#D99771'),   # Nord Aurora rust
+            'hot':     ('#A33E68', '#E38AB0'),   # Arctic berry
+            'orange':  ('#A34824', '#D08770'),   # Nord Aurora orange
+            'cyan':    ('#26708A', '#88C0D0'),   # Nord Frost 1
+            'emerald': ('#2E785D', '#8AC7AF'),   # Boreal pine
+            'indigo':  ('#3F5494', '#8DA5E8'),   # Arctic indigo
+            'magenta': ('#8F428C', '#D694D2'),   # Aurora violet
+            'gold':    ('#7C5E12', '#EBCB8B'),   # Aurora gold
+        },
+        'fills': {
+            'fill-l4':      ('#D8E3F0', '#2E4057'),
+            'fill-l3':      ('#D7ECEB', '#274647'),
+            'fill-l6':      ('#ECDFEA', '#472E43'),
+            'fill-l7':      ('#DCE0F0', '#313954'),
+            'fill-err':     ('#F2D8DC', '#572830'),
+            'fill-warn':    ('#F5E8CE', '#4F3E1E'),
+            'fill-node':    ('#DDEBD8', '#2F452E'),
+            'fill-heap':    ('#F0DFD3', '#4D3021'),
+            'fill-hot':     ('#F2DAE5', '#4F2739'),
+            'fill-orange':  ('#F5DFD6', '#542F22'),
+            'fill-cyan':    ('#D6E9F0', '#25424D'),
+            'fill-emerald': ('#D6EBE3', '#244538'),
+            'fill-indigo':  ('#DAE0F2', '#2B3657'),
+            'fill-magenta': ('#EEDCEE', '#4A2948'),
+            'fill-gold':    ('#F5ECD0', '#4D3E1C'),
+        },
+    },
+    'catppuccin': {
+        'tokens': {
+            'paper': ('#EFF1F5', '#1E1E2E'),
+            'card':  ('#FAFBFD', '#26263A'),
+            'bg':    ('#E6E9EF', '#181825'),
+            'ink':   ('#2E3044', '#CDD6F4'),
+            'muted': ('#5C5F77', '#A6ADC8'),
+            'line':  ('#BCC0CC', '#45475A'),
+            'fill-soft': ('#E6E9EF', '#313244'),
+            'l4':      ('#195CE6', '#89B4FA'),   # Blue
+            'l3':      ('#126F74', '#94E2D5'),   # Teal
+            'l6':      ('#7E36D6', '#CBA6F7'),   # Mauve
+            'l7':      ('#5C52C7', '#B4BEFE'),   # Lavender
+            'err':     ('#C7143A', '#F38BA8'),   # Red
+            'warn':    ('#B06500', '#F9E2AF'),   # Peach/Yellow
+            'node':    ('#2E7D22', '#A6E3A1'),   # Green
+            'heap':    ('#9A4E22', '#EBA0AC'),   # Maroon
+            'hot':     ('#BA3480', '#F5C2E7'),   # Pink
+            'orange':  ('#B34208', '#FAB387'),   # Peach
+            'cyan':    ('#04738C', '#89DCEB'),   # Sky
+            'emerald': ('#197A50', '#94E2B8'),   # Mint
+            'indigo':  ('#3649B8', '#99AAFF'),   # Sapphire
+            'magenta': ('#9C2FA8', '#E29CF0'),   # Orchid
+            'gold':    ('#835D04', '#F9E2AF'),   # Yellow
+        },
+        'fills': {
+            'fill-l4':      ('#D9E5FD', '#263866'),
+            'fill-l3':      ('#D4F0F0', '#1C4245'),
+            'fill-l6':      ('#E9DCFC', '#3E2861'),
+            'fill-l7':      ('#E2E0FA', '#302C5C'),
+            'fill-err':     ('#FAD7DF', '#5C2232'),
+            'fill-warn':    ('#FBE9C8', '#523B1B'),
+            'fill-node':    ('#D8F2D5', '#224524'),
+            'fill-heap':    ('#F5E0D5', '#4D2C26'),
+            'fill-hot':     ('#F9DBE9', '#572844'),
+            'fill-orange':  ('#FCE1D2', '#5C311E'),
+            'fill-cyan':    ('#D4EFF5', '#1B414D'),
+            'fill-emerald': ('#D4F2E4', '#1B4533'),
+            'fill-indigo':  ('#DCE1FA', '#262F61'),
+            'fill-magenta': ('#F2DCF8', '#4A2254'),
+            'fill-gold':    ('#FAF0CB', '#4D3D19'),
+        },
+    },
+    'tokyo-night': {
+        'tokens': {
+            'paper': ('#F4F5FA', '#1A1B26'),
+            'card':  ('#FFFFFF', '#24283B'),
+            'bg':    ('#E9EBF3', '#13141C'),
+            'ink':   ('#1E2235', '#C0CAF5'),
+            'muted': ('#565F89', '#8E99C7'),
+            'line':  ('#C3C9DE', '#3B4261'),
+            'fill-soft': ('#EAECEF', '#292E42'),
+            'l4':      ('#2959AA', '#7AA2F7'),   # Tokyo Blue
+            'l3':      ('#16756F', '#73DACA'),   # Tokyo Teal
+            'l6':      ('#6D43B8', '#BB9AF7'),   # Tokyo Purple
+            'l7':      ('#4B4BA6', '#9D7CD8'),   # Tokyo Violet
+            'err':     ('#B82644', '#F7768E'),   # Tokyo Red
+            'warn':    ('#9A6700', '#E0AF68'),   # Tokyo Amber
+            'node':    ('#3D7826', '#9ECE6A'),   # Tokyo Green
+            'heap':    ('#8F4E1E', '#E09B68'),   # Warm Copper
+            'hot':     ('#B52B75', '#F282C0'),   # Neon Pink
+            'orange':  ('#BA4E0A', '#FF9E64'),   # Tokyo Orange
+            'cyan':    ('#0F6D8F', '#7DCFFF'),   # Tokyo Cyan
+            'emerald': ('#197A54', '#73D9A6'),   # Tokyo Emerald
+            'indigo':  ('#384CB8', '#8DA2FA'),   # Electric Indigo
+            'magenta': ('#952FA8', '#DF85F0'),   # Neon Magenta
+            'gold':    ('#8C6B0A', '#E0AF68'),   # Tokyo Gold
+        },
+        'fills': {
+            'fill-l4':      ('#DCE5F7', '#24345C'),
+            'fill-l3':      ('#D4F0EC', '#1A403E'),
+            'fill-l6':      ('#E7DFFA', '#372859'),
+            'fill-l7':      ('#E1E1F7', '#2E2A54'),
+            'fill-err':     ('#F9D8DF', '#592331'),
+            'fill-warn':    ('#F7E9C8', '#4F3A1C'),
+            'fill-node':    ('#DFEFD5', '#2B4222'),
+            'fill-heap':    ('#F4E1D0', '#4A2D18'),
+            'fill-hot':     ('#F8D9E9', '#541F3D'),
+            'fill-orange':  ('#FCE1CE', '#592F1A'),
+            'fill-cyan':    ('#D4EEF8', '#1A3E52'),
+            'fill-emerald': ('#D5F0E4', '#1A4232'),
+            'fill-indigo':  ('#DCE1FA', '#26305E'),
+            'fill-magenta': ('#F1DCF7', '#472154'),
+            'fill-gold':    ('#F7ECC8', '#4A3918'),
+        },
+    },
+    'solarized': {
+        'tokens': {
+            'paper': ('#FDF6E3', '#002B36'),
+            'card':  ('#FFFDF5', '#073642'),
+            'bg':    ('#F3EBD3', '#00212B'),
+            'ink':   ('#073642', '#EEE8D5'),
+            'muted': ('#586E75', '#93A1A1'),
+            'line':  ('#CFC6AE', '#2E5661'),
+            'fill-soft': ('#EEE8D5', '#0B3E4B'),
+            'l4':      ('#1C6EA4', '#5CAEE0'),   # Sol Blue
+            'l3':      ('#1A7A71', '#4ECDC4'),   # Sol Cyan-Teal
+            'l6':      ('#5B5EA6', '#9CA0E6'),   # Sol Violet
+            'l7':      ('#6D4B9E', '#B494E3'),   # Deep Violet
+            'err':     ('#C22926', '#F27472'),   # Sol Red
+            'warn':    ('#946B00', '#E0B538'),   # Sol Yellow
+            'node':    ('#597500', '#A4C73E'),   # Sol Green
+            'heap':    ('#8C4F16', '#DB9D5E'),   # Warm Umber
+            'hot':     ('#B82B6B', '#F07EB2'),   # Sol Magenta
+            'orange':  ('#B84214', '#F0885B'),   # Sol Orange
+            'cyan':    ('#167580', '#4DC8D6'),   # Sol Cyan
+            'emerald': ('#1F7A4D', '#5CD49A'),   # Deep Green
+            'indigo':  ('#3B50A3', '#8BA0EB'),   # Sol Indigo
+            'magenta': ('#9C2B87', '#E37ED0'),   # Sol Orchid
+            'gold':    ('#8A6A00', '#E5BE49'),   # Sol Gold
+        },
+        'fills': {
+            'fill-l4':      ('#D8EAF5', '#103D57'),
+            'fill-l3':      ('#D5EFEB', '#0E4240'),
+            'fill-l6':      ('#E2E3F5', '#272952'),
+            'fill-l7':      ('#E7DFF5', '#31234D'),
+            'fill-err':     ('#F9D9D7', '#541E1D'),
+            'fill-warn':    ('#F7E9BD', '#47360A'),
+            'fill-node':    ('#E5EFC8', '#2E3D0B'),
+            'fill-heap':    ('#F3E0CB', '#452A12'),
+            'fill-hot':     ('#F7D8E6', '#4F1B33'),
+            'fill-orange':  ('#F9DDD0', '#522211'),
+            'fill-cyan':    ('#D4EEF2', '#0D3F47'),
+            'fill-emerald': ('#D5EFE2', '#10402A'),
+            'fill-indigo':  ('#DCE1F5', '#1F2B54'),
+            'fill-magenta': ('#F2DAF0', '#471B40'),
+            'fill-gold':    ('#F7EBC0', '#45350A'),
+        },
+    },
+    'forest': {
+        'tokens': {
+            'paper': ('#F5F7F2', '#111A14'),
+            'card':  ('#FCFDFB', '#18241C'),
+            'bg':    ('#E9EFE5', '#0B120D'),
+            'ink':   ('#17261C', '#E6F0E8'),
+            'muted': ('#4E6354', '#94AB9B'),
+            'line':  ('#C2D1C6', '#334739'),
+            'fill-soft': ('#E8F0E8', '#203025'),
+            'l4':      ('#286685', '#73BBE0'),   # Stream Blue
+            'l3':      ('#1B7865', '#62D1BA'),   # Fern Teal
+            'l6':      ('#734F8C', '#C09AD9'),   # Heather
+            'l7':      ('#4D5E8C', '#99ACD9'),   # Mountain Slate
+            'err':     ('#B83735', '#ED7B79'),   # Berry Red
+            'warn':    ('#9E6B12', '#E8B858'),   # Amber Leaf
+            'node':    ('#24753A', '#6BD487'),   # Pine Green
+            'heap':    ('#854D22', '#D99E6E'),   # Cedar Bark
+            'hot':     ('#A83464', '#EB84AE'),   # Wild Rose
+            'orange':  ('#BA4E1A', '#F09769'),   # Terracotta
+            'cyan':    ('#1B7387', '#68CCE3'),   # Creek Cyan
+            'emerald': ('#147A4B', '#5AD99D'),   # Moss Emerald
+            'indigo':  ('#3D4E99', '#91A2EB'),   # Dusk Indigo
+            'magenta': ('#8F388A', '#D98AD4'),   # Woodland Plum
+            'gold':    ('#8A6A0C', '#E8C65E'),   # Sunlit Ochre
+        },
+        'fills': {
+            'fill-l4':      ('#D7E8F2', '#183B4D'),
+            'fill-l3':      ('#D3EFE9', '#134037'),
+            'fill-l6':      ('#E9E0F0', '#392847'),
+            'fill-l7':      ('#DFE4F2', '#26304A'),
+            'fill-err':     ('#F6D8D7', '#54201F'),
+            'fill-warn':    ('#F6E8C7', '#4D360E'),
+            'fill-node':    ('#D3EED9', '#174023'),
+            'fill-heap':    ('#F0E0D1', '#452B16'),
+            'fill-hot':     ('#F5D8E4', '#4D1D32'),
+            'fill-orange':  ('#F7DFD2', '#522613'),
+            'fill-cyan':    ('#D3ECF2', '#133C47'),
+            'fill-emerald': ('#D0F0E0', '#10402A'),
+            'fill-indigo':  ('#DCE0F5', '#212A52'),
+            'fill-magenta': ('#EEDCEB', '#451E43'),
+            'fill-gold':    ('#F5EBC7', '#47370D'),
+        },
+    },
+    'okabe-ito': {
+        # Scientific colorblind-safe palette (Okabe & Ito) tuned for WCAG AA in Light & Dark
+        'tokens': {
+            'paper': ('#F7F8FA', '#12151C'),
+            'card':  ('#FFFFFF', '#1A1F29'),
+            'bg':    ('#ECEFF4', '#0B0D12'),
+            'ink':   ('#11161F', '#EDF1F7'),
+            'muted': ('#525D70', '#9AA6BA'),
+            'line':  ('#C2CAD6', '#384152'),
+            'fill-soft': ('#EDF0F5', '#232936'),
+            'l4':      ('#005A9C', '#56B4E9'),   # Okabe Blue / Sky
+            'l3':      ('#007A5E', '#3DD1A9'),   # Okabe Bluish Green
+            'l6':      ('#9E4A7D', '#E096C2'),   # Okabe Reddish Purple
+            'l7':      ('#2B4C8C', '#7FA4EB'),   # Deep Navy
+            'err':     ('#B53A00', '#F07F4D'),   # Okabe Vermilion
+            'warn':    ('#9E6300', '#E69F00'),   # Okabe Orange-Amber
+            'node':    ('#007855', '#36CC9F'),   # Okabe Teal-Green
+            'heap':    ('#7D4E1D', '#D49E66'),   # Earth Ochre
+            'hot':     ('#A63D78', '#E88AC0'),   # Reddish Magenta
+            'orange':  ('#B85500', '#F2A33C'),   # Okabe Orange
+            'cyan':    ('#006E9C', '#56B4E9'),   # Okabe Sky Blue
+            'emerald': ('#007D5C', '#3ED4AC'),   # Bluish Emerald
+            'indigo':  ('#004D8C', '#69A8E8'),   # Deep Okabe Blue
+            'magenta': ('#94437A', '#DE8EC4'),   # Okabe Purple
+            'gold':    ('#876C00', '#F0E442'),   # Okabe Yellow
+        },
+        'fills': {
+            'fill-l4':      ('#D2E6F7', '#113757'),
+            'fill-l3':      ('#CEF0E6', '#0D4034'),
+            'fill-l6':      ('#F3DFEB', '#4A243C'),
+            'fill-l7':      ('#D9E3F5', '#1C2E52'),
+            'fill-err':     ('#F9DCD0', '#54210B'),
+            'fill-warn':    ('#F8E6C4', '#4D330A'),
+            'fill-node':    ('#CEEFE4', '#0D3F30'),
+            'fill-heap':    ('#EFE0CF', '#422B14'),
+            'fill-hot':     ('#F5DCEB', '#4D1F3B'),
+            'fill-orange':  ('#FAE2C8', '#542A0A'),
+            'fill-cyan':    ('#CFEAFA', '#0E3C52'),
+            'fill-emerald': ('#CDF0E7', '#0D4033'),
+            'fill-indigo':  ('#D2E3F5', '#103052'),
+            'fill-magenta': ('#F2DDEB', '#47213B'),
+            'fill-gold':    ('#F7F0C4', '#473B0A'),
         },
     },
 }
@@ -270,7 +637,9 @@ def remap_exca_palette(els, pal):
 SPEC_TOP_KEYS = frozenset({
     '$schema', '_', 'title', 'caption', 'strategy', 'source',
     'elements', 'extends', 'remove', 'dimBase',
-    'style', 'target', 'iconStyle', 'palette',
+    'style', 'target', 'iconStyle', 'palette', 'colorMode', 'canvasBg', 'variant',
+    'surface', 'elevation', 'fontPreset',
+    'autoLegend', 'header', 'footer',
     'elbow', 'corner', 'autoRoute', 'autoSpread', 'jumps',
     'transparent', 'frameless', 'standaloneSvg',
     'layout', 'layoutGap', 'layoutRankGap', 'layoutAlign',
@@ -288,6 +657,9 @@ COMMON_KEYS = frozenset({
     'color', 'fill', 'fillStyle', 'textColor', 'weight', 'dashed', 'dotted', 'rough', 'opacity', 'sharp',
     'under', 'ghost', 'panel', 'chart', 'text', 'sub', 'size', 'align', 'valign',
     'icon', 'logo', 'iconStyle', 'iconPos', 'iconSize', 'tag', 'tags', 'labelPos', 'step',
+    'shadow', 'variant', 'subColor',
+    'surface', 'elevation', 'glow', 'ribbon', 'fontWeight',
+    'statusDot', 'badgePos', 'metrics', 'tech', 'ports', 'replicas', 'colSpan', 'rowSpan',
     'link', 'tooltip',
 }) | RELATIVE_KEYS
 
@@ -302,8 +674,9 @@ TYPE_KEYS: dict[str, frozenset[str]] = {
     'line': COMMON_KEYS | {'points', 'closed', 'smooth', 'corner', 'elbow'},
     'arrow': COMMON_KEYS | {
         'from', 'to', 'points', 'fromSide', 'toSide', 'fromAt', 'toAt',
-        'route', 'shift', 'bend', 'smooth', 'corner', 'elbow', 'clearance',
+        'route', 'shift', 'bend', 'tension', 'smooth', 'corner', 'elbow', 'clearance',
         'head', 'tail', 'both', 'barGap',
+        'edgeKind', 'traffic',
         'labelAt', 'labelDx', 'labelDy', 'labelColor', 'labelStyle',
         'step', 'edgeBadge', 'stepAt', 'badgeAt', 'stepColor', 'stepSize',
         'pill', 'protocol', 'pillFill', 'pillColor', 'pillAt', 'pillDx', 'pillDy', 'pillSize',
@@ -311,17 +684,26 @@ TYPE_KEYS: dict[str, frozenset[str]] = {
     },
     'fanout': COMMON_KEYS | {
         'from', 'to', 'dir', 'side', 'fromAt', 'toAt', 'shift', 'corner', 'elbow', 'head', 'labelColor', 'labelDx', 'labelDy',
+        'edgeKind', 'traffic', 'busStyle',
         'step', 'stepColor', 'pill', 'protocol', 'pillColor', 'pillFill', 'pillDx', 'pillDy', 'pillSize',
         'labelStyle', 'double',
     },
     'fanin': COMMON_KEYS | {
         'from', 'to', 'dir', 'side', 'fromAt', 'toAt', 'shift', 'corner', 'elbow', 'head', 'labelColor', 'labelDx', 'labelDy', 'labelAt',
+        'edgeKind', 'traffic', 'busStyle',
+        'step', 'stepColor', 'pill', 'protocol', 'pillColor', 'pillFill', 'pillDx', 'pillDy', 'pillSize',
+        'labelStyle', 'double',
+    },
+    'trunk': COMMON_KEYS | {
+        'from', 'to', 'dir', 'side', 'fromAt', 'toAt', 'shift', 'corner', 'elbow', 'head', 'labelColor', 'labelDx', 'labelDy', 'labelAt',
+        'edgeKind', 'traffic', 'busStyle',
         'step', 'stepColor', 'pill', 'protocol', 'pillColor', 'pillFill', 'pillDx', 'pillDy', 'pillSize',
         'labelStyle', 'double',
     },
     'pair': COMMON_KEYS | {
         'from', 'to', 'req', 'res', 'reqColor', 'resColor', 'reqDashed', 'resDashed', 'resWeight',
         'reqHead', 'resHead', 'reqStep', 'resStep', 'reqPill', 'resPill',
+        'edgeKind', 'traffic',
         'spread', 'curved', 'bend', 'fromSide', 'toSide', 'route', 'clearance', 'elbow', 'corner', 'double', 'jump', 'labelColor', 'labelStyle',
     },
     'callout': COMMON_KEYS | {'from', 'to', 'fromSide', 'toSide', 'fromAt', 'toAt', 'title', 'titleColor', 'corner', 'elbow', 'labelColor'},
@@ -378,7 +760,8 @@ TYPE_KEYS: dict[str, frozenset[str]] = {
     'ledger': COMMON_KEYS | {'kind'},
     'cluster': COMMON_KEYS | {'kind'},
     'bus': COMMON_KEYS | {'kind'},
-    'node': COMMON_KEYS | {'preset', 'kind', 'replicas', 'bolt', 'tiers', 'segments', 'items', 'n', 'mw', 'title'},
+    'node': COMMON_KEYS | {'preset', 'kind', 'provider', 'service', 'category', 'replicas', 'bolt', 'tiers', 'segments', 'items', 'n', 'mw', 'title'},
+    'cloudsvc': COMMON_KEYS | {'provider', 'service', 'kind', 'category'},
     # Phase P4 semantic & diagram primitives
     'c4': COMMON_KEYS | {'kind', 'tech', 'title', 'desc', 'badge', 'contains', 'padding', 'padX', 'padY', 'padTop', 'padBottom', 'padLeft', 'padRight', 'external'},
     'k8s': COMMON_KEYS | {'kind', 'title', 'replicas', 'contains', 'padding', 'padX', 'padY', 'padTop', 'padBottom', 'padLeft', 'padRight'},
@@ -397,23 +780,57 @@ TYPE_KEYS: dict[str, frozenset[str]] = {
     'trace': COMMON_KEYS | {'title', 'titleColor', 'spans', 'unit', 'totalMs', 'labelW', 'rowH'},
     'sankey': COMMON_KEYS | {'title', 'titleColor', 'nodes', 'flows', 'unit', 'nodeW'},
     'wireframe': COMMON_KEYS | {'device', 'title', 'titleColor', 'url', 'sections', 'blocks'},
+    # Phase P9C geometric shapes, 2.5D isostack, rich actors & comparison matrix
+    'hexagon': COMMON_KEYS | {'kind'},
+    'octagon': COMMON_KEYS | {'chamfer'},
+    'parallelogram': COMMON_KEYS | {'skew'},
+    'trapezoid': COMMON_KEYS | {'inset', 'inverted'},
+    'chevron': COMMON_KEYS | {'dir'},
+    'stadium': COMMON_KEYS,
+    'pill': COMMON_KEYS,
+    'cylinder': COMMON_KEYS | {'capRatio'},
+    'banner': COMMON_KEYS | {'both'},
+    'isostack': COMMON_KEYS | {'title', 'titleColor', 'layers', 'planeH', 'depth', 'gap', 'leaders', 'labelSize'},
+    'actor': COMMON_KEYS | {'role', 'kind'},
+    'comparison': COMMON_KEYS | {'title', 'titleColor', 'columns', 'cols', 'rows', 'cornerLabel', 'labelW', 'colW', 'rowH', 'headH'},
+    # Phase P10C AI & Systems Diagrams
+    'context_window': COMMON_KEYS | {'title', 'titleColor', 'segments', 'maxTokens'},
+    'packet': COMMON_KEYS | {'title', 'titleColor', 'fields', 'bitsPerRow', 'rowH'},
+    'radar': COMMON_KEYS | {'title', 'titleColor', 'r', 'rings', 'quadrants', 'blips', 'legend'},
+    'datastruct': COMMON_KEYS | {'title', 'titleColor', 'kind', 'nodes', 'links', 'items', 'levels', 'buckets', 'cellW', 'cellH', 'rowH', 'gapX', 'gapY', 'head', 'tail'},
+    'isoscene': COMMON_KEYS | {'title', 'titleColor', 'tileSize', 'planeGap', 'showGrid', 'planes', 'nodes', 'edges'},
 }
 
 VALID_SIDES = ('top', 'bottom', 'left', 'right')
 VALID_BUS_DIRS = ('right', 'left', 'down', 'up')
-VALID_ROUTES = ('auto', 'astar', 'hv', 'vh', 'hvh', 'vhv', 'u-top', 'u-bottom', 'u-left', 'u-right')
+VALID_ROUTES = ('auto', 'astar', 'hv', 'vh', 'hvh', 'vhv', 'u-top', 'u-bottom', 'u-left', 'u-right', 'spline', 'cubic')
 VALID_FILL_STYLES = ('solid', 'hachure', 'cross-hatch')
 VALID_ALIGNS = ('left', 'center', 'right')
 VALID_VALIGNS = ('top', 'middle', 'bottom')
 VALID_ICON_STYLES = ('brand', 'vector', 'none')
+VALID_COLOR_MODES = ('minimal', 'cloud', 'provider', 'tier')
+VALID_CANVAS_BGS = ('plain', 'dot-grid', 'grid', 'blueprint')
+VALID_VARIANTS = ('silhouette', 'tile', 'card', 'badge', 'iso')
+VALID_SURFACES = ('flat', 'gradient', 'glass')
+VALID_FONT_PRESETS = ('auto', 'sketch', 'technical', 'editorial', 'mono-tech')
+VALID_FONT_WEIGHTS = ('normal', 'regular', 'medium', 'semibold', 'bold', '400', '500', '600', '700')
+VALID_STATUS_DOTS = ('healthy', 'ok', 'up', 'active', 'degraded', 'warn', 'warning', 'slow', 'down', 'error', 'critical', 'failed', 'beta', 'preview', 'new', 'deprecated', 'idle', 'paused')
+VALID_BADGE_POS = ('corner', 'top-right', 'tr', 'none')
+VALID_DATASTRUCT_KINDS = ('btree', 'linked-list', 'ring-buffer', 'hash-table', 'lsm-levels')
+VALID_ACTOR_ROLES = ('user', 'developer', 'admin', 'bot', 'team', 'attacker')
+VALID_EDGE_KINDS = ('sync', 'async', 'stream', 'mtls', 'encrypted', 'realtime', 'replication', 'fallback', 'error')
+VALID_TRAFFIC_LEVELS = ('high', 'medium', 'low')
+VALID_AUTO_LEGEND = ('bottom', 'right')
+VALID_HEADER_KEYS = frozenset({'title', 'subtitle', 'badge', 'color', 'align'})
+VALID_FOOTER_KEYS = frozenset({'text', 'source', 'right', 'color'})
 VALID_ICON_POS = ('badge', 'top-right', 'top-left', 'bottom-right', 'bottom-left', 'tr', 'tl', 'br', 'bl', 'top', 'left')
 VALID_LABEL_POS = ('inside', 'below', 'above', 'left', 'right', 'center')
-VALID_LABEL_STYLES = ('plain', 'pill')
-VALID_LAYOUT_MODES = ('manual', 'dag-lr', 'dag-tb', 'dag-auto', 'radial', 'grid')
+VALID_LABEL_STYLES = ('plain', 'pill', 'auto-halo', 'halo')
+VALID_LAYOUT_MODES = ('manual', 'dag-lr', 'dag-tb', 'dag-auto', 'radial', 'grid', 'bento')
 VALID_LAYOUT_ALIGNS = ('center', 'start', 'end')
 VALID_LAYOUT_DICT_KEYS = frozenset({
     'mode', 'rankGap', 'nodeGap', 'pad', 'align', 'labelAwareGap',
-    'center', 'radius', 'ringGap', 'startAngle', 'cols', 'gapX', 'gapY',
+    'center', 'radius', 'ringGap', 'startAngle', 'cols', 'gapX', 'gapY', 'rowH', 'width',
 })
 VALID_C4_KINDS = ('person', 'system', 'container', 'component', 'external', 'boundary')
 VALID_K8S_KINDS = ('ingress', 'ing', 'svc', 'service', 'deployment', 'deploy', 'pod', 'statefulset', 'sts', 'pvc', 'secret', 'configmap', 'cm', 'cronjob', 'cj', 'namespace', 'ns')
@@ -424,7 +841,7 @@ VALID_LEGEND_KINDS = ('box', 'line', 'dashed', 'double', 'dot', 'icon')
 VALID_BUBBLE_TAILS = ('bl', 'br', 'tl', 'tr', 'left', 'right', 'top', 'bottom', 'thought')
 VALID_MINDMAP_LAYOUTS = ('radial', 'right', 'left')
 VALID_BAR_DIRS = ('vertical', 'horizontal', 'v', 'h', 'x', 'y')
-VALID_ANIMATE_MODES = ('flow', 'pulse', 'steps')
+VALID_ANIMATE_MODES = ('flow', 'pulse', 'steps', 'packets')
 VALID_STEP_OBJ_KEYS = frozenset({'title', 'notes', 'show', 'highlight', 'dim', 'hide', 'cumulative', 'replace'})
 VALID_MATRIX_QUADRANTS = ('tl', 'tr', 'bl', 'br')
 VALID_TRACE_STATUSES = ('ok', 'error', 'warn')
@@ -610,6 +1027,74 @@ def _collect_declared_ids(els, out_ids):
                             out_ids.add(sec_id)
                     elif eid:
                         out_ids.add(f'{eid}.{idx}')
+        elif t == 'isostack' and isinstance(e.get('layers'), list):
+            for idx, lay in enumerate(e['layers']):
+                if isinstance(lay, dict) and isinstance(lay.get('id'), str) and lay['id']:
+                    out_ids.add(lay['id'])
+                if eid:
+                    out_ids.add(f'{eid}.{idx}')
+        elif t == 'entity' and isinstance(e.get('fields'), list) and eid:
+            skip_f = {'pk', 'fk', 'uk', 'ix', 'idx', 'not', 'null', 'unique', 'key', 'primary', 'foreign'}
+            for idx, fstr in enumerate(e['fields']):
+                out_ids.add(f'{eid}.{idx}')
+                for tok in re.split(r'[\s,]+', str(fstr or '').strip()):
+                    cl = re.sub(r'^[*+#🔑•-]+|[:;()]+$', '', tok).strip()
+                    if cl and cl.lower() not in skip_f and re.match(r'^[A-Za-z_][A-Za-z0-9_.-]*$', cl):
+                        out_ids.add(f'{eid}.{cl}')
+                        break
+        elif t == 'context_window' and isinstance(e.get('segments'), list) and eid:
+            for idx, seg in enumerate(e['segments']):
+                out_ids.add(f'{eid}.{idx}')
+                if isinstance(seg, dict) and isinstance(seg.get('id'), str) and seg['id']:
+                    out_ids.add(f"{eid}.{seg['id']}")
+        elif t == 'packet' and isinstance(e.get('fields'), list) and eid:
+            for idx, fld in enumerate(e['fields']):
+                out_ids.add(f'{eid}.{idx}')
+                if isinstance(fld, dict) and isinstance(fld.get('id'), str) and fld['id']:
+                    out_ids.add(f"{eid}.{fld['id']}")
+        elif t == 'radar' and isinstance(e.get('blips'), list) and eid:
+            for idx, bl in enumerate(e['blips']):
+                out_ids.add(f'{eid}.{idx}')
+                if isinstance(bl, dict) and isinstance(bl.get('id'), str) and bl['id']:
+                    out_ids.add(f"{eid}.{bl['id']}")
+        elif t == 'datastruct' and eid:
+            for idx, nd in enumerate(e.get('nodes') or []):
+                if isinstance(nd, dict) and isinstance(nd.get('id'), str) and nd['id']:
+                    out_ids.add(f"{eid}.{nd['id']}")
+                out_ids.add(f'{eid}.{idx}')
+            for idx, lv in enumerate(e.get('levels') or []):
+                if isinstance(lv, dict) and isinstance(lv.get('id'), str) and lv['id']:
+                    out_ids.add(f"{eid}.{lv['id']}")
+                out_ids.add(f'{eid}.L{idx}')
+            for idx in range(len(e.get('items') or [])):
+                out_ids.add(f'{eid}.{idx}')
+        elif t == 'isoscene':
+            for nd in (e.get('nodes') or []):
+                if isinstance(nd, dict) and isinstance(nd.get('id'), str) and nd['id']:
+                    nid = nd['id']
+                    out_ids.add(nid)
+                    if eid:
+                        out_ids.add(f'{eid}.{nid}')
+        # Register named ports sub-anchors (`nodeId:portId`) on any element with `ports`
+        if eid and e.get('ports') and t != 'uml':
+            pcfg = e['ports']
+            if isinstance(pcfg, dict):
+                for _sd in ('left', 'right', 'top', 'bottom'):
+                    for it in (pcfg.get(_sd) or []):
+                        if isinstance(it, dict):
+                            for k in ('id', 'name', 'label'):
+                                v = it.get(k)
+                                if isinstance(v, str) and v.strip():
+                                    out_ids.add(f'{eid}:{v.strip()}')
+                        elif isinstance(it, str) and it.strip():
+                            out_ids.add(f'{eid}:{it.strip()}')
+            elif isinstance(pcfg, list):
+                for it in pcfg:
+                    if isinstance(it, dict):
+                        for k in ('id', 'name', 'label'):
+                            v = it.get(k)
+                            if isinstance(v, str) and v.strip():
+                                out_ids.add(f'{eid}:{v.strip()}')
 
 
 def validate_spec(spec, ve_mod, strict_keys=False, base_dir=None, libs=None):
@@ -635,6 +1120,42 @@ def validate_spec(spec, ve_mod, strict_keys=False, base_dir=None, libs=None):
         errors.append(f"target '{spec['target']}' is invalid (use: {' '.join(ve_mod.TARGETS)}).{_suggest(spec['target'], ve_mod.TARGETS)}")
     if spec.get('iconStyle') is not None and spec['iconStyle'] not in VALID_ICON_STYLES:
         errors.append(f"iconStyle '{spec['iconStyle']}' is invalid (use: {' '.join(VALID_ICON_STYLES)}).{_suggest(spec['iconStyle'], VALID_ICON_STYLES)}")
+    if spec.get('colorMode') is not None and spec['colorMode'] not in VALID_COLOR_MODES:
+        errors.append(f"colorMode '{spec['colorMode']}' is invalid (use: {' '.join(VALID_COLOR_MODES)}).{_suggest(spec['colorMode'], VALID_COLOR_MODES)}")
+    if spec.get('canvasBg') is not None and spec['canvasBg'] not in VALID_CANVAS_BGS:
+        errors.append(f"canvasBg '{spec['canvasBg']}' is invalid (use: {' '.join(VALID_CANVAS_BGS)}).{_suggest(spec['canvasBg'], VALID_CANVAS_BGS)}")
+    if spec.get('variant') is not None and spec['variant'] not in VALID_VARIANTS:
+        errors.append(f"variant '{spec['variant']}' is invalid (use: {' '.join(VALID_VARIANTS)}).{_suggest(spec['variant'], VALID_VARIANTS)}")
+    if spec.get('surface') is not None and spec['surface'] not in VALID_SURFACES:
+        errors.append(f"surface '{spec['surface']}' is invalid (use: {' '.join(VALID_SURFACES)}).{_suggest(spec['surface'], VALID_SURFACES)}")
+    if spec.get('elevation') is not None:
+        ev_v = spec['elevation']
+        if not isinstance(ev_v, bool) and (not isinstance(ev_v, int) or not (0 <= ev_v <= 3)):
+            errors.append(f"elevation '{ev_v}' is invalid (use: 0 1 2 3 or boolean).")
+    if spec.get('fontPreset') is not None and spec['fontPreset'] not in VALID_FONT_PRESETS:
+        errors.append(f"fontPreset '{spec['fontPreset']}' is invalid (use: {' '.join(VALID_FONT_PRESETS)}).{_suggest(spec['fontPreset'], VALID_FONT_PRESETS)}")
+    aleg_v = spec.get('autoLegend')
+    if aleg_v is not None and not isinstance(aleg_v, bool):
+        if not isinstance(aleg_v, str) or aleg_v not in VALID_AUTO_LEGEND:
+            errors.append(f"autoLegend '{aleg_v}' is invalid (use: true false bottom right).{_suggest(aleg_v, VALID_AUTO_LEGEND)}")
+    hdr_v = spec.get('header')
+    if hdr_v is not None:
+        if isinstance(hdr_v, dict):
+            for hk in hdr_v:
+                if hk not in VALID_HEADER_KEYS:
+                    msg = f"header.{hk}: unknown key '{hk}'.{_suggest(hk, VALID_HEADER_KEYS)}"
+                    (errors if strict_keys else warnings).append(msg)
+        elif not isinstance(hdr_v, str):
+            errors.append(f"header must be a string or object, got {type(hdr_v).__name__}")
+    ftr_v = spec.get('footer')
+    if ftr_v is not None:
+        if isinstance(ftr_v, dict):
+            for fk in ftr_v:
+                if fk not in VALID_FOOTER_KEYS:
+                    msg = f"footer.{fk}: unknown key '{fk}'.{_suggest(fk, VALID_FOOTER_KEYS)}"
+                    (errors if strict_keys else warnings).append(msg)
+        elif not isinstance(ftr_v, str):
+            errors.append(f"footer must be a string or object, got {type(ftr_v).__name__}")
     if spec.get('strategy') is not None and spec['strategy'] not in ve_mod.STRATEGIES:
         errors.append(f"strategy '{spec['strategy']}' is invalid.{_suggest(spec['strategy'], ve_mod.STRATEGIES)}")
     pal_v = spec.get('palette')
@@ -748,8 +1269,11 @@ def validate_spec(spec, ve_mod, strict_keys=False, base_dir=None, libs=None):
         return errors, warnings
 
     all_types = set(ve_mod.GOC) | set(ve_mod.MACRO)
-    color_tokens = set(ve_mod.MAU) | set(ve_mod.LIT) | {'code-fg'}
-    fill_tokens = {'soft', 'code', 'ink'} | {k[5:] for k in T.FILL_LIGHT} | set(ve_mod.LIT)
+    color_aliases = getattr(ve_mod, 'COLOR_ALIASES', {})
+    base_fills = {'soft', 'code', 'ink'} | {k[5:] for k in T.FILL_LIGHT} | set(ve_mod.LIT)
+    fill_aliases = {k for k, v in color_aliases.items() if v in base_fills}
+    color_tokens = set(ve_mod.MAU) | set(ve_mod.LIT) | set(color_aliases) | {'code-fg'}
+    fill_tokens = base_fills | fill_aliases
     head_tokens = set(ve_mod.HEAD)
     zone_tokens = set(VLAY.ZONE_STYLES)
     preset_tokens = set(VC.PRESETS) | set(VC.PRESET_ALIASES)
@@ -769,9 +1293,9 @@ def validate_spec(spec, ve_mod, strict_keys=False, base_dir=None, libs=None):
     _collect_declared_ids(els or [], declared_ids)
     has_extends = bool(spec.get('extends'))
     lay_mode = lay_v.get('mode', 'dag-lr') if isinstance(lay_v, dict) else (lay_v if isinstance(lay_v, str) else 'manual')
-    has_dag_layout = lay_mode in ('dag-lr', 'dag-tb', 'dag-auto', 'radial', 'grid')
+    has_dag_layout = lay_mode in ('dag-lr', 'dag-tb', 'dag-auto', 'radial', 'grid', 'bento')
     _COORDS_OPTIONAL_TYPES = frozenset({
-        'arrow', 'line', 'fanout', 'fanin', 'pair', 'callout',
+        'arrow', 'line', 'fanout', 'fanin', 'trunk', 'pair', 'callout',
         'group', 'boundary', 'anchor', 'donut', 'brace', 'bubble',
     })
     _AUTO_POS_KEYS = (
@@ -875,7 +1399,7 @@ def validate_spec(spec, ve_mod, strict_keys=False, base_dir=None, libs=None):
                 errors.append(f"{path} (t='{t}'): {sk}='{e[sk]}' is invalid.{_suggest(e[sk], VALID_SIDES)}")
         if e.get('route') is not None and e['route'] not in VALID_ROUTES:
             errors.append(f"{path} (t='{t}'): route='{e['route']}' is invalid.{_suggest(e['route'], VALID_ROUTES)}")
-        if t in ('arrow', 'fanout', 'fanin', 'note'):
+        if t in ('arrow', 'fanout', 'fanin', 'trunk', 'note'):
             for hk in ('head', 'tail'):
                 hv = e.get(hk)
                 if hv is not None:
@@ -887,7 +1411,7 @@ def validate_spec(spec, ve_mod, strict_keys=False, base_dir=None, libs=None):
                 if hv is not None:
                     if not isinstance(hv, str) or hv not in head_tokens:
                         errors.append(f"{path} (t='pair'): {hk}='{hv}' is invalid.{_suggest(hv, head_tokens)}")
-        if t in ('fanout', 'fanin') and e.get('dir') is not None and e['dir'] not in VALID_BUS_DIRS:
+        if t in ('fanout', 'fanin', 'trunk') and e.get('dir') is not None and e['dir'] not in VALID_BUS_DIRS:
             errors.append(f"{path} (t='{t}'): dir='{e['dir']}' is invalid.{_suggest(e['dir'], VALID_BUS_DIRS)}")
         if e.get('zone') is not None and e['zone'] not in zone_tokens:
             errors.append(f"{path} (t='{t}'): zone='{e['zone']}' is invalid.{_suggest(e['zone'], zone_tokens)}")
@@ -897,6 +1421,47 @@ def validate_spec(spec, ve_mod, strict_keys=False, base_dir=None, libs=None):
             errors.append(f"{path} (t='{t}'): iconPos='{e['iconPos']}' is invalid.{_suggest(e['iconPos'], VALID_ICON_POS)}")
         if e.get('labelStyle') is not None and e['labelStyle'] not in VALID_LABEL_STYLES:
             errors.append(f"{path} (t='{t}'): labelStyle='{e['labelStyle']}' is invalid.{_suggest(e['labelStyle'], VALID_LABEL_STYLES)}")
+        if e.get('edgeKind') is not None:
+            ek_v = str(e['edgeKind']).strip().lower()
+            if ek_v not in VALID_EDGE_KINDS:
+                errors.append(f"{path} (t='{t}'): edgeKind='{e['edgeKind']}' is invalid.{_suggest(e['edgeKind'], VALID_EDGE_KINDS)}")
+        if e.get('traffic') is not None:
+            tr_v = str(e['traffic']).strip().lower()
+            if tr_v not in VALID_TRAFFIC_LEVELS:
+                errors.append(f"{path} (t='{t}'): traffic='{e['traffic']}' is invalid.{_suggest(e['traffic'], VALID_TRAFFIC_LEVELS)}")
+        if e.get('surface') is not None:
+            sf_v = str(e['surface']).strip().lower()
+            if sf_v not in VALID_SURFACES:
+                errors.append(f"{path} (t='{t}'): surface='{e['surface']}' is invalid.{_suggest(e['surface'], VALID_SURFACES)}")
+        if e.get('elevation') is not None:
+            ev_v = e['elevation']
+            if not isinstance(ev_v, bool) and (not isinstance(ev_v, int) or not (0 <= ev_v <= 3)):
+                errors.append(f"{path} (t='{t}'): elevation='{ev_v}' is invalid (use: 0 1 2 3 or boolean).")
+        if e.get('glow') is not None and not isinstance(e['glow'], bool):
+            _check_color(e['glow'], 'glow', f"{path} (t='{t}')")
+        if e.get('fontWeight') is not None:
+            fw_v = str(e['fontWeight']).strip().lower()
+            if fw_v not in VALID_FONT_WEIGHTS:
+                errors.append(f"{path} (t='{t}'): fontWeight='{e['fontWeight']}' is invalid.{_suggest(e['fontWeight'], VALID_FONT_WEIGHTS)}")
+        if e.get('ribbon') is not None:
+            rb_v = e['ribbon']
+            if isinstance(rb_v, dict):
+                if rb_v.get('color') is not None:
+                    _check_color(rb_v['color'], 'ribbon.color', f"{path} (t='{t}')")
+            elif not isinstance(rb_v, str):
+                errors.append(f"{path} (t='{t}'): ribbon must be a string or object")
+        if e.get('badgePos') is not None:
+            bp_v = str(e['badgePos']).strip().lower()
+            if bp_v not in VALID_BADGE_POS:
+                errors.append(f"{path} (t='{t}'): badgePos='{e['badgePos']}' is invalid.{_suggest(e['badgePos'], VALID_BADGE_POS)}")
+        if t == 'datastruct' and e.get('kind') is not None:
+            dk = str(e['kind']).strip().lower()
+            if dk not in VALID_DATASTRUCT_KINDS:
+                errors.append(f"{path} (t='datastruct'): kind='{e['kind']}' is invalid.{_suggest(e['kind'], VALID_DATASTRUCT_KINDS)}")
+        if e.get('statusDot') is not None:
+            sd_v = str(e['statusDot']).strip().lower()
+            if sd_v not in VALID_STATUS_DOTS and sd_v not in color_tokens:
+                errors.append(f"{path} (t='{t}'): statusDot='{e['statusDot']}' is invalid.{_suggest(e['statusDot'], VALID_STATUS_DOTS)}")
         if t == 'c4' and e.get('kind') is not None and str(e['kind']).lower() not in VALID_C4_KINDS:
             errors.append(f"{path} (t='c4'): kind='{e['kind']}' is invalid.{_suggest(e['kind'], VALID_C4_KINDS)}")
         if t == 'k8s' and e.get('kind') is not None and str(e['kind']).lower() not in VALID_K8S_KINDS:
@@ -1420,15 +1985,31 @@ def validate_spec(spec, ve_mod, strict_keys=False, base_dir=None, libs=None):
     return errors, warnings
 
 
+_SCHEMA_PARTS_CACHE: dict[tuple, tuple[list[str], ...]] = {}
+
+
 def generate_json_schema(ve_mod) -> dict:
     """Generate a Draft 2020-12 JSON Schema for diagram spec files (kept in sync with code)."""
-    color_tokens = sorted(set(ve_mod.MAU) | set(ve_mod.LIT) | {'code-fg'})
-    fill_tokens = sorted({'soft', 'code', 'ink'} | {k[5:] for k in T.FILL_LIGHT} | set(ve_mod.LIT))
-    all_types = sorted(set(ve_mod.GOC) | set(ve_mod.MACRO))
-    presets = sorted(set(VC.PRESETS) | set(VC.PRESET_ALIASES))
-    strategies = sorted(ve_mod.STRATEGIES)
-    zones = sorted(VLAY.ZONE_STYLES)
-    heads = sorted(ve_mod.HEAD)
+    color_aliases = getattr(ve_mod, 'COLOR_ALIASES', {})
+    ckey = (
+        id(ve_mod), len(ve_mod.MAU), len(color_aliases), len(ve_mod.GOC), len(ve_mod.MACRO),
+        len(VC.PRESETS), len(VC.PRESET_ALIASES), len(ve_mod.STRATEGIES), len(VLAY.ZONE_STYLES), len(ve_mod.HEAD),
+    )
+    parts = _SCHEMA_PARTS_CACHE.get(ckey)
+    if parts is None:
+        base_fills = {'soft', 'code', 'ink'} | {k[5:] for k in T.FILL_LIGHT} | set(ve_mod.LIT)
+        fill_aliases = {k for k, v in color_aliases.items() if v in base_fills}
+        parts = (
+            sorted(set(ve_mod.MAU) | set(ve_mod.LIT) | set(color_aliases) | {'code-fg'}),
+            sorted(base_fills | fill_aliases),
+            sorted(set(ve_mod.GOC) | set(ve_mod.MACRO)),
+            sorted(set(VC.PRESETS) | set(VC.PRESET_ALIASES)),
+            sorted(ve_mod.STRATEGIES),
+            sorted(VLAY.ZONE_STYLES),
+            sorted(ve_mod.HEAD),
+        )
+        _SCHEMA_PARTS_CACHE[ckey] = parts
+    color_tokens, fill_tokens, all_types, presets, strategies, zones, heads = (list(p) for p in parts)
 
     return {
         '$schema': 'https://json-schema.org/draft/2020-12/schema',
@@ -1450,6 +2031,53 @@ def generate_json_schema(ve_mod) -> dict:
             'style': {'type': 'string', 'enum': list(ve_mod.STYLES), 'default': 'sketch'},
             'target': {'type': 'string', 'enum': list(ve_mod.TARGETS), 'default': 'article'},
             'iconStyle': {'type': 'string', 'enum': list(VALID_ICON_STYLES), 'default': 'brand'},
+            'colorMode': {'type': 'string', 'enum': list(VALID_COLOR_MODES), 'default': 'minimal'},
+            'canvasBg': {'type': 'string', 'enum': list(VALID_CANVAS_BGS), 'default': 'plain'},
+            'variant': {'type': 'string', 'enum': list(VALID_VARIANTS), 'default': 'silhouette'},
+            'surface': {'type': 'string', 'enum': list(VALID_SURFACES), 'default': 'flat'},
+            'elevation': {'oneOf': [{'type': 'boolean'}, {'type': 'integer', 'minimum': 0, 'maximum': 3}], 'default': 0},
+            'fontPreset': {'type': 'string', 'enum': list(VALID_FONT_PRESETS), 'default': 'auto'},
+            'autoLegend': {
+                'description': 'Auto-generate a deduplicated legend from active colors, cloud roles, and edgeKinds.',
+                'oneOf': [
+                    {'type': 'boolean'},
+                    {'type': 'string', 'enum': list(VALID_AUTO_LEGEND)},
+                ],
+                'default': False,
+            },
+            'header': {
+                'description': 'Optional publication-grade title banner above the diagram.',
+                'oneOf': [
+                    {'type': 'string'},
+                    {
+                        'type': 'object',
+                        'additionalProperties': False,
+                        'properties': {
+                            'title': {'type': 'string'},
+                            'subtitle': {'type': 'string'},
+                            'badge': {'type': 'string'},
+                            'color': {'$ref': '#/$defs/color'},
+                            'align': {'type': 'string', 'enum': list(VALID_ALIGNS)},
+                        },
+                    },
+                ],
+            },
+            'footer': {
+                'description': 'Optional publication caption/source bar below the diagram.',
+                'oneOf': [
+                    {'type': 'string'},
+                    {
+                        'type': 'object',
+                        'additionalProperties': False,
+                        'properties': {
+                            'text': {'type': 'string'},
+                            'source': {'type': 'string'},
+                            'right': {'type': 'string'},
+                            'color': {'$ref': '#/$defs/color'},
+                        },
+                    },
+                ],
+            },
             'palette': {
                 'anyOf': [
                     {'type': 'string', 'enum': list(PALETTES)},
@@ -1485,6 +2113,8 @@ def generate_json_schema(ve_mod) -> dict:
                             'cols': {'type': 'integer', 'minimum': 1},
                             'gapX': {'type': 'number', 'minimum': 0},
                             'gapY': {'type': 'number', 'minimum': 0},
+                            'rowH': {'type': 'number', 'exclusiveMinimum': 0},
+                            'width': {'type': 'number', 'exclusiveMinimum': 0},
                         },
                     },
                 ],
@@ -1573,6 +2203,25 @@ def generate_json_schema(ve_mod) -> dict:
                     'logo': {'type': 'string'},
                     'iconStyle': {'type': 'string', 'enum': list(VALID_ICON_STYLES)},
                     'iconPos': {'type': 'string', 'enum': list(VALID_ICON_POS)},
+                    'variant': {'type': 'string', 'enum': list(VALID_VARIANTS)},
+                    'surface': {'type': 'string', 'enum': list(VALID_SURFACES)},
+                    'elevation': {'oneOf': [{'type': 'boolean'}, {'type': 'integer', 'minimum': 0, 'maximum': 3}]},
+                    'glow': {'oneOf': [{'type': 'boolean'}, {'$ref': '#/$defs/color'}]},
+                    'ribbon': {'oneOf': [{'type': 'string'}, {'type': 'object'}]},
+                    'statusDot': {'type': 'string'},
+                    'badgePos': {'type': 'string', 'enum': list(VALID_BADGE_POS)},
+                    'metrics': {'oneOf': [{'type': 'array'}, {'type': 'object'}]},
+                    'tech': {'oneOf': [{'type': 'string'}, {'type': 'array', 'items': {'type': 'string'}}]},
+                    'ports': {'oneOf': [{'type': 'object'}, {'type': 'array'}]},
+                    'replicas': {'oneOf': [{'type': 'integer', 'minimum': 1}, {'type': 'string'}]},
+                    'fontWeight': {'oneOf': [{'type': 'integer', 'enum': [400, 500, 600, 700]}, {'type': 'string', 'enum': list(VALID_FONT_WEIGHTS)}]},
+                    'shadow': {
+                        'oneOf': [
+                            {'type': 'boolean'},
+                            {'type': 'string', 'enum': ['soft', 'hard']},
+                        ],
+                    },
+                    'role': {'type': 'string', 'enum': list(VALID_ACTOR_ROLES)},
                     'zone': {'$ref': '#/$defs/zone'},
                     'from': {},
                     'to': {},
@@ -1583,6 +2232,8 @@ def generate_json_schema(ve_mod) -> dict:
                     'tail': {'oneOf': [{'$ref': '#/$defs/head'}, {'type': 'string', 'enum': list(VALID_BUBBLE_TAILS)}]},
                     'reqHead': {'$ref': '#/$defs/head'},
                     'resHead': {'$ref': '#/$defs/head'},
+                    'edgeKind': {'type': 'string', 'enum': list(VALID_EDGE_KINDS)},
+                    'traffic': {'type': 'string', 'enum': list(VALID_TRAFFIC_LEVELS)},
                     'labelStyle': {'type': 'string', 'enum': list(VALID_LABEL_STYLES)},
                     'rightOf': {'type': 'string'},
                     'leftOf': {'type': 'string'},

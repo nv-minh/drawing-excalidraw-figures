@@ -24,7 +24,8 @@ _MACRO_GAP_TYPES = ('row', 'col', 'flow', 'grid', 'legend', 'steps', 'sequence',
 _COMPOSITE_MACRO_TYPES = ('plot', 'sequence', 'swimlane', 'tree', 'flow', 'lanes', 'legend',
                           'grid', 'table', 'cells', 'steps', 'row', 'col', 'group',
                           'gantt', 'mindmap', 'bar', 'donut',
-                          'matrix', 'funnel', 'trace', 'sankey', 'wireframe')
+                          'matrix', 'funnel', 'trace', 'sankey', 'wireframe',
+                          'isostack', 'comparison')
 # Container macros that support auto-fit `contains: [...]`
 _CONTAINS_MACRO_TYPES = ('frame', 'cloudzone', 'k8s', 'state', 'c4')
 
@@ -37,25 +38,67 @@ ZONE_STYLES = {
     'region': {'color': 'l2', 'dashed': True},
     'az': {'color': 'l2', 'dashed': True, 'fill': 'soft'},
     'external': {'color': 'muted', 'dashed': True},
-    # Cloud provider zones (Phase P4)
-    'aws-account': {'color': 'heap', 'dashed': False},
-    'aws-vpc': {'color': 'node', 'dashed': False, 'fill': 'soft'},
-    'aws-az': {'color': 'l4', 'dashed': True, 'fill': 'soft'},
-    'gcp-project': {'color': 'l4', 'dashed': False},
-    'gcp-vpc': {'color': 'l3', 'dashed': True, 'fill': 'soft'},
-    'azure-vnet': {'color': 'l4', 'dashed': False, 'fill': 'soft'},
-    'k8s-namespace': {'color': 'l7', 'dashed': True, 'fill': 'soft'},
+    # Cloud provider zones (Phase P4 + Phase P9B hierarchical multi-cloud zones)
+    # AWS Hierarchy (9)
+    'aws-cloud':          {'color': 'ink',     'dashed': False},
+    'aws-account':        {'color': 'heap',    'dashed': False},
+    'aws-region':         {'color': 'l2',      'dashed': True},
+    'aws-vpc':            {'color': 'node',    'dashed': False, 'fill': 'soft'},
+    'aws-az':             {'color': 'l4',      'dashed': True,  'fill': 'soft'},
+    'aws-subnet-public':  {'color': 'emerald', 'dashed': False, 'fill': 'emerald'},
+    'aws-subnet-private': {'color': 'cyan',    'dashed': False, 'fill': 'cyan'},
+    'aws-asg':            {'color': 'orange',  'dashed': True},
+    'aws-sg':             {'color': 'err',     'dashed': True},
+    # GCP Hierarchy (7)
+    'gcp-org':            {'color': 'l4',      'dashed': False},
+    'gcp-project':        {'color': 'l4',      'dashed': False},
+    'gcp-region':         {'color': 'l2',      'dashed': True},
+    'gcp-vpc':            {'color': 'l3',      'dashed': True,  'fill': 'soft'},
+    'gcp-subnet':         {'color': 'l3',      'dashed': False, 'fill': 'soft'},
+    'gcp-zone':           {'color': 'l4',      'dashed': True,  'fill': 'soft'},
+    'gcp-gke-cluster':    {'color': 'indigo',  'dashed': True,  'fill': 'soft'},
+    # Azure Hierarchy (7)
+    'azure-tenant':       {'color': 'cyan',    'dashed': False},
+    'azure-subscription': {'color': 'cyan',    'dashed': False, 'fill': 'soft'},
+    'azure-rg':           {'color': 'l4',      'dashed': True},
+    'azure-region':       {'color': 'l2',      'dashed': True},
+    'azure-vnet':         {'color': 'l4',      'dashed': False, 'fill': 'soft'},
+    'azure-subnet':       {'color': 'cyan',    'dashed': True,  'fill': 'soft'},
+    'azure-nsg':          {'color': 'err',     'dashed': True},
+    # Kubernetes & Hybrid / Multi-Cloud (3)
+    'k8s-namespace':      {'color': 'l7',      'dashed': True,  'fill': 'soft'},
+    'onprem':             {'color': 'l2',      'dashed': False, 'fill': 'soft'},
+    'edge-pop':           {'color': 'l6',      'dashed': True,  'fill': 'soft'},
 }
 
 # Provider badge pill & optional default brand icon for Cloud Provider Zones
 CLOUD_ZONE_META = {
-    'aws-account': {'pill': 'AWS Account', 'icon': 'aws', 'color': 'heap', 'fill': 'heap'},
-    'aws-vpc': {'pill': 'AWS VPC', 'icon': 'aws', 'color': 'node', 'fill': 'node'},
-    'aws-az': {'pill': 'AWS AZ', 'icon': None, 'color': 'l4', 'fill': 'l4'},
-    'gcp-project': {'pill': 'GCP Project', 'icon': 'gcp', 'color': 'l4', 'fill': 'l4'},
-    'gcp-vpc': {'pill': 'GCP VPC', 'icon': 'gcp', 'color': 'l3', 'fill': 'l3'},
-    'azure-vnet': {'pill': 'Azure VNet', 'icon': 'azure', 'color': 'l4', 'fill': 'l4'},
-    'k8s-namespace': {'pill': 'k8s ns', 'icon': 'kubernetes', 'color': 'l7', 'fill': 'l7'},
+    'aws-cloud':          {'pill': 'AWS Cloud',      'icon': 'aws',        'color': 'orange',  'fill': 'orange'},
+    'aws-account':        {'pill': 'AWS Account',    'icon': 'aws',        'color': 'heap',    'fill': 'heap'},
+    'aws-region':         {'pill': 'AWS Region',     'icon': 'aws',        'color': 'l2',      'fill': 'l2'},
+    'aws-vpc':            {'pill': 'AWS VPC',        'icon': 'aws',        'color': 'node',    'fill': 'node'},
+    'aws-az':             {'pill': 'AWS AZ',         'icon': None,         'color': 'l4',      'fill': 'l4'},
+    'aws-subnet-public':  {'pill': 'Public Subnet',  'icon': None,         'color': 'emerald', 'fill': 'emerald'},
+    'aws-subnet-private': {'pill': 'Private Subnet', 'icon': None,         'color': 'cyan',    'fill': 'cyan'},
+    'aws-asg':            {'pill': 'Auto Scaling',   'icon': None,         'color': 'orange',  'fill': 'orange'},
+    'aws-sg':             {'pill': 'Security Group', 'icon': None,         'color': 'err',     'fill': 'err'},
+    'gcp-org':            {'pill': 'GCP Org',        'icon': 'gcp',        'color': 'l4',      'fill': 'l4'},
+    'gcp-project':        {'pill': 'GCP Project',    'icon': 'gcp',        'color': 'l4',      'fill': 'l4'},
+    'gcp-region':         {'pill': 'GCP Region',     'icon': 'gcp',        'color': 'l2',      'fill': 'l2'},
+    'gcp-vpc':            {'pill': 'GCP VPC',        'icon': 'gcp',        'color': 'l3',      'fill': 'l3'},
+    'gcp-subnet':         {'pill': 'GCP Subnet',     'icon': None,         'color': 'l3',      'fill': 'l3'},
+    'gcp-zone':           {'pill': 'GCP Zone',       'icon': None,         'color': 'l4',      'fill': 'l4'},
+    'gcp-gke-cluster':    {'pill': 'GKE Cluster',    'icon': 'kubernetes', 'color': 'indigo',  'fill': 'indigo'},
+    'azure-tenant':       {'pill': 'Azure Tenant',   'icon': 'azure',      'color': 'cyan',    'fill': 'cyan'},
+    'azure-subscription': {'pill': 'Subscription',   'icon': 'azure',      'color': 'cyan',    'fill': 'cyan'},
+    'azure-rg':           {'pill': 'Resource Group', 'icon': 'azure',      'color': 'l4',      'fill': 'l4'},
+    'azure-region':       {'pill': 'Azure Region',   'icon': 'azure',      'color': 'l2',      'fill': 'l2'},
+    'azure-vnet':         {'pill': 'Azure VNet',     'icon': 'azure',      'color': 'l4',      'fill': 'l4'},
+    'azure-subnet':       {'pill': 'Azure Subnet',   'icon': None,         'color': 'cyan',    'fill': 'cyan'},
+    'azure-nsg':          {'pill': 'Azure NSG',      'icon': None,         'color': 'err',     'fill': 'err'},
+    'k8s-namespace':      {'pill': 'k8s ns',         'icon': 'kubernetes', 'color': 'l7',      'fill': 'l7'},
+    'onprem':             {'pill': 'On-Premises',    'icon': None,         'color': 'l2',      'fill': 'l2'},
+    'edge-pop':           {'pill': 'Edge PoP',       'icon': None,         'color': 'l6',      'fill': 'l6'},
 }
 
 _CLOUDZONE_PROVIDER_MAP = {

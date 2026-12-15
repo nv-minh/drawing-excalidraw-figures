@@ -61,7 +61,7 @@ __all__ = [
     'render_steps',
 ]
 
-ANIMATE_MODES = ('flow', 'pulse', 'steps')
+ANIMATE_MODES = ('flow', 'pulse', 'steps', 'packets')
 ANIMATE_STYLE_ID = 've-animate-css'
 ANIMATE_COMMENT_MARKER = 've-animate-style'
 SVG_NS = 'http://www.w3.org/2000/svg'
@@ -72,13 +72,13 @@ ET.register_namespace('', SVG_NS)
 ET.register_namespace('xlink', XLINK_NS)
 
 # ───────────────────────── constants & regexes ─────────────────────────
-_CONNECTOR_TYPES = frozenset({'arrow', 'pair', 'fanout', 'fanin', 'callout'})
+_CONNECTOR_TYPES = frozenset({'arrow', 'pair', 'fanout', 'fanin', 'trunk', 'callout'})
 _CONTAINER_TYPES = frozenset({'frame', 'cloudzone', 'k8s', 'state', 'c4'})
 _NON_NODE_TYPES = frozenset({
-    'arrow', 'line', 'fanout', 'fanin', 'pair', 'callout',
+    'arrow', 'line', 'fanout', 'fanin', 'trunk', 'pair', 'callout',
     'frame', 'cloudzone', 'boundary', 'brace', 'legend', 'axis', 'span',
 })
-_ARROW_STEP_SCHEMA_TYPES = frozenset({'arrow', 'fanout', 'fanin'})
+_ARROW_STEP_SCHEMA_TYPES = frozenset({'arrow', 'fanout', 'fanin', 'trunk'})
 
 # Unicode circled numbers: ①..⑳ (\u2460..\u2473) and dingbat negative circled ❶..❿ (\u2776..\u277f)
 _CIRCLED_MAP: dict[str, int] = {}
@@ -1479,15 +1479,33 @@ def _group_into_visual_units(top_els: list[ET.Element]) -> list[list[ET.Element]
     return units
 
 
-def _build_animation_css(mode: str, duration_s: float, step_count: int) -> str:
+def _build_animation_css(mode: str, duration_s: float, step_count: int, packet_rules: list[str] | None = None) -> str:
     """Build XML-safe, token-safe, zero-hex pure CSS with mandatory `prefers-reduced-motion` guards."""
     dur = round(float(duration_s), 3)
     reduce_rule = (
         '@media (prefers-reduced-motion: reduce) {\n'
         '  .ve-anim-flow, .ve-anim-pulse { animation: none !important; }\n'
         '  .ve-anim-step { animation: none !important; opacity: 1 !important; }\n'
+        '  .ve-anim-pkt { animation: none !important; display: none !important; }\n'
         '}'
     )
+
+    if mode == 'packets':
+        rules_s = '\n'.join(packet_rules or ())
+        return (
+            '\n@keyframes ve-packet-move {\n'
+            '  0% { offset-distance: 0%; opacity: 0; }\n'
+            '  10% { opacity: 0.95; }\n'
+            '  90% { opacity: 0.95; }\n'
+            '  100% { offset-distance: 100%; opacity: 0; }\n'
+            '}\n'
+            '@media (prefers-reduced-motion: no-preference) {\n'
+            f'  .ve-anim-pkt {{ animation: ve-packet-move {dur:g}s linear infinite; }}\n'
+            f'  .ve-anim-pkt-b {{ animation-delay: {round(dur * 0.5, 3):g}s; }}\n'
+            f'{rules_s}\n'
+            '}\n'
+            f'{reduce_rule}\n'
+        )
 
     if mode == 'flow':
         return (
@@ -1579,11 +1597,15 @@ def animate_svg(
     if _local_tag(root) != 'svg':
         raise ValueError(f'Expected root <svg> element, got <{_local_tag(root)}>')
 
-    # Make operation 100% idempotent by removing prior animation style & classes first
+    # Make operation 100% idempotent by removing prior animation style, packet groups & classes first
     _remove_existing_anim_styles(root)
     _strip_ve_anim_classes(root)
+    for ch in list(root):
+        if 've-anim-pkt-grp' in _split_classes(ch):
+            root.remove(ch)
 
     effective_steps = max(0, int(step_count))
+    packet_rules: list[str] = []
 
     if mode == 'flow':
         # Primary pass: Excalidraw arrow groups (animate shaft child[0] ONLY so arrowheads stay solid)
@@ -1626,6 +1648,40 @@ def animate_svg(
                 if idx % 2 == 1:
                     _add_classes(el, 've-anim-pulse-alt')
 
+    elif mode == 'packets':
+        g_tag = f'{{{SVG_NS}}}g' if root.tag.startswith(f'{{{SVG_NS}}}') else 'g'
+        c_tag = f'{{{SVG_NS}}}circle' if root.tag.startswith(f'{{{SVG_NS}}}') else 'circle'
+        pkt_idx = 0
+
+        def _emit_packet_for(d_val: str, stroke_val: str, transform_val: str | None):
+            nonlocal pkt_idx
+            d_clean = re.sub(r'["\'<>\\;{}]', '', str(d_val or '')).strip()
+            if not d_clean:
+                return
+            fill_tok = stroke_val if (isinstance(stroke_val, str) and stroke_val.startswith('var(--')) else 'var(--l4)'
+            grp_attrs = {'class': 've-anim-pkt-grp'}
+            if transform_val:
+                grp_attrs['transform'] = transform_val
+            pkt_g = ET.SubElement(root, g_tag, grp_attrs)
+            cls_i = f've-anim-pkt-{pkt_idx}'
+            ET.SubElement(pkt_g, c_tag, {'r': '3.5', 'fill': fill_tok, 'class': f've-anim-pkt {cls_i}'})
+            ET.SubElement(pkt_g, c_tag, {'r': '2.8', 'fill': fill_tok, 'class': f've-anim-pkt ve-anim-pkt-b {cls_i}'})
+            packet_rules.append(f'  .{cls_i} {{ offset-path: path("{d_clean}"); }}')
+            pkt_idx += 1
+
+        for ch in list(root):
+            if _is_excalidraw_arrow_group(ch):
+                shaft_g = ch[0]
+                tf = shaft_g.attrib.get('transform') or ch.attrib.get('transform')
+                for p in shaft_g:
+                    if _is_stroke_only_path(p) and p.attrib.get('d'):
+                        _emit_packet_for(p.attrib['d'], p.attrib.get('stroke', 'var(--l4)'), tf)
+                        break
+        if pkt_idx == 0:
+            for el in list(root.iter()):
+                if _local_tag(el) == 'path' and _is_stroke_only_path(el) and el.attrib.get('d'):
+                    _emit_packet_for(el.attrib['d'], el.attrib.get('stroke', 'var(--l4)'), el.attrib.get('transform'))
+
     elif mode == 'steps':
         drawable = _collect_drawable_top_groups(root)
         units = _group_into_visual_units(drawable)
@@ -1641,7 +1697,7 @@ def animate_svg(
                 for el in unit:
                     _add_classes(el, 've-anim-step', f've-anim-step-{bucket + 1}')
 
-    css = _build_animation_css(mode, dur, effective_steps or 3)
+    css = _build_animation_css(mode, dur, effective_steps or 3, packet_rules=packet_rules)
     style_tag = f'{{{SVG_NS}}}style' if root.tag.startswith(f'{{{SVG_NS}}}') else 'style'
     style_el = ET.Element(style_tag, {'id': ANIMATE_STYLE_ID})
     style_el.text = css
