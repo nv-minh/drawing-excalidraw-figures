@@ -28,6 +28,14 @@ TOKENS = {
     # màu của khoá học không gộp được vào họ nào sẵn có
     'heap':      ('#96470C', '#D99456'),   # dữ liệu thật nằm trên đĩa
     'hot':       ('#BE1D72', '#F27BC4'),   # đường đi của query đang chạy
+    # màu mở rộng đa sắc (v6) — phân loại cloud (AWS / GCP / Azure) & visual hierarchy
+    # Mọi cặp đạt >= 4.5:1 trên --paper cả hai theme và cách mọi token LIGHT khác > 30 RGB.
+    'orange':    ('#B83D00', '#FF914D'),   # compute / serverless / AWS orange
+    'cyan':      ('#006B8F', '#42C8F0'),   # Azure / realtime streaming / edge
+    'emerald':   ('#0B7A4B', '#4AD998'),   # object storage (S3/GCS/Blob) / backup
+    'indigo':    ('#2F3FA8', '#889BFF'),   # relational & NoSQL DB / data warehouse
+    'magenta':   ('#9D24A8', '#DF78EB'),   # app integration (SQS/SNS/EventBridge/StepFn)
+    'gold':      ('#826000', '#F2C94C'),   # sticky notes / highlights / billing / SLA
 }
 
 LIGHT = {k: v[0] for k, v in TOKENS.items()}
@@ -113,8 +121,14 @@ FILL_TOKENS = {
     'fill-err':  ('#F4C3CD', '#843C4C'),
     'fill-warn': ('#F9E1BB', '#7D5C27'),
     'fill-node': ('#C5EDBF', '#1E411D'),
-    'fill-heap': ('#F5E3C6', '#4A3418'),
-    'fill-hot':  ('#F9D8EA', '#4A1D38'),
+    'fill-heap':    ('#F5E3C6', '#4A3418'),
+    'fill-hot':     ('#F9D8EA', '#4A1D38'),
+    'fill-orange':  ('#FDE2CC', '#592B0E'),
+    'fill-cyan':    ('#CCF0FA', '#0E3D4D'),
+    'fill-emerald': ('#CCF2E1', '#123F2B'),
+    'fill-indigo':  ('#DCE1FC', '#222B66'),
+    'fill-magenta': ('#F4D6F8', '#4D1A54'),
+    'fill-gold':    ('#FDF0C2', '#4D3A08'),
 }
 
 FILL_LIGHT = {k: v[0] for k, v in FILL_TOKENS.items()}
