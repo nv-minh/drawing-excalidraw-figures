@@ -2308,6 +2308,69 @@ def _fix_arrow_labels_and_routes(
                 working, cur_eval, gap_acts = rel_res
                 actions.extend(gap_acts)
 
+    # 5. Resolve arrow-arrow crossings (`ARROW_CROSS_ARROW`) via detour route / bend / shift, else `jump: True`
+    cross_ops: list[tuple[str | None, str | None, str | None, str | None]] = []
+    for d in list(cur_eval.diagnostics):
+        p = d.patch if isinstance(d.patch, dict) else None
+        if d.code == 'ARROW_CROSS_ARROW' and p is not None and p.get('op') == 'reroute' and p.get('other_from'):
+            cross_ops.append((
+                str(p['from']) if p.get('from') else None,
+                str(p['to']) if p.get('to') else None,
+                str(p['other_from']) if p.get('other_from') else None,
+                str(p['other_to']) if p.get('other_to') else None,
+            ))
+
+    for fa, fb, ofa, ofb in cross_ops:
+        still_cross = any(
+            d.code == 'ARROW_CROSS_ARROW'
+            and isinstance(d.patch, dict)
+            and d.patch.get('from') == fa and d.patch.get('to') == fb
+            and d.patch.get('other_from') == ofa and d.patch.get('other_to') == ofb
+            for d in cur_eval.diagnostics
+        )
+        if not still_cross:
+            continue
+        fixed_cr = False
+        for cand_from, cand_to in ((ofa, ofb), (fa, fb)):
+            if not cand_from or not cand_to:
+                continue
+            eidx = _find_arrow_entry_by_endpoints(cur_eval, cand_from, cand_to)
+            if eidx is None:
+                continue
+            trials_c: list[dict[str, Any]] = [
+                {'route': 'astar'},
+                {'route': 'u-top'},
+                {'route': 'u-bottom'},
+                {'bend': 48},
+                {'bend': -48},
+                {'jump': True},
+            ]
+            for tc in trials_c:
+                cand = copy.deepcopy(working)
+                c_ent = _collect_spec_entries(cand)[eidx]
+                old_map = {k: c_ent.elem.get(k) for k in tc}
+                if 'route' in tc:
+                    c_ent.elem.pop('bend', None)
+                    c_ent.elem.pop('shift', None)
+                elif 'bend' in tc:
+                    c_ent.elem.pop('route', None)
+                for k, v in tc.items():
+                    c_ent.elem[k] = v
+                c_eval = _evaluate_spec(cand, ctx=ctx, base_dir=base_dir)
+                if _is_strictly_better(cur_eval, c_eval):
+                    for k, v in tc.items():
+                        if old_map[k] != v:
+                            actions.append(FixAction(
+                                c_ent.target_label, k, old_map[k], v,
+                                f"resolve crossing between {fa}->{fb} and {ofa}->{ofb}",
+                                round_num,
+                            ))
+                    working, cur_eval = cand, c_eval
+                    fixed_cr = True
+                    break
+            if fixed_cr:
+                break
+
     return working, cur_eval, actions
 
 

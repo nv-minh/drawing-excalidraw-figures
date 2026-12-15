@@ -29,6 +29,7 @@ from ve_core import (
     _duong,
     _tuong_phan,
     _xuyen,
+    resolve_color_token,
     rong_chu,
 )
 import ve_metrics as _vm
@@ -375,7 +376,8 @@ def ngang_ve(e, *, style: str | None = None, ctx: RenderContext | None = None):
     In sketch mode, Nunito boxes are measured by Excalidraw but drawn in the narrower Patrick Hand:
     keep 0.88 of the box, anchored by align."""
     eff_style = style if style is not None else (ctx.style if ctx is not None else 'sketch')
-    if e.get('fontFamily') == 3 or eff_style != 'sketch':
+    is_hand = bool(_vc.STYLE_PRESETS.get(eff_style, {}).get('hand_font', eff_style == 'sketch'))
+    if e.get('fontFamily') == 3 or not is_hand:
         return e['x'], e['x'] + e['width']
     w = e['width'] * 0.88
     x = e['x'] + {'center': (e['width'] - w) / 2, 'right': e['width'] - w}.get(e.get('textAlign'), 0)
@@ -728,12 +730,19 @@ def soat(
         s1 = _sample_arrow_pts(p1, sp1)
         c1 = s1 is not p1
         n1 = len(s1) - 1
+        xs1 = [pt[0] for pt in s1]
+        ys1 = [pt[1] for pt in s1]
+        bb1 = (min(xs1), min(ys1), max(xs1), max(ys1))
         for idx2, a2, b2, p2, _d2, sp2 in ra[i + 1:]:
             if a1 is not None and a1 == a2 or a1 is not None and b1 == b2:
                 continue
             if idx2 in jumped1:
                 continue
             s2 = _sample_arrow_pts(p2, sp2)
+            xs2 = [pt[0] for pt in s2]
+            ys2 = [pt[1] for pt in s2]
+            if max(xs2) < bb1[0] or min(xs2) > bb1[2] or max(ys2) < bb1[1] or min(ys2) > bb1[3]:
+                continue
             c2 = s2 is not p2
             n2 = len(s2) - 1
             for k in range(n1):
@@ -764,7 +773,7 @@ def soat(
                 else:
                     continue
                 break
-    # 2g · two arrows run parallel on top of each other along a shared channel
+    # 2g · two arrows run parallel on top of each other along a shared channel (H, V, or diagonal/2.5D)
     for i, (idx1, a1, b1, p1, _d1, sp1) in enumerate(ra):
         if _is_curved_3pt(p1, sp1):
             continue
@@ -772,12 +781,15 @@ def soat(
         for k in range(len(p1) - 1):
             x0, y0 = float(p1[k][0]), float(p1[k][1])
             x1, y1 = float(p1[k + 1][0]), float(p1[k + 1][1])
-            if math.hypot(x1 - x0, y1 - y0) < 12.0:
+            L1 = math.hypot(x1 - x0, y1 - y0)
+            if L1 < 12.0:
                 continue
             if abs(y1 - y0) < 1.5:
-                segs1.append(('H', (y0 + y1) * 0.5, min(x0, x1), max(x0, x1)))
+                segs1.append(('H', (y0 + y1) * 0.5, min(x0, x1), max(x0, x1), x0, y0, (x1 - x0) / L1, (y1 - y0) / L1, L1))
             elif abs(x1 - x0) < 1.5:
-                segs1.append(('V', (x0 + x1) * 0.5, min(y0, y1), max(y0, y1)))
+                segs1.append(('V', (x0 + x1) * 0.5, min(y0, y1), max(y0, y1), x0, y0, (x1 - x0) / L1, (y1 - y0) / L1, L1))
+            else:
+                segs1.append(('D', 0.0, 0.0, L1, x0, y0, (x1 - x0) / L1, (y1 - y0) / L1, L1))
         if not segs1:
             continue
         for idx2, a2, b2, p2, _d2, sp2 in ra[i + 1:]:
@@ -787,28 +799,45 @@ def soat(
                 continue
             if sp1.get('bar') and sp2.get('bar'):
                 continue
+            share_end_diag = (
+                math.hypot(p1[0][0] - p2[0][0], p1[0][1] - p2[0][1]) < 10.0
+                or math.hypot(p1[-1][0] - p2[-1][0], p1[-1][1] - p2[-1][1]) < 10.0
+            )
             best_hit = None
             for m in range(len(p2) - 1):
                 x0, y0 = float(p2[m][0]), float(p2[m][1])
                 x1, y1 = float(p2[m + 1][0]), float(p2[m + 1][1])
-                if math.hypot(x1 - x0, y1 - y0) < 12.0:
+                L2 = math.hypot(x1 - x0, y1 - y0)
+                if L2 < 12.0:
                     continue
+                ux2, uy2 = (x1 - x0) / L2, (y1 - y0) / L2
                 if abs(y1 - y0) < 1.5:
                     ax2, c2, lo2, hi2 = 'H', (y0 + y1) * 0.5, min(x0, x1), max(x0, x1)
                 elif abs(x1 - x0) < 1.5:
                     ax2, c2, lo2, hi2 = 'V', (x0 + x1) * 0.5, min(y0, y1), max(y0, y1)
                 else:
-                    continue
-                for ax1, c1, lo1, hi1 in segs1:
+                    ax2, c2, lo2, hi2 = 'D', 0.0, 0.0, L2
+                for ax1, c1, lo1, hi1, sx1, sy1, ux1, uy1, sl1 in segs1:
                     if ax1 != ax2:
                         continue
-                    dist = abs(c1 - c2)
-                    if dist >= 8.0:
-                        continue
-                    ov = min(hi1, hi2) - max(lo1, lo2)
-                    if ov > 12.0:
-                        if best_hit is None or ov > best_hit[2]:
+                    if ax1 in ('H', 'V'):
+                        dist = abs(c1 - c2)
+                        if dist >= 8.0:
+                            continue
+                        ov = min(hi1, hi2) - max(lo1, lo2)
+                        if ov > 12.0 and (best_hit is None or ov > best_hit[2]):
                             best_hit = (ax1, dist, ov)
+                    else:
+                        if share_end_diag or abs(ux1 * uy2 - uy1 * ux2) > 0.08:
+                            continue
+                        dist = abs((x0 - sx1) * (-uy1) + (y0 - sy1) * ux1)
+                        if dist >= 7.0:
+                            continue
+                        t3 = (x0 - sx1) * ux1 + (y0 - sy1) * uy1
+                        t4 = (x1 - sx1) * ux1 + (y1 - sy1) * uy1
+                        ov = min(sl1, max(t3, t4)) - max(0.0, min(t3, t4))
+                        if ov > 14.0 and (best_hit is None or ov > best_hit[2]):
+                            best_hit = ('D', dist, ov)
             if best_hit is not None:
                 ax_h, dist_h, ov_h = best_hit
                 _add_warn(
@@ -1145,7 +1174,64 @@ def soat(
                         target_id=ai,
                         patch={'op': 'grow_gap', 'text_id': t.get('id'), 'actor': ai},
                     )
-    # 3d · an arrow's stroke runs through free text
+    # 3g · label pills or free text overlapping unrelated brand icons or 2.5D isometric prisms
+    def _visual_owner(eid: str) -> str:
+        s = str(eid or '')
+        if '~gly~nlab_' in s:
+            pref, rest = s.split('~gly~nlab_', 1)
+            return pref + '~n~' + rest
+        if '~n~' in s:
+            parts = s.split('~')
+            return '~'.join(parts[:3])
+        return s.split('~', 1)[0]
+
+    vis_icons = [e for e in conv if e['type'] == 'image' and float(e.get('width', 0)) > 0 and float(e.get('height', 0)) > 0]
+    iso_prisms = []
+    for e in conv:
+        eid = str(e.get('id', ''))
+        if e['type'] == 'line' and '~n~' in eid and ('~gly~body' in eid or '~gly~isol' in eid or '~gly~isor' in eid):
+            pts_p = e.get('points') or []
+            if len(pts_p) >= 3:
+                xs_p = [e['x'] + pt[0] for pt in pts_p]
+                ys_p = [e['y'] + pt[1] for pt in pts_p]
+                iso_prisms.append((eid, {'x': min(xs_p), 'y': min(ys_p), 'width': max(xs_p) - min(xs_p), 'height': max(ys_p) - min(ys_p)}))
+
+    pill_boxes = [
+        (e, by[e['containerId']])
+        for e in bound_texts
+        if e.get('containerId') in by and any(tag in str(e['containerId']) for tag in ('~gly~nlab_', '~gly~pl', '~gly~rib', '~gly~rep'))
+    ]
+    seen_vis = set()
+    for txt_el, box_el in pill_boxes:
+        bid = str(box_el.get('id', ''))
+        own_b = _visual_owner(bid)
+        for ic in vis_icons:
+            iid = str(ic.get('id', ''))
+            if own_b == _visual_owner(iid) or (bid, iid) in seen_vis:
+                continue
+            if giao(box_el, ic) > 12.0:
+                seen_vis.add((bid, iid))
+                _add_warn(
+                    'LABEL_COLLISION',
+                    f"label pill “{txt_el['text'][:22]}” overlaps icon '{iid}': reposition label or widen spacing",
+                    element_id=bid,
+                    target_id=iid,
+                    patch={'op': 'shift_label', 'text_id': bid, 'target_id': iid, 'visual_overlap': True},
+                )
+        for pid_p, pbox in iso_prisms:
+            if own_b == _visual_owner(pid_p) or (bid, _visual_owner(pid_p)) in seen_vis:
+                continue
+            if giao(box_el, pbox) > 36.0:
+                seen_vis.add((bid, _visual_owner(pid_p)))
+                _add_warn(
+                    'LABEL_COLLISION',
+                    f"label pill “{txt_el['text'][:22]}” overlaps 2.5D prism '{_visual_owner(pid_p)}': adjust tileSize/planeGap or label slot",
+                    element_id=bid,
+                    target_id=_visual_owner(pid_p),
+                    patch={'op': 'shift_label', 'text_id': bid, 'target_id': _visual_owner(pid_p), 'visual_overlap': True},
+                )
+
+    # 3d · an arrow's stroke runs through free text or unrelated node label pills
     _thu_tu = {id(e): i for i, e in enumerate(conv)}
     _theo_id = {e.get('id'): e for e in conv}
     _che_hinh = [e for e in conv if e['type'] in ('rectangle', 'ellipse')
@@ -1166,6 +1252,12 @@ def soat(
         xs = [p[0] for p in e['points']]
         ys = [p[1] for p in e['points']]
         return max(xs) - min(xs) <= 30 and max(ys) - min(ys) <= 30
+
+    nlab_pills = [
+        (e, by[e['containerId']])
+        for e in bound_texts
+        if e.get('containerId') in by and '~gly~nlab_' in str(e['containerId'])
+    ]
 
     for ar in (e for e in conv if len(e.get('points', [])) >= 2 and (e['type'] == 'arrow' or
                (e['type'] == 'line' and '~life~' not in str(e.get('id', '')) and '~gly~' not in str(e.get('id', ''))
@@ -1221,6 +1313,17 @@ def soat(
                     target_id=ar.get('id'),
                     patch=patch_3d,
                 )
+        if ar['type'] == 'arrow' and nlab_pills:
+            for txt_el, box_el in nlab_pills:
+                rb = {'x': box_el['x'], 'y': box_el['y'], 'w': box_el['width'], 'h': box_el['height']}
+                if any(_cat_doan_hcn(P[k], P[k + 1], rb, co=2) for k in range(len(P) - 1)):
+                    _add_warn(
+                        'ARROW_CROSS_TEXT',
+                        f"an arrow's line runs through label pill “{txt_el['text'][:22]}”: reroute the arrow or reposition the label",
+                        element_id=box_el.get('id'),
+                        target_id=ar.get('id'),
+                        patch={'op': 'reroute', 'arrow_id': ar.get('id'), 'text_id': box_el.get('id'), 'text': txt_el['text'][:22]},
+                    )
     # 3e · a hand-placed `cross`/`check` lies on free text
     _bao = set()
     for mk in (e for e in conv if e['type'] == 'line' and '~mark~' in str(e.get('id', ''))):
@@ -1298,12 +1401,22 @@ def soat(
                         target_id=bg.get('id'),
                     )
     # 4 · too many accent colors
-    dung_mau = ({e.get('color') for e in goc if not e.get('_no_accent') and e.get('color') in ACCENT}
-                | {e.get('fill') for e in goc if not e.get('_no_accent') and e.get('fill') in ACCENT})
-    if len(dung_mau) > 3:
+    dung_mau = set()
+    for e in goc:
+        if e.get('_no_accent'):
+            continue
+        for ck in ('color', 'fill'):
+            cv = e.get(ck)
+            if cv is not None:
+                c_res = resolve_color_token(cv)
+                if c_res in ACCENT:
+                    dung_mau.add(c_res)
+    eff_color_mode = ctx.color_mode if ctx is not None else 'minimal'
+    max_accents = 3 if eff_color_mode == 'minimal' else 8
+    if len(dung_mau) > max_accents:
         _add_warn(
             'GENERIC_WARNING',
-            f"{len(dung_mau)} accent colors used ({' '.join(sorted(dung_mau))}): above 3, none stands out",
+            f"{len(dung_mau)} accent colors used ({' '.join(sorted(dung_mau))}): above {max_accents}, none stands out",
         )
     # 5 · only boxes joined by arrows
     cam = [x[4] for x in lint_arrows]
