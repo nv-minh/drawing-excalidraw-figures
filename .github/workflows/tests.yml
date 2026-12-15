@@ -32,7 +32,7 @@ jobs:
       - name: Run fast unit & docs/gallery tests
         run: python -m pytest -m "not slow" -v
 
-      - name: Pure-Python dry-run validation of all 45 example specs
+      - name: Pure-Python dry-run validation of all 56 example specs
         run: python scripts/ve.py examples/*.json --dry-run
 
   golden-render:

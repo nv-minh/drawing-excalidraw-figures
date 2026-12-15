@@ -8,7 +8,9 @@ Keep to **≤ ~6 distinct shape families per figure**, each with one consistent 
 
 | Role / Concept | Macro / Preset | Visual Cue |
 |---|---|---|
-| Named technology (fastest) | `node` + `preset` (`postgres`, `redis`, `kafka`, `nginx`, `s3`, `pod`, `openai`, ...) | Auto-selects from **20 shape families / 258 presets / 17 domains** + **194 brand logos** (`references/component-catalog.md`) |
+| Named technology (fastest) | `node` + `preset` (`postgres`, `redis`, `kafka`, `aws-lambda`, `ai-agent`, `mcp-server`, ...) | Auto-selects from **21 shape families / 414 presets / 22 domains** (incl. **132 AWS/GCP/Azure** + **24 AI/Agentic & Hardware**) + **294 offline brand logos** (`references/component-catalog.md`) |
+| Native AWS / GCP / Azure cloud service | `cloudsvc` or `node` (`aws-*`, `gcp-*`, `azure-*`) + `variant` (`silhouette`/`tile`/`card`/`badge`/`iso`) | Distinct provider idioms + rich `card` anatomy (`metrics`, `tech`, `statusDot`, `ribbon`, `replicas`, `ports`) |
+| Geometric, 2.5D & v7 technical macros | `hexagon`..`banner`, `isostack`, `isoscene`, `actor`, `comparison`, `context_window`, `packet`, `radar`, `datastruct` | True 2:1 dimetric 2.5D multi-tier scenes (`isoscene`), token budgets, binary bit headers, Tech Radar, B+Tree/LSM data structures |
 | Compute / API / Worker / Serverless / Container | `service` (`api` `fn` `worker` `cron` `container` `cdc` `lock` `vault` `etl` `tool`) + `icon` | Rounded box, chamfered octagon (`fn`), chevron (`etl`), role glyph + logo |
 | Replicated instances (`×N`) | `stack` (or `service` `replicas: N`) | Offset layered stack instead of repeating boxes |
 | Persistent database / store | `db` (`sql` `doc` `kv` `col` `search` `graph` `ts` `vector` `disk`) | 3-disc cylinder (`sql`) or cylinder + specialized internal mark |
@@ -31,7 +33,7 @@ Do not box titles, units, axis names, or short notes — box only system entitie
 
 ## Color and Palettes
 
-Default: **`ink` stroke, no fill**. Accept **token names only** (no hex). Switch brand/mood across **5 WCAG-verified palettes** via `"palette"` / `--palette`: `default`, `warm`, `slate`, `ocean`, `pastel` (or custom JSON path).
+Default: **`ink` stroke, no fill**. Accept **token names & semantic aliases only** (no hex). Switch brand/mood across **12 WCAG-verified palettes** via `"palette"` / `--palette`: `default`, `warm`, `slate`, `ocean`, `pastel`, `cloud-vivid`, `nord`, `catppuccin`, `tokyo-night`, `solarized`, `forest`, `okabe-ito` (colorblind-safe), or custom JSON path. Set `"colorMode": "cloud" | "provider" | "tier"` for automatic semantic cloud coloring (up to 8 accents; default `"minimal"` caps at 3).
 
 | Token | Meaning |
 |---|---|
@@ -41,7 +43,8 @@ Default: **`ink` stroke, no fill**. Accept **token names only** (no hex). Switch
 | `l4` | Subject under discussion, newly added element (`extends`), primary lever |
 | `warn` | Affected region, waiting/throttled state, countable buffer |
 | `hot` | Active trace path of one request |
-| `l6` `l7` `heap` | Only when the source assigns them a specific domain meaning |
+| `orange` / `cyan` / `emerald` / `indigo` / `magenta` / `gold` | Expanded WCAG AA spectrum: compute/AWS (`orange`), AI/stream/Azure (`cyan`), storage/success (`emerald`), DB/K8s (`indigo`), messaging/events (`magenta`), DevOps/highlights (`gold`); aliases like `aws`, `gcp`, `azure`, `blue`, `green`, `purple` resolve automatically |
+| `l6` `l7` `heap` | Edge/networking (`l6`), auxiliary (`l7`), memory/heap (`heap`) |
 | `lit-dark` `lit-light` | Literal physical brightness (dark moth, white paper) — **does not invert in dark mode; never put text inside** |
 
 **Color discipline:**
@@ -64,7 +67,7 @@ Default: **`ink` stroke, no fill**. Accept **token names only** (no hex). Switch
 - **One arrowhead per direction** (for request + reply, use `pair` or two opposite curved arrows).
 - **Solid = synchronous; dashed = async or reply.** Add a one-line `legend` when mixing both.
 - **Short concrete labels (≤3 words):** verbs, endpoints, commands, or metrics (`POST /orders`, `CDC`, `5ms`).
-- **Use smart connectors:** `elbow: true`, `route: "auto"`, `fanout`/`fanin`, `double: true` (mTLS/replication), `step`/`protocol`/`pill`, `jumps: true`.
+- **Use smart connectors:** `elbow: true`, `route: "auto" | "spline"`, `fanout`/`fanin`/`trunk` (metro bus), `double: true` (mTLS/replication), `step`/`protocol`/`pill`/`labelStyle: "auto-halo"`, `jumps: true`, `animate: "packets"`.
 - **Keep `weight: 2`** on short arrows (weight 3–4 bloats arrowheads); land dashed `note` pointers on the middle of a target arrow's shaft (≥28u clear of its arrowhead); stop plot threshold lines at `x + w`.
 
 ## Guiding the Eye
@@ -86,5 +89,5 @@ Default: **`ink` stroke, no fill**. Accept **token names only** (no hex). Switch
 ## Default Constraints
 
 - **Targets & column widths:** `article` (default **666px** column, plan content **≤ ~800u** so size-16 text renders ≥13px), `docs` (1040px), `slide` (1180×680, 16:9), `wide` (1200px). Stack vertically or split when out of horizontal room — never shrink text.
-- **3 visual styles (`--style`):** `sketch` (default Patrick Hand + `rough: 1`), `clean` (Nunito + `rough: 0` + rounded 10px elbows), `blueprint` (Nunito + sharp schematic `4px` corners). Digits render in Nunito automatically; `code` renders in IBM Plex Mono.
-- **100% offline & theme-safe:** colors emit `var(--token)` CSS variables; 194 brand SVG logos embed offline as base64 dataURLs on dark-safe `lit-light` pills (or pure recolored vectors with `"iconStyle": "vector"`).
+- **6 visual styles (`--style`):** `sketch` (default Patrick Hand + `rough: 1`), `clean` (Nunito + `rough: 0` + rounded 10px elbows), `blueprint` (Nunito + sharp schematic `4px` corners), `modern-saas` (Nunito + `rough: 0` + `12px` elbows + soft shadows + dot-grid canvas), `polished` (Nunito + `gradient` surfaces + `elevation: 1` soft drop-shadow + `auto-halo` labels + `fontPreset: "technical"` + `dot-grid`), `whiteboard` (Patrick Hand + `rough: 2`). Digits render in Nunito automatically; `code` and tabular metrics render in IBM Plex Mono.
+- **100% offline & theme-safe:** colors emit `var(--token)` CSS variables; 294 brand SVG logos embed offline as base64 dataURLs on dark-safe `lit-light` pills (or pure recolored vectors with `"iconStyle": "vector"`).

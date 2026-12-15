@@ -26,13 +26,15 @@ Contents: [Skeleton and Top-Level Keys](#skeleton-and-top-level-keys) · [Common
 ```
 
 - **Coordinates:** Excalidraw units, origin top-left (`x` right, `y` down). `x, y` is top-left on every element except `plot` (bottom-left). Draw order follows `elements` order.
-- **`$schema`:** Optional `"../assets/spec.schema.json"` enables editor autocomplete and typo checks across all 258 presets, 194 brand logos, 188 icons, 20 shape families, zones, styles, and palettes.
+- **`$schema`:** Optional `"../assets/spec.schema.json"` enables editor autocomplete and typo checks across all 390 presets, 294 brand logos, 188 icons, 21 shape families, 26 cloud zones, 5 styles, and 12 palettes.
 - **`strategy`:** Optional content strategy (`process-flow` `interaction` `incident` `vulnerability` `architecture` `mechanism` `data-model` `decision` `concept` `knowledge-summary` `note` `life-problem` `idea`). See `references/strategies.md`.
 - **`layout`:** Optional auto-layout: `"manual"` (default), `"dag-lr"` (left-to-right), `"dag-tb"` (top-to-bottom), `"dag-auto"` (simulates `dag-lr`, `dag-tb`, and serpentine folding against the target column width with label-aware/channel-density-aware gaps and compound cluster-aware zone packing to eliminate overlapping `contains` zones), `"radial"` (concentric BFS rings around explicit `center` or highest-degree hub), `"grid"` (balanced rows/columns with uniform cell sizing), or config object `{"mode":"dag-lr"|"dag-tb"|"dag-auto"|"radial"|"grid","rankGap":112,"nodeGap":60,"pad":24,"align":"center"|"start"|"end","labelAwareGap":true,"center":"hub","radius":220,"ringGap":160,"startAngle":-90,"cols":3,"gapX":80,"gapY":68}`. Lets nodes omit `x, y`; explicit `x, y` pins a node and `dx`/`dy` nudges it.
-- **`style`:** `"sketch"` (default, Patrick Hand + `rough: 1`), `"clean"` (`rough: 0` + Nunito + auto 10px elbow corners), or `"blueprint"` (`rough: 0` + sharp schematic rects + 4px corners).
+- **`style`:** `"sketch"` (default, Patrick Hand + `rough: 1`), `"clean"` (`rough: 0` + Nunito + auto 10px elbow corners), `"blueprint"` (`rough: 0` + sharp schematic rects + 4px corners), `"modern-saas"` (`rough: 0` + Nunito + 12px elbows + soft shadows + `dot-grid` canvas), or `"whiteboard"` (Patrick Hand + `rough: 2`).
 - **`target`:** `"article"` (default `666px` col, max `888×900`), `"docs"` (`1040px`, max `1280×960`), `"slide"` (`1180px`, max `1280×680`), `"wide"` (`1200px`, max `1440×960`), `"og"` (`1200×630` social share card).
-- **Multi-format specs & project config:** `ve.py` reads `.json`, `.yaml`/`.yml`, and compact `.ve` Architecture DSL files natively (`--emit-dsl [PATH|-]` converts any spec or import into `.ve` DSL). Place a `ve.config.json` or `.verc.json` in your repo root (or pass `--config PATH`) for default `style`, `palette`, `target`, `scale`, `standaloneSvg`, `transparent`, `frameless`, `mdDialect`, `auditVisual`, `strict`, `outDir`, `lang`, and `brand`.
-- **`palette`:** `"default"`, `"warm"`, `"slate"`, `"ocean"`, `"pastel"`, or path to a custom WCAG-checked palette JSON file.
+- **Multi-format specs & project config:** `ve.py` reads `.json`, `.yaml`/`.yml`, and compact `.ve` Architecture DSL files natively (`--emit-dsl [PATH|-]` converts any spec or import into `.ve` DSL). Place a `ve.config.json` or `.verc.json` in your repo root (or pass `--config PATH`) for default `style`, `palette`, `colorMode`, `canvasBg`, `variant`, `target`, `scale`, `standaloneSvg`, `transparent`, `frameless`, `mdDialect`, `auditVisual`, `strict`, `outDir`, `lang`, and `brand`.
+- **`palette`:** `"default"`, `"warm"`, `"slate"`, `"ocean"`, `"pastel"`, `"cloud-vivid"`, `"nord"`, `"catppuccin"`, `"tokyo-night"`, `"solarized"`, `"forest"`, `"okabe-ito"`, or path to a custom WCAG-checked palette JSON file.
+- **`colorMode` / `canvasBg` / `variant`:** `colorMode`: `"minimal"` (default, ≤3 accents) | `"cloud"` (auto category colors) | `"provider"` (AWS/GCP/Azure/K8s/OSS colors) | `"tier"` (client→edge→compute→data); `canvasBg`: `"plain"` | `"dot-grid"` | `"grid"` | `"blueprint"`; `variant`: `"silhouette"` | `"tile"` | `"card"` | `"badge"` | `"iso"`.
+- **`header` / `footer` / `autoLegend`:** `header`: string or `{"title","subtitle","badge","color"}` title banner above canvas; `footer`: string or `{"text","source","right","color"}` bar below canvas; `autoLegend`: `true | "bottom" | "right" | false` auto-builds a deduplicated legend from active categories, colors, and `edgeKind`s.
 - **`iconStyle`:** `"brand"` (default, offline colored SVG logos on dark-safe `lit-light` pills, fallback to vector), `"vector"` (recolored monochrome Excalidraw strokes), or `"none"` (silhouette only).
 - **Connectors & export flags:** `elbow: true` / `corner: N` (round 90° turns), `autoRoute: true` (steers `from`/`to` arrows around obstacles), `autoSpread: true` (default on; spreads multiple unpinned arrows on one edge), `jumps: true` (6px bridge arcs at arrow crossings), `transparent: true`, `frameless: true`, `standaloneSvg: true`.
 - **Series, storytelling & verification:** `extends`, `dimBase` (default `true`), `remove: ["id"]`; `steps` (array of step objects `{"title","show":[...],"highlight":[...],"dim":[...],"hide":[...],"cumulative":true,"replace":false}` for progressive `--steps` slide decks); `animate` (`"flow"|"pulse"|"steps"` or `true` for CSS-animated SVGs); `source` (relative path to source text for number verification); `caption`.
@@ -41,8 +43,9 @@ Contents: [Skeleton and Top-Level Keys](#skeleton-and-top-level-keys) · [Common
 
 | Property | Values | Notes |
 |---|---|---|
-| `color` | `ink` `muted` `line` `l2` `l3` `l4` `l6` `l7` `err` `warn` `node` `heap` `hot` `lit-dark` `lit-light` | Token names only (no hex). Default `ink`. `warn` text renders as `ink` automatically for WCAG contrast |
-| `fill` | `soft` or `l2` `l3` `l4` `l6` `l7` `err` `warn` `node` `heap` `hot` `lit-dark` `lit-light` | Empty = transparent. Same-token label over a solid fill auto-switches to `ink` when contrast `< 3.5:1` in either theme. Never place text inside `lit-*` fills |
+| `color` | `ink` `muted` `line` `l2` `l3` `l4` `l6` `l7` `err` `warn` `node` `heap` `hot` `orange` `cyan` `emerald` `indigo` `magenta` `gold` `lit-dark` `lit-light` (+ aliases `aws`, `gcp`, `azure`, `blue`, `green`, `purple`, ...) | Token names & aliases only (no hex). Default `ink`. `warn` text renders as `ink` automatically for WCAG contrast |
+| `fill` | `soft` or `l2` `l3` `l4` `l6` `l7` `err` `warn` `node` `heap` `hot` `orange` `cyan` `emerald` `indigo` `magenta` `gold` `lit-dark` `lit-light` (+ matching aliases) | Empty = transparent. Same-token label over a solid fill auto-switches to `ink` when contrast `< 3.5:1` in either theme. Never place text inside `lit-*` fills |
+| `shadow` / `variant` | `shadow`: `true | "soft" | "hard" | false` · `variant`: `silhouette | tile | card | badge | iso` | Tokenized subtle drop shadow underneath shapes; switches display chrome on `node`/`cloudsvc` |
 | `fillStyle` | `solid` (default) `hachure` `cross-hatch` | `hachure` for countable items / waste; `solid` for regions/states |
 | `dashed` / `dotted` | `true` | Stroke style |
 | `weight` | number (default `2`) | Use `4` for bold emphasis; keep `2` on short arrows |
@@ -81,6 +84,7 @@ Optional: `text` (`\n` line breaks), `textColor`, `sharp` (`box` only), `align` 
 | `step` `stepColor` `stepAt` | Circular numbered step badge on the edge (`① ②`) |
 | `pill` `protocol` `labelStyle` | Rounded chip on wire (`protocol: "gRPC"`, `pill: "TLS"`, or `labelStyle: "pill"`); auto-docks beside `step` |
 | `double` `jump` | `double: true` dual-rail arrow (replication, mTLS); `jump: true` 6px crossing bridge arc |
+| `edgeKind` `traffic` | `edgeKind`: `sync` `async` `stream` `mtls` `encrypted` `realtime` `replication` `fallback` `error` (`mtls`/`encrypted` draws padlock glyph) · `traffic`: `high` (`3.5`) `medium` (`2.2`) `low` (`1.2`) |
 | `points` `smooth` | Explicit coordinate path (`smooth: true` rounds into curve) |
 | `head` `tail` `both` | `arrow` `triangle` `dot` `bar` `none` · ER: `one` `many` `one-many` `zero-one` `zero-many` `exactly-one` (`barGap` default `22`) · UML: `inherit` `compose` `aggregate` `circle` · `both: true` |
 | `text` `labelColor` | ≤3 words (`\n` allowed) |
@@ -103,11 +107,14 @@ Optional: `text` (`\n` line breaks), `textColor`, `sharp` (`box` only), `align` 
 
 ## System Components
 
-All components accept `id x y w h text sub color fill textColor icon/logo iconStyle iconPos iconSize tag/tags`, emit native `.excalidraw` `groupIds`, and support arrow bindings. Full 17-domain / 258-preset table: `references/component-catalog.md`.
+All components accept `id x y w h text sub color fill textColor icon/logo iconStyle iconPos iconSize tag/tags variant shadow`, emit native `.excalidraw` `groupIds`, and support arrow bindings. Full 20-domain / 390-preset table: `references/component-catalog.md`.
 
 | `t` | Draws | Key Own Properties |
 |---|---|---|
-| `node` | Preset shorthand for **258 technologies** (+85 aliases) | `preset` (required); overrides any shape/text/icon/color/replica prop |
+| `node` | Preset shorthand for **390 technologies** (+150 aliases, incl. 132 AWS/GCP/Azure) | `preset` (required), `variant` (`silhouette`/`tile`/`card`/`badge`/`iso`); overrides any prop |
+| `cloudsvc` | Native AWS / GCP / Azure provider-idiom service | `provider` (`aws`/`gcp`/`azure`), `service`, `variant` (`silhouette`/`tile`/`card`/`badge`/`iso`) |
+| `hexagon` `octagon` `parallelogram` `trapezoid` `chevron` `stadium`/`pill` `cylinder` `banner` | Geometric flowchart & architecture silhouettes | `kind` (`flat`/`pointy` on `hexagon`), `chamfer`, `skew`, `inset`/`inverted`, `dir` (`right`/`left`/`down`), `capRatio`, `both` |
+| `isostack` `actor` `comparison` | 2.5D stacked isometric planes · 6 persona silhouettes · comparison matrix | `layers`/`planeH`/`depth`/`leaders` · `role` (`user`/`developer`/`admin`/`bot`/`team`/`attacker`) · `columns`/`rows` |
 | `db` | Persistent data store | `kind`: `sql` (3 discs, default `tiers: 3`), `doc`, `kv`, `col`, `ts`, `blob`, `search`, `vector`, `graph`, `disk`; `labelPos: "below"|"inside"` |
 | `cache` | In-memory RAM slab + bolt | `bolt` (default `true`), `sub` |
 | `bucket` | Tapered trapezoid object bucket | `sub` |
@@ -180,6 +187,13 @@ All components accept `id x y w h text sub color fill textColor icon/logo iconSt
 - **`sankey`**: Multi-column weighted flow diagram (`w` default `660`, `h` default `360`, `title`, `titleColor`, `unit`, `nodeW` default `22`, `nodes: [{"id","label"|"text","col","color","fill"}]`, `flows: [{"from","to","value","label","color","fill"}]`). Node anchors: `<node.id>`, `<id>.<node.id>`.
 - **`wireframe`**: Low-fidelity UI mockup (`device`: `"browser"|"mobile"|"tablet"|"modal"`, `w`, `h`, `title`, `titleColor`, `url`, `sections` or `blocks`: `[{"id","kind":"nav"|"header"|"hero"|"sidebar"|"cards"|"form"|"table"|"chart"|"list"|"cta"|"footer"|"split","label"|"text","items":[...],"cols","h","color","fill"}]`). Section anchors: `<id>.<sec.id>` (or `<id>.<i>`).
 
+### `context_window`, `packet`, `radar`, `datastruct`, `isoscene` (v7)
+- **`context_window`**: LLM token budget & context window breakdown (`w` default `620`, `h` default `52`, `maxTokens`, `title`, `segments: [{"id","label","tokens","color","fill"}]`). Auto-emits callouts for narrow segments + `<id>.<seg.id>` anchors.
+- **`packet`**: Binary protocol header / memory page dissector (`w` default `640`, `bitsPerRow` default `32`, `rowH` default `44`, `title`, `fields: [{"id","label","bits","sub","color","fill"}]`). Auto-draws bit ruler + `<id>.<field.id>` anchors.
+- **`radar`**: Concentric Tech Radar quadrant (`r` default `165`, `title`, `rings`, `quadrants`, `legend` default `true`, `blips: [{"id","label","quadrant":0..3,"ring":0..3,"status":"stable"|"new"}]`).
+- **`datastruct`**: Memory & pointer visualizer (`kind: "btree"|"lsm-levels"|"linked-list"|"ring-buffer"|"hash-table"`, `title`, plus `nodes`/`links` for `btree`, `levels` for `lsm-levels`, `items`/`head`/`tail` for `linked-list`/`ring-buffer`, `buckets` for `hash-table`).
+- **`isoscene`**: True 2:1 dimetric 2.5D Cloudcraft-style multi-tier isometric scene (`originX`, `originY`, `cellW`, `cellH`, `slabDepth`, `tierGap`, `planes: [{"id","label","sub","cols","rows","color","fill","nodes":[...]}]`, `edges: [{"from","to","label","edgeKind","dashed","color"}]`). Painter-sorted 3-face extruded prisms + brand icons + cross-plane risers.
+
 ### `flow`, `tree`, `ring`, `lanes`, `start` / `end`
 - **`flow`** (`<id>.<i>`): `title`, `w`, `gap` (56), `start` (1), `exampleX`, `exampleMono`, `steps: [{"title","text","example","color","fill","dashed","edge","edgeColor","edgeDashed","badgeColor","textColor"}]`.
 - **`tree`**: `nw`, `nh` (= tallest node height), `dx`, `dy`, `dir: "down"|"right"`, `lines: true`, `edgeColor`, `root: {"text","shape","w","h","color","fill","edge","edgeColor","edgeDashed","id","children":[...]}`.
@@ -201,7 +215,7 @@ All components accept `id x y w h text sub color fill textColor icon/logo iconSt
 
 ## Layout and Reuse
 
-- **Auto-layout (`dag-auto`, `dag-lr`, `dag-tb`, `radial`, `grid`):** Set top-level `"layout"` to `"dag-auto"`, `"dag-lr"`, `"dag-tb"`, `"radial"`, or `"grid"` (or config dict `{"mode","rankGap","nodeGap","pad","align","labelAwareGap","center","radius","ringGap","startAngle","cols","gapX","gapY"}`) to lay out all nodes automatically without coordinates, with DFS cycle breaking, crossing minimization, label-aware inter-layer gaps (`labelAwareGap`), compound cluster-aware zone packing (zero overlapping `contains` zones), concentric BFS `radial` rings, balanced `grid` columns, and back-edge routing. Explicit `x, y` pins specific nodes; `dx`/`dy` nudges auto-placed nodes.
+- **Auto-layout (`dag-auto`, `dag-lr`, `dag-tb`, `radial`, `grid`, `bento`):** Set top-level `"layout"` to `"dag-auto"`, `"dag-lr"`, `"dag-tb"`, `"radial"`, `"grid"`, or `"bento"` (or config dict `{"mode","rankGap","nodeGap","pad","align","labelAwareGap","center","radius","ringGap","startAngle","cols","gapX","gapY","rowH","width"}`) to lay out all nodes automatically without coordinates, including 12-column Bento grid occupancy packing (`colSpan`/`rowSpan`), DFS cycle breaking, crossing minimization, label-aware inter-layer gaps (`labelAwareGap`), compound cluster-aware zone packing (zero overlapping `contains` zones), concentric BFS `radial` rings, balanced `grid` columns, and back-edge routing. Explicit `x, y` pins specific nodes; `dx`/`dy` nudges auto-placed nodes.
 
 - **Relative placement:** Any element can specify horizontal (`rightOf` / `leftOf`) AND/OR vertical (`below` / `above`) anchors simultaneously! Also supports `gap`, `gapX`, `gapY`, `relGap`, `alignX`/`alignY`/`alignLeft`/`alignRight`/`alignTop`/`alignBottom`, `centerX`/`centerY` (list of IDs), and `dx`/`dy`. `below` clears bottom labels on semantic shapes; auto-fit `frame(contains=[...])` resolves topologically so elements can anchor relative to a frame and outer frames always draw underneath inner frames.
 - **`row` / `col`:** `{"t":"row","x":0,"y":110,"gap":50,"elements":[...]}` — auto-measures child macros and registers all child IDs for `frame(contains=...)` and `boundary(between=...)`.
@@ -211,7 +225,8 @@ All components accept `id x y w h text sub color fill textColor icon/logo iconSt
 ## Icons and Presets
 
 - Standalone: `{"t":"icon","id":"fw","name":"firewall","x":170,"y":30,"h":60,"text":"WAF","color":"err"}` (set `w` or `h`, aspect preserved).
-- Catalogs: **258 presets** (`ve.py --presets`), **194 brand SVG logos** (`assets/tech-logos.json`), **188 vector icons** (`assets/icons.json`), plus `--lib extra.excalidrawlib`.
+- Catalogs: **414 presets** (`ve.py --presets`, across 22 domains incl. 132 AWS/GCP/Azure + 24 AI/Agentic & Edge Hardware), **294 brand SVG logos** (`assets/tech-logos.json`), **188 vector icons** (`assets/icons.json`), plus `--lib extra.excalidrawlib`.
+- **v7 Surface, Anatomy & Smart Connectors:** Style `"polished"` (gradient + `elevation: 1` + `auto-halo` + `fontPreset: "technical"` + `dot-grid`), top-level/element `surface` (`"flat"|"gradient"|"glass"`), `elevation` (`0..3`), `glow`, `ribbon`, `fontPreset` (`"auto"|"technical"|"editorial"|"mono-tech"`), `fontWeight`, production card `metrics` / `tech` / `statusDot` / universal `replicas` / named `ports` (`nodeId:portId` anchors) / `badgePos` (`"corner"|"top-right"|"none"`) / ER field anchors (`entity.field`), plus `route: "spline"`, `labelStyle: "auto-halo"`, `t: "trunk"` metro bus, UML/ER heads (`hollow-triangle`, `diamond-filled`, `diamond-hollow`, `crow-*`, `cross`), and pure-CSS `--animate packets`.
 
 ## Command Line
 
@@ -237,7 +252,7 @@ python3 scripts/ve.py schema.prisma --from prisma --emit-spec -                #
 python3 scripts/ve.py --diff old.json new.json [--diff-hide-unchanged] [--diff-title "T"] [--emit-spec - | --out DIR]
 python3 scripts/ve.py --diff-git main..HEAD:docker-compose.yml [--diff-hide-unchanged] [--out DIR]
 python3 scripts/ve.py a.json --steps [--steps-dim] [--no-steps-html] [--steps-pptx [--pptx-theme light|dark] [--pptx-aspect 16:9|4:3]] [--steps-apng] [--steps-gif] [--anim-delay 1200] [--animate flow|pulse|steps] [--out DIR]
-python3 scripts/ve.py a.json --animate [flow|pulse|steps]                      # inject token-safe CSS animation into rendered SVG
+python3 scripts/ve.py a.json --animate [flow|pulse|steps|packets]              # inject token-safe CSS animation into rendered SVG
 python3 scripts/ve.py a.json --audit-visual [--strict] [--json]                # post-render pixel-level Visual QA audit (works with --daemon too)
 python3 scripts/ve.py --audit-visual light.png [dark.png] [--json]             # standalone pixel-level PNG QA probe (exits 1 on blocking issues)
 python3 scripts/ve.py --visual-diff base.png curr.png [-o diff.png] [--visual-tol 8] [--visual-max-diff 0.5] [--json]

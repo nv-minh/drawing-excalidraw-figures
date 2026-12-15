@@ -1,8 +1,8 @@
-# Technical Component Catalog: 17 Domains, 20 Shape Families, 258 Presets
+# Technical Component Catalog: 20 Domains, 21 Shape Families, 390 Presets
 
-Never draw PostgreSQL, Redis, Kafka, Nginx, S3, a router, a CI/CD pipeline, a lakehouse, and a K8s Pod as identical rectangles. Every component maps to **1 of 20 hand-drawn silhouette families** paired with **194 offline brand SVG logos** (`assets/tech-logos.json`, 77 aliases) or **188 hand-drawn vector icons** (`assets/icons.json`).
+Never draw PostgreSQL, Redis, Kafka, Nginx, S3, AWS Lambda, GCP BigQuery, Azure Cosmos DB, a router, a CI/CD pipeline, a lakehouse, and a K8s Pod as identical rectangles. Every component maps to **1 of 21 hand-drawn silhouette families** (including provider-native **AWS / GCP / Azure `cloudsvc`** visual idioms) paired with **294 offline brand SVG logos** (`assets/tech-logos.json`, 125 aliases) or **188 hand-drawn vector icons** (`assets/icons.json`).
 
-Live CLI catalogs: `python3 scripts/ve.py --presets` (258 presets + 85 aliases) · `python3 scripts/ve.py --icons`.
+Live CLI catalogs: `python3 scripts/ve.py --presets` (390 presets) · `python3 scripts/ve.py --icons`.
 
 ## Usage Rules
 
@@ -166,6 +166,50 @@ Live CLI catalogs: `python3 scripts/ve.py --presets` (258 presets + 85 aliases) 
 | Event Bus | `bus` (`eventbus`) | Double-railed bar + tap stubs | `eventbus` |
 | WebSocket / Bi-Di | `bus` (`socket`) | Stadium conduit + `⇄` arrows | `websocket`, `socketio`, `webrtc`, `mqtt` |
 | Ring Buffer / SHM | `bus` (`ipc`) | 6-slot concentric ring buffer | `ringbuffer`, `shm` |
+
+### 18. AWS Cloud Services (56)
+| Component | Macro / `kind` | Silhouette | Presets |
+|---|---|---|---|
+| AWS Compute & Containers | `cloudsvc` (`aws`) | 12-pin CPU chip (`ec2`), chamfered `λ` octagon (`lambda`), rounded-square tiles | `aws-ec2`, `aws-lambda`, `aws-ecs`, `aws-eks`, `aws-fargate`, `aws-batch`, `aws-lightsail`, `aws-beanstalk`, `aws-app-runner` |
+| AWS Storage | `cloudsvc` (`aws`) | Bucket + bail handle (`s3`), disc/tree/snowflake tiles | `aws-s3`, `aws-ebs`, `aws-efs`, `aws-glacier`, `aws-fsx` |
+| AWS Databases & Cache | `cloudsvc` (`aws`) | Typed DB cylinders (arrows/halo/bolt/col/doc/graph/ts/search) & RAM slab | `aws-rds`, `aws-aurora`, `aws-dynamodb`, `aws-redshift`, `aws-elasticache`, `aws-documentdb`, `aws-neptune`, `aws-timestream`, `aws-opensearch` |
+| AWS Messaging & Integration | `cloudsvc` (`aws`) | Open FIFO rail (`sqs`/`mq`), megaphone (`sns`), bridge, workflow | `aws-sqs`, `aws-sns`, `aws-eventbridge`, `aws-stepfunctions`, `aws-appsync`, `aws-mq` |
+| AWS Networking & Edge | `cloudsvc` (`aws`) | Portal gate, LB fan, CDN globe, Route 53 compass, hub/links | `aws-apigateway`, `aws-alb`, `aws-nlb`, `aws-cloudfront`, `aws-route53`, `aws-transitgateway`, `aws-privatelink`, `aws-directconnect` |
+| AWS Security & Identity | `cloudsvc` (`aws`) | Heraldic shield (`waf`/`guardduty`/`shield`), badge, lock | `aws-waf`, `aws-iam`, `aws-kms`, `aws-cognito`, `aws-secretsmanager`, `aws-guardduty`, `aws-shield` |
+| AWS Analytics & AI/ML | `cloudsvc` (`aws`) | Stream wave tube (`kinesis`/`msk`), SQL lens, ETL funnel, AI sparkle/mesh | `aws-kinesis`, `aws-athena`, `aws-glue`, `aws-msk`, `aws-bedrock`, `aws-sagemaker` |
+| AWS Observability & DevOps | `cloudsvc` (`aws`) | Waveform scope, trace waterfall, scroll, registry cube, pipeline | `aws-cloudwatch`, `aws-xray`, `aws-cloudtrail`, `aws-ecr`, `aws-codepipeline`, `aws-amplify` |
+
+### 19. GCP Cloud Services (39)
+| Component | Macro / `kind` | Silhouette | Presets |
+|---|---|---|---|
+| GCP Compute | `cloudsvc` (`gcp`) | Flat-top Google Cloud Hexagon + CPU / K8s wheel / `▶▶` / `{>}` | `gcp-gce`, `gcp-gke`, `gcp-cloudrun`, `gcp-cloudfunctions`, `gcp-appengine`, `gcp-batch` |
+| GCP Storage & Databases | `cloudsvc` (`gcp`) | GCP Hexagon + stacked trays / SQL cylinder / Spanner ring / grid | `gcp-gcs`, `gcp-cloudsql`, `gcp-spanner`, `gcp-firestore`, `gcp-bigtable`, `gcp-alloydb`, `gcp-memorystore`, `gcp-filestore` |
+| GCP Data Analytics & AI | `cloudsvc` (`gcp`) | GCP Hexagon + BigQuery lens+bars / Dataflow hourglass / Vertex neural diamond | `gcp-bigquery`, `gcp-dataflow`, `gcp-dataproc`, `gcp-composer`, `gcp-looker`, `gcp-vertexai` |
+| GCP Messaging & Workflows | `cloudsvc` (`gcp`) | GCP Hexagon + Pub/Sub 3-node star / checklist / clock / arc / workflow | `gcp-pubsub`, `gcp-cloudtasks`, `gcp-cloudscheduler`, `gcp-eventarc`, `gcp-workflows` |
+| GCP Networking | `cloudsvc` (`gcp`) | GCP Hexagon + LB fan / CDN globe / Armor shield / Apigee gate / NAT / VPN / DNS | `gcp-cloudlb`, `gcp-cloudcdn`, `gcp-cloudarmor`, `gcp-apigee`, `gcp-cloudnat`, `gcp-cloudvpn`, `gcp-clouddns` |
+| GCP Security, DevOps & Obs. | `cloudsvc` (`gcp`) | GCP Hexagon + IAM / Secret / KMS / Registry / Build / Monitoring / Logging | `gcp-iam`, `gcp-secretmanager`, `gcp-kms`, `gcp-artifactregistry`, `gcp-cloudbuild`, `gcp-monitoring`, `gcp-logging` |
+
+### 20. Azure Cloud Services (37)
+| Component | Macro / `kind` | Silhouette | Presets |
+|---|---|---|---|
+| Azure Compute & Containers | `cloudsvc` (`azure`) | Fluent chamfered frame + VM cube / AKS cubes / `<⚡>` / globe / containers | `azure-vm`, `azure-aks`, `azure-functions`, `azure-appservice`, `azure-containerapps`, `azure-batch` |
+| Azure Databases & Storage | `cloudsvc` (`azure`) | Fluent frame + Cosmos orbital rings / SQL / Redis / Blob grid / Lake | `azure-cosmosdb`, `azure-sql`, `azure-postgres`, `azure-redis`, `azure-blob`, `azure-files`, `azure-datalake`, `azure-disks` |
+| Azure Messaging & Realtime | `cloudsvc` (`azure`) | Fluent frame + Service Bus rails / Event Hubs / Grid / Logic Apps / SignalR waves | `azure-servicebus`, `azure-eventhubs`, `azure-eventgrid`, `azure-logicapps`, `azure-signalr` |
+| Azure Networking & Security | `cloudsvc` (`azure`) | Fluent frame + Front Door portal / AppGW / APIM / Key Vault ring / Entra diamond | `azure-frontdoor`, `azure-appgw`, `azure-apim`, `azure-lb`, `azure-dns`, `azure-cdn`, `azure-firewall`, `azure-keyvault`, `azure-entraid`, `azure-bastion` |
+| Azure AI, Analytics & DevOps | `cloudsvc` (`azure`) | Fluent frame + OpenAI sparkle / Foundry / Synapse prism / Monitor gauge / DevOps | `azure-openai`, `azure-aifoundry`, `azure-synapse`, `azure-datafactory`, `azure-monitor`, `azure-appinsights`, `azure-devops`, `azure-acr` |
+
+### 21. AI & Agentic Systems Pack (14)
+| Component | Macro / `kind` | Silhouette | Presets |
+|---|---|---|---|
+| LLM Core & Agent Loop | `ai` (`core` / `loop` / `embed`) | 3-tier Transformer stack, ReAct orbit ring, embedding cells | `llm-core`, `ai-agent`, `router-llm`, `embedding-model`, `fine-tune` |
+| Vector, Tensor & GPU | `db` (`vector`), `ai` (`tensor`), `rack` (`gpu`) | Vector cylinder, 3D stacked tensor cube `[B,T,D]`, multi-chip GPU board | `vector-db`, `tensor`, `gpu-cluster` |
+| MCP, RAG & Evals | `ai` (`mcp` / `chunker` / `eval`) | Protocol plug, staggered RAG chunk split, eval scorecard | `mcp-server`, `tool-plug`, `rag-chunker`, `eval-judge`, `prompt-template`, `memory-store` |
+
+### 22. Hardware, Devices & Network Edge (10)
+| Component | Macro / `kind` | Silhouette | Presets |
+|---|---|---|---|
+| Client Devices | `window` (`laptop` / `mobile` / `tablet` / `desktop`) | Laptop bezel+deck, phone notch, wide tablet, desktop monitor | `laptop`, `smartphone`, `tablet`, `desktop` |
+| Infra & Network Edge | `rack` (`server`), `net` (`firewall` / `router` / `switch` / `satellite`), `window` (`iot`) | 1U server rack, brick firewall, Cisco router, L2 switch, IoT chip, satellite | `server-rack`, `firewall-wall`, `net-router`, `net-switch`, `iot-sensor`, `satellite` |
 
 ## Quick Example & Icon Styles
 
