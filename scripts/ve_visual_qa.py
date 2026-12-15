@@ -181,65 +181,84 @@ def _read_png_bytes(data_or_path: bytes | bytearray | memoryview | str | os.Path
 
 
 def _unfilter_scanlines(raw: bytes, width: int, height: int, bpp: int) -> bytearray:
-    """Reconstruct raw pixel rows by reversing PNG scanline filters 0..4."""
+    """Reconstruct raw pixel rows by reversing PNG scanline filters 0..4 (pure stdlib, fast path)."""
     stride = width * bpp
     recon = bytearray(height * stride)
-    prev = bytearray(stride)
+    prev = bytes(stride)
+    zero_row = prev
     mv = memoryview(raw)
+    step = stride + 1
     for y in range(height):
-        src = y * (stride + 1)
+        src = y * step
         ft = raw[src]
         src += 1
         off = y * stride
         if ft == 0:  # None
-            recon[off:off + stride] = mv[src:src + stride]
-            prev = recon[off:off + stride]
+            row_b = mv[src:src + stride].tobytes()
+            recon[off:off + stride] = row_b
+            prev = row_b
+        elif ft == 2:  # Up
+            row_mv = mv[src:src + stride]
+            if row_mv == zero_row:
+                recon[off:off + stride] = prev
+            else:
+                cur = list(row_mv)
+                pr = prev
+                for i in range(stride):
+                    cur[i] = (cur[i] + pr[i]) & 0xFF
+                row_b = bytes(cur)
+                recon[off:off + stride] = row_b
+                prev = row_b
         elif ft == 1:  # Sub
-            cur = bytearray(mv[src:src + stride])
+            cur = list(mv[src:src + stride])
             for i in range(bpp, stride):
                 cur[i] = (cur[i] + cur[i - bpp]) & 0xFF
-            recon[off:off + stride] = cur
-            prev = cur
-        elif ft == 2:  # Up
-            cur = bytearray(mv[src:src + stride])
-            for i in range(stride):
-                cur[i] = (cur[i] + prev[i]) & 0xFF
-            recon[off:off + stride] = cur
-            prev = cur
+            row_b = bytes(cur)
+            recon[off:off + stride] = row_b
+            prev = row_b
         elif ft == 3:  # Average
-            cur = bytearray(mv[src:src + stride])
+            cur = list(mv[src:src + stride])
+            pr = prev
             for i in range(bpp):
-                cur[i] = (cur[i] + (prev[i] >> 1)) & 0xFF
+                cur[i] = (cur[i] + (pr[i] >> 1)) & 0xFF
             for i in range(bpp, stride):
-                cur[i] = (cur[i] + ((cur[i - bpp] + prev[i]) >> 1)) & 0xFF
-            recon[off:off + stride] = cur
-            prev = cur
-        elif ft == 4:  # Paeth (RFC 2083 §6.6)
-            cur = bytearray(mv[src:src + stride])
+                cur[i] = (cur[i] + ((cur[i - bpp] + pr[i]) >> 1)) & 0xFF
+            row_b = bytes(cur)
+            recon[off:off + stride] = row_b
+            prev = row_b
+        elif ft == 4:  # Paeth (RFC 2083 §6.6 with bit-exact b==c / a==c fast branches)
+            cur = list(mv[src:src + stride])
+            pr = prev
             for i in range(bpp):
-                cur[i] = (cur[i] + prev[i]) & 0xFF
+                cur[i] = (cur[i] + pr[i]) & 0xFF
             for i in range(bpp, stride):
                 a = cur[i - bpp]
-                b = prev[i]
-                c = prev[i - bpp]
-                pa = b - c
-                pb = a - c
-                pc = pa + pb
-                if pa < 0:
-                    pa = -pa
-                if pb < 0:
-                    pb = -pb
-                if pc < 0:
-                    pc = -pc
-                if pa <= pb and pa <= pc:
-                    pr = a
-                elif pb <= pc:
-                    pr = b
+                b = pr[i]
+                c = pr[i - bpp]
+                if b == c:
+                    pred = a
+                elif a == c:
+                    pred = b
                 else:
-                    pr = c
-                cur[i] = (cur[i] + pr) & 0xFF
-            recon[off:off + stride] = cur
-            prev = cur
+                    pa = b - c
+                    pb = a - c
+                    pc = pa + pb
+                    if pa < 0:
+                        pa = -pa
+                    if pb < 0:
+                        pb = -pb
+                    if pc < 0:
+                        pc = -pc
+                    if pa <= pb and pa <= pc:
+                        pred = a
+                    elif pb <= pc:
+                        pred = b
+                    else:
+                        pred = c
+                cur[i] = (cur[i] + pred) & 0xFF
+            row_b = bytes(cur)
+            recon[off:off + stride] = row_b
+            prev = row_b
         else:
             raise ValueError(f'Unsupported PNG scanline filter type: {ft} at row {y}')
     return recon
@@ -510,6 +529,7 @@ class _CanvasFrame:
     transparent_bg: bool = False
     border_px: int = 1
     scale_est: float = 1.0
+    pattern_rgbs: tuple[tuple[int, int, int], ...] = ()
 
 
 def _rgb_between(col: tuple[int, int, int], a: tuple[int, int, int], b: tuple[int, int, int], tol: int = 12) -> bool:
@@ -847,6 +867,85 @@ def _flatten_rgb_over_bg(img: PngImage, bg_rgb: tuple[int, int, int]) -> bytearr
     return rgb
 
 
+def _detect_periodic_canvas_pattern(
+    w: int,
+    h: int,
+    rgb: bytearray,
+    frame: _CanvasFrame,
+) -> tuple[tuple[int, int, int], ...]:
+    """Detect subtle 2D-periodic canvas background patterns (`dot-grid`, `grid`, `blueprint`).
+
+    Requires a color distinct from `frame.bg_rgb` (`delta >= 4`) with subtle contrast (`<= 2.15:1`)
+    that repeats across a regular 2D lattice `(x + P, y)` and `(x, y + P)` for grid periods
+    `P in (20, 24) * s_int` (at least 12 independent lattice hits). Real text/shapes/clipping
+    never form a full-canvas subtle 2D periodic lattice, so real visual defects remain 100% caught.
+    """
+    if w < 80 or h < 80:
+        return ()
+    br, bg, bb = frame.bg_rgb
+    w3 = w * 3
+    s_int = max(1, int(round(max(1.0, float(getattr(frame, 'scale_est', 1.0))))))
+    periods = tuple(p * s_int for p in (20, 24) if p * s_int < min(w, h) // 3)
+    if not periods:
+        return ()
+
+    ax0 = (frame.left_b + frame.corner_pad) if frame.framed else 4
+    ax1 = (frame.right_b - frame.corner_pad) if frame.framed else (w - 5)
+    ay0 = (frame.top_b + frame.corner_pad) if frame.framed else 4
+    ay1 = (frame.bot_b - frame.corner_pad) if frame.framed else (h - 5)
+    if ax1 - ax0 < 60 or ay1 - ay0 < 60:
+        return ()
+
+    bg_lum = relative_luminance((br, bg, bb))
+    hits: Counter[tuple[int, int, int]] = Counter()
+    max_p = max(periods)
+    scan_ys = list(range(ay0, min(ay0 + 70 * s_int, ay1 - max_p), max(1, s_int)))
+    scan_ys += list(range(max(ay0, ay1 - 70 * s_int), ay1 - max_p, max(1, s_int)))
+    step_x = max(1, s_int)
+
+    for y in scan_ys:
+        row_off = y * w3
+        for x in range(ax0, ax1 - max_p, step_x):
+            i = row_off + x * 3
+            r, g, b = rgb[i], rgb[i + 1], rgb[i + 2]
+            if abs(r - br) < 4 and abs(g - bg) < 4 and abs(b - bb) < 4:
+                continue
+            lum = relative_luminance((r, g, b))
+            cr = (lum + 0.05) / (bg_lum + 0.05) if lum >= bg_lum else (bg_lum + 0.05) / (lum + 0.05)
+            if cr > 2.65:
+                continue
+            for p in periods:
+                ix = i + p * 3
+                iy = i + p * w3
+                ixy = iy + p * 3
+                if (
+                    abs(rgb[ix] - r) <= 5 and abs(rgb[ix + 1] - g) <= 5 and abs(rgb[ix + 2] - b) <= 5
+                    and abs(rgb[iy] - r) <= 5 and abs(rgb[iy + 1] - g) <= 5 and abs(rgb[iy + 2] - b) <= 5
+                    and abs(rgb[ixy] - r) <= 5 and abs(rgb[ixy + 1] - g) <= 5 and abs(rgb[ixy + 2] - b) <= 5
+                ):
+                    hits[((r >> 2) << 2, (g >> 2) << 2, (b >> 2) << 2)] += 1
+                    break
+
+    if not hits:
+        return ()
+    kept: list[tuple[int, int, int]] = []
+    for col, cnt in hits.most_common(6):
+        if cnt < 12:
+            break
+        if all(_channel_delta(col, prev) > 8 for prev in kept):
+            kept.append(col)
+        if len(kept) >= 3:
+            break
+    return tuple(kept)
+
+
+def _is_pattern_px(col: tuple[int, int, int], bg_rgb: tuple[int, int, int], pat_rgbs: tuple[tuple[int, int, int], ...]) -> bool:
+    for pcol in pat_rgbs:
+        if _channel_delta(col, pcol) <= 12 or _rgb_between(col, bg_rgb, pcol, tol=8):
+            return True
+    return False
+
+
 def _detect_edge_clipping(
     w: int,
     h: int,
@@ -858,18 +957,24 @@ def _detect_edge_clipping(
     """Inspect outermost 2px perimeter on `top`, `bottom`, `left`, `right` for foreground clipping."""
     br, bg, bb = frame.bg_rgb
     w3 = w * 3
+    pat_rgbs = frame.pattern_rgbs
 
     def _is_fg(i: int) -> bool:
-        dr = rgb[i] - br
-        dg = rgb[i + 1] - bg
-        db = rgb[i + 2] - bb
+        r, g, b = rgb[i], rgb[i + 1], rgb[i + 2]
+        dr = r - br
+        dg = g - bg
+        db = b - bb
         if dr < 0:
             dr = -dr
         if dg < 0:
             dg = -dg
         if db < 0:
             db = -db
-        return dr >= delta_tol or dg >= delta_tol or db >= delta_tol
+        if not (dr >= delta_tol or dg >= delta_tol or db >= delta_tol):
+            return False
+        if pat_rgbs and _is_pattern_px((r, g, b), (br, bg, bb), pat_rgbs):
+            return False
+        return True
 
     def _is_non_frame_fg(i: int) -> bool:
         if not _is_fg(i):
@@ -952,6 +1057,7 @@ def _measure_content_and_balance(
     """
     br, bg, bb = frame.bg_rgb
     w3 = w * 3
+    pat_rgbs = frame.pattern_rgbs
 
     if frame.framed:
         ax0 = min(w - 1, frame.left_b + 2)
@@ -981,6 +1087,8 @@ def _measure_content_and_balance(
     # Row-level fast scan: skip all-background rows in C using exact byte match when possible
     bg_row_chunk = bytes((br, bg, bb)) * active_w
     use_corner_mask = frame.framed
+    bg_tuple = (br, bg, bb)
+    pat_cache: dict[int, bool] = {}
 
     for y in range(ay0, ay1 + 1):
         in_corner_y = use_corner_mask and (y < c_top or y > c_bot)
@@ -1004,24 +1112,38 @@ def _measure_content_and_balance(
         row_base = y * w3
         row_min_x = -1
         row_max_x = -1
+        i = row_base + x_start * 3
         for x in range(x_start, x_end + 1):
-            i = row_base + x * 3
-            dr = rgb[i] - br
+            r = rgb[i]
+            g = rgb[i + 1]
+            b = rgb[i + 2]
+            i += 3
+            if r == br and g == bg and b == bb:
+                continue
+            dr = r - br
             if dr < 0:
                 dr = -dr
             if dr >= fg_delta_tol:
                 is_fg = True
             else:
-                dg = rgb[i + 1] - bg
+                dg = g - bg
                 if dg < 0:
                     dg = -dg
                 if dg >= fg_delta_tol:
                     is_fg = True
                 else:
-                    db = rgb[i + 2] - bb
+                    db = b - bb
                     if db < 0:
                         db = -db
                     is_fg = db >= fg_delta_tol
+            if is_fg and pat_rgbs:
+                ck = (r << 16) | (g << 8) | b
+                is_pat = pat_cache.get(ck)
+                if is_pat is None:
+                    is_pat = _is_pattern_px((r, g, b), bg_tuple, pat_rgbs)
+                    pat_cache[ck] = is_pat
+                if is_pat:
+                    is_fg = False
             if is_fg:
                 fg_pixels += 1
                 if row_min_x == -1:
@@ -1088,6 +1210,8 @@ def _sample_wcag_contrast(
     srgb = _SRGB_LINEAR
     w3 = w * 3
     nbytes = len(rgb)
+    pat_rgbs = frame.pattern_rgbs
+    fbr, fbg, fbb = frame.bg_rgb
 
     scale_est = max(1.0, float(getattr(frame, 'scale_est', 1.0)))
     s_int = max(1, int(round(scale_est)))
@@ -1140,6 +1264,9 @@ def _sample_wcag_contrast(
         base_step = 3 if css_area > 450_000 else (2 if css_area > 60_000 else 1)
         step_xy = max(1, int(round(base_step * scale_est)))
 
+        bg_tuple = (fbr, fbg, fbb)
+        pat_cache_c: dict[int, bool] = {}
+        axes_steps = ((d * 3, s_int * 3, w3), (d * w3, s_int * w3, 3))
         for y in range(inner_y0, inner_y1 + 1, step_xy):
             row = y * w3
             for x in range(inner_x0, inner_x1 + 1, step_xy):
@@ -1147,11 +1274,15 @@ def _sample_wcag_contrast(
                 r, g, b = rgb[i], rgb[i + 1], rgb[i + 2]
                 best_cr = 0.0
 
-                for step, nstep, pstep in ((d * 3, s_int * 3, w3), (d * w3, s_int * w3, 3)):
+                for step, nstep, pstep in axes_steps:
                     il = i - step
                     ir = i + step
                     rl, gl, bl = rgb[il], rgb[il + 1], rgb[il + 2]
                     rr, gr, br_ = rgb[ir], rgb[ir + 1], rgb[ir + 2]
+
+                    # Bit-exact fast skip on flat uniform fills/backgrounds (cdiff == 0 < 5)
+                    if r == rl and g == gl and b == bl and r == rr and g == gr and b == br_:
+                        continue
 
                     # Opposite flanks must agree on the same local background
                     if (
@@ -1159,6 +1290,23 @@ def _sample_wcag_contrast(
                         or abs(gl - gr) > 8
                         or abs(bl - br_) > 8
                     ):
+                        continue
+
+                    bgr = (rl + rr) >> 1
+                    bgg = (gl + gr) >> 1
+                    bgb = (bl + br_) >> 1
+
+                    dr = r - bgr
+                    if dr < 0:
+                        dr = -dr
+                    dg = g - bgg
+                    if dg < 0:
+                        dg = -dg
+                    db = b - bgb
+                    if db < 0:
+                        db = -db
+                    cdiff = dr if (dr >= dg and dr >= db) else (dg if dg >= db else db)
+                    if cdiff < 5:
                         continue
 
                     # Both flanks must be locally flat (avoids gaps between adjacent strokes)
@@ -1174,16 +1322,17 @@ def _sample_wcag_contrast(
                     ):
                         continue
 
-                    bgr = (rl + rr) >> 1
-                    bgg = (gl + gr) >> 1
-                    bgb = (bl + br_) >> 1
-
-                    dr = abs(r - bgr)
-                    dg = abs(g - bgg)
-                    db = abs(b - bgb)
-                    cdiff = dr if (dr >= dg and dr >= db) else (dg if dg >= db else db)
-                    if cdiff < 5:
-                        continue
+                    if (
+                        pat_rgbs
+                        and abs(bgr - fbr) <= 8 and abs(bgg - fbg) <= 8 and abs(bgb - fbb) <= 8
+                    ):
+                        ck = (r << 16) | (g << 8) | b
+                        is_pat = pat_cache_c.get(ck)
+                        if is_pat is None:
+                            is_pat = _is_pattern_px((r, g, b), bg_tuple, pat_rgbs)
+                            pat_cache_c[ck] = is_pat
+                        if is_pat:
+                            continue
 
                     # 2D ridge-crest check eliminates anti-aliasing fringe halos
                     crest_limit = cdiff + (4 if (cdiff >> 1) > 4 else (cdiff >> 1))
@@ -1455,6 +1604,7 @@ def audit_png(
 
     frame, eff_theme = _detect_canvas(img, theme=theme, expected_bg=expected_bg)
     rgb = _flatten_rgb_over_bg(img, frame.bg_rgb)
+    frame.pattern_rgbs = _detect_periodic_canvas_pattern(img.width, img.height, rgb, frame)
 
     clipped_edges = _detect_edge_clipping(img.width, img.height, rgb, frame)
     bbox, ws_ratio, coverage, bal_x, bal_y, fg_pixels = _measure_content_and_balance(

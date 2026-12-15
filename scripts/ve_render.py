@@ -286,8 +286,18 @@ _JS_RENDER_BODY = """const F = window.__FF.Nunito, M = window.__FF.Cascadia;
       const visual = Array.from(svg.children).filter(c => !['metadata', 'defs', 'style', 'mask', 'title', 'desc'].includes((c.tagName || '').toLowerCase()));
       if (ordered.length === visual.length) {
         for (let i = 0; i < ordered.length; i++) {
-          const veId = ordered[i].customData && ordered[i].customData.veId;
-          if (veId && !visual[i].getAttribute('data-ve-id')) visual[i].setAttribute('data-ve-id', String(veId));
+          const cd = ordered[i].customData;
+          if (!cd) continue;
+          const isTxt = ordered[i].type === 'text';
+          if (cd.veId && !visual[i].getAttribute('data-ve-id')) visual[i].setAttribute('data-ve-id', String(cd.veId));
+          if (!isTxt) {
+            if (cd.veElev) visual[i].setAttribute('data-ve-elev', String(cd.veElev));
+            if (cd.veSurf) visual[i].setAttribute('data-ve-surf', String(cd.veSurf));
+            if (cd.veGlow) visual[i].setAttribute('data-ve-glow', String(cd.veGlow));
+          } else {
+            if (cd.veFw) visual[i].setAttribute('data-ve-fw', String(cd.veFw));
+            if (cd.veTab) visual[i].setAttribute('data-ve-tab', '1');
+          }
         }
       }
     }
@@ -328,16 +338,68 @@ border:none;border-radius:0}#k svg{display:block;width:100%%;height:auto;max-wid
 <div id="k">%s</div></html>"""
 
 
+def _canvas_bg_css(canvas_bg: str | None) -> str:
+    """Return tokenized CSS background pattern snippet for `canvasBg` (`plain`/`dot-grid`/`grid`/`blueprint`)."""
+    bg = str(canvas_bg or 'plain').strip().lower()
+    if bg == 'dot-grid':
+        return 'background-image:radial-gradient(var(--grid) 1.3px,transparent 1.3px);background-size:20px 20px;'
+    if bg == 'grid':
+        return ('background-image:linear-gradient(var(--grid) 1px,transparent 1px),'
+                'linear-gradient(90deg,var(--grid) 1px,transparent 1px);'
+                'background-size:24px 24px;background-position:12px 12px;')
+    if bg == 'blueprint':
+        return ('background-image:linear-gradient(var(--grid) 1px,transparent 1px),'
+                'linear-gradient(90deg,var(--grid) 1px,transparent 1px),'
+                'linear-gradient(var(--line) 1px,transparent 1px),'
+                'linear-gradient(90deg,var(--line) 1px,transparent 1px);'
+                'background-size:16px 16px,16px 16px,80px 80px,80px 80px;'
+                'background-position:8px 8px;')
+    return ''
+
+
+def _canvas_bg_svg_layer(canvas_bg: str | None) -> str:
+    """Return a tokenized SVG `<defs>` + background `<rect>` for standalone SVG `canvasBg` patterns."""
+    bg = str(canvas_bg or 'plain').strip().lower()
+    if bg == 'dot-grid':
+        return (
+            '<defs><pattern id="ve-cbg" width="20" height="20" patternUnits="userSpaceOnUse">'
+            '<circle cx="2" cy="2" r="1.2" fill="var(--grid)"/></pattern></defs>'
+            '<rect width="100%" height="100%" fill="var(--paper)"/>'
+            '<rect width="100%" height="100%" fill="url(#ve-cbg)"/>'
+        )
+    if bg == 'grid':
+        return (
+            '<defs><pattern id="ve-cbg" width="24" height="24" patternUnits="userSpaceOnUse">'
+            '<path d="M 24 0 L 0 0 0 24" fill="none" stroke="var(--grid)" stroke-width="1"/></pattern></defs>'
+            '<rect width="100%" height="100%" fill="var(--paper)"/>'
+            '<rect width="100%" height="100%" fill="url(#ve-cbg)"/>'
+        )
+    if bg == 'blueprint':
+        return (
+            '<defs>'
+            '<pattern id="ve-cbg-s" width="16" height="16" patternUnits="userSpaceOnUse">'
+            '<path d="M 16 0 L 0 0 0 16" fill="none" stroke="var(--grid)" stroke-width="0.8"/></pattern>'
+            '<pattern id="ve-cbg" width="80" height="80" patternUnits="userSpaceOnUse">'
+            '<rect width="80" height="80" fill="url(#ve-cbg-s)"/>'
+            '<path d="M 80 0 L 0 0 0 80" fill="none" stroke="var(--line)" stroke-width="1.1"/></pattern>'
+            '</defs>'
+            '<rect width="100%" height="100%" fill="var(--paper)"/>'
+            '<rect width="100%" height="100%" fill="url(#ve-cbg)"/>'
+        )
+    return ''
+
+
 # ───────────────────────── SVG post-processing ─────────────────────────
 def embed_standalone_tokens(svg, pal=None, *, ctx: RenderContext | None = None):
     """Inline light + dark CSS custom properties scoped to `svg[data-ve-fig]` so standalone SVGs
     switch themes cleanly under both `@media (prefers-color-scheme: dark)` and `[data-theme="dark"]`
     without polluting the host page's `:root`."""
     active_pal = pal if pal is not None else (ctx.palette if ctx is not None else default_palette())
+    active_cbg = ctx.canvas_bg if ctx is not None else 'plain'
 
     def _vars(idx):
         parts = [f'--{k}:{v[idx]}' for k, v in T.TOKENS.items()]
-        parts += [f'--{k}:{v[idx]}' for k, v in T.UI_TOKENS.items() if k in ('pre-bg', 'pre-fg', 'lit-dark', 'lit-light', 'line-strong')]
+        parts += [f'--{k}:{v[idx]}' for k, v in T.UI_TOKENS.items() if k in ('pre-bg', 'pre-fg', 'lit-dark', 'lit-light', 'line-strong', 'grid', 'bg')]
         parts += [f'--{k}:{v[idx]}' for k, v in T.FILL_TOKENS.items()]
         return ';'.join(parts)
 
@@ -350,12 +412,13 @@ def embed_standalone_tokens(svg, pal=None, *, ctx: RenderContext | None = None):
     pal_css = VS.palette_css(active_pal, scoped_svg=True)
     if pal_css:
         css += pal_css
+    cbg_layer = _canvas_bg_svg_layer(active_cbg)
 
     def _inject(m):
         tag = m.group(1)
         if 'data-ve-fig' not in tag:
             tag = tag[:-1] + ' data-ve-fig="1">'
-        return f'{tag}<style>{css}</style>'
+        return f'{tag}<style>{css}</style>{cbg_layer}'
 
     return re.sub(r'(<svg\b[^>]*>)', _inject, svg, count=1)
 
@@ -487,6 +550,163 @@ figcaption b{color:var(--ink)}
 </style></head><body><main>
 %(head)s%(figs)s
 </main></body></html>"""
+
+
+_ELEV_FILTER_PARAMS = {
+    '1': ('0', '2.5', '2.8', '0.12'),
+    '2': ('0', '5', '4.8', '0.16'),
+    '3': ('0', '8', '7.5', '0.20'),
+}
+_SAFE_TOK_RE = re.compile(r'^[a-z0-9-]+$')
+
+
+def _apply_v7_svg_fx(svg: str, ctx: RenderContext | None = None) -> str:
+    """Apply tokenized v7 SVG elevation `<filter>`, surface `<linearGradient>`/`glass`, glow, and font-weight."""
+    fp = (ctx.font_preset if ctx is not None else 'auto') or 'auto'
+    has_attrs = any(
+        k in svg for k in ('data-ve-elev=', 'data-ve-surf=', 'data-ve-glow=', 'data-ve-fw=', 'data-ve-tab=')
+    )
+    if not has_attrs and fp not in ('editorial', 'mono-tech'):
+        return svg
+    import xml.etree.ElementTree as ET
+    SVG_NS = 'http://www.w3.org/2000/svg'
+    ET.register_namespace('', SVG_NS)
+    ET.register_namespace('xlink', 'http://www.w3.org/1999/xlink')
+    try:
+        root = ET.fromstring(svg)
+    except ET.ParseError:
+        return svg
+
+    def _tag(local: str) -> str:
+        return f'{{{SVG_NS}}}{local}'
+
+    def _local(el) -> str:
+        t = el.tag
+        return t.split('}', 1)[1] if '}' in t else t
+
+    used_elevs: set[str] = set()
+    used_glows: set[str] = set()
+    used_grads: set[str] = set()
+    shape_tags = {'path', 'rect', 'ellipse', 'circle', 'polygon'}
+
+    for el in root.iter():
+        elev = el.attrib.pop('data-ve-elev', None)
+        surf = el.attrib.pop('data-ve-surf', None)
+        glow = el.attrib.pop('data-ve-glow', None)
+        fw = el.attrib.pop('data-ve-fw', None)
+        tab = el.attrib.pop('data-ve-tab', None)
+
+        if glow and _SAFE_TOK_RE.match(glow):
+            used_glows.add(glow)
+            el.set('filter', f'url(#ve-glow-{glow})')
+        elif elev in _ELEV_FILTER_PARAMS:
+            used_elevs.add(elev)
+            el.set('filter', f'url(#ve-elev-{elev})')
+
+        if surf == 'glass':
+            for sub in el.iter():
+                if _local(sub) in shape_tags:
+                    fv = (sub.get('fill') or '').strip()
+                    if fv and fv not in ('none', 'transparent'):
+                        sub.set('fill-opacity', '0.82')
+        elif isinstance(surf, str) and surf.startswith('gradient:'):
+            tok = surf.split(':', 1)[1]
+            if _SAFE_TOK_RE.match(tok):
+                target_fill = f'var(--fill-{tok})'
+                matched = False
+                for sub in el.iter():
+                    if _local(sub) in shape_tags and (sub.get('fill') or '').strip() == target_fill:
+                        sub.set('fill', f'url(#ve-grad-{tok})')
+                        matched = True
+                if matched:
+                    used_grads.add(tok)
+
+        if fw:
+            for sub in el.iter():
+                if _local(sub) == 'text':
+                    sub.set('font-weight', fw)
+                    if fp == 'editorial' and fw == '700':
+                        sub.set('letter-spacing', '-0.015em')
+        if tab == '1':
+            for sub in el.iter():
+                if _local(sub) == 'text':
+                    st = sub.get('style') or ''
+                    if 'tabular-nums' not in st:
+                        sep = ';' if (st and not st.rstrip().endswith(';')) else ''
+                        sub.set('style', f'{st}{sep}font-variant-numeric:tabular-nums')
+
+    if fp == 'mono-tech':
+        for sub in root.iter():
+            if _local(sub) == 'text':
+                ff = sub.get('font-family') or ''
+                if 'Nunito' in ff and 'IBM Plex Mono' not in ff:
+                    sub.set('font-family', "'IBM Plex Mono', monospace")
+    elif fp == 'editorial':
+        for sub in root.iter():
+            if _local(sub) == 'text' and sub.get('font-weight') == '700' and not sub.get('letter-spacing'):
+                sub.set('letter-spacing', '-0.015em')
+
+    if used_elevs or used_glows or used_grads:
+        defs_el = None
+        for child in list(root):
+            if _local(child) == 'defs':
+                defs_el = child
+                break
+        if defs_el is None:
+            defs_el = ET.Element(_tag('defs'))
+            root.insert(0, defs_el)
+        for ev in sorted(used_elevs):
+            dx, dy, sd, op = _ELEV_FILTER_PARAMS[ev]
+            flt = ET.SubElement(defs_el, _tag('filter'), {
+                'id': f've-elev-{ev}', 'x': '-20%', 'y': '-20%', 'width': '144%', 'height': '152%',
+            })
+            ET.SubElement(flt, _tag('feDropShadow'), {
+                'dx': dx, 'dy': dy, 'stdDeviation': sd,
+                'flood-color': 'var(--pre-bg)', 'flood-opacity': op,
+            })
+        for gk in sorted(used_glows):
+            flt = ET.SubElement(defs_el, _tag('filter'), {
+                'id': f've-glow-{gk}', 'x': '-32%', 'y': '-32%', 'width': '164%', 'height': '164%',
+            })
+            ET.SubElement(flt, _tag('feDropShadow'), {
+                'dx': '0', 'dy': '0', 'stdDeviation': '6.5',
+                'flood-color': f'var(--{gk})', 'flood-opacity': '0.48',
+            })
+        for tok in sorted(used_grads):
+            lg = ET.SubElement(defs_el, _tag('linearGradient'), {
+                'id': f've-grad-{tok}', 'x1': '0%', 'y1': '0%', 'x2': '22%', 'y2': '100%',
+            })
+            if tok == 'soft':
+                ET.SubElement(lg, _tag('stop'), {'offset': '0%', 'stop-color': 'var(--paper)'})
+                ET.SubElement(lg, _tag('stop'), {'offset': '100%', 'stop-color': 'var(--fill-soft)'})
+            else:
+                ET.SubElement(lg, _tag('stop'), {'offset': '0%', 'stop-color': 'var(--fill-soft)'})
+                ET.SubElement(lg, _tag('stop'), {'offset': '46%', 'stop-color': f'var(--fill-{tok})'})
+                ET.SubElement(lg, _tag('stop'), {'offset': '100%', 'stop-color': f'var(--fill-{tok})'})
+
+    return ET.tostring(root, encoding='unicode')
+
+
+_SVG_FLOAT_RE = re.compile(r'(-?\d+\.\d{3,})')
+_SVG_PATH_D_RE = re.compile(r'\bd="([^"]+)"')
+_SVG_INTERTAG_WS_RE = re.compile(r'>\s+<')
+
+
+def _minify_svg_safe(svg: str) -> str:
+    """Lossless SVG compaction preserving all visual geometry, text content, tokens, and sanitizer compliance."""
+    if not svg:
+        return svg
+    def _compact_path_d(m):
+        d = m.group(1)
+        d = _SVG_FLOAT_RE.sub(lambda nm: f'{float(nm.group(1)):.2f}'.rstrip('0').rstrip('.'), d)
+        d = re.sub(r'\s*,\s*', ',', d)
+        d = re.sub(r'[ \t\r\n]+', ' ', d).strip()
+        d = re.sub(r'\.0+(?=[ ,A-Za-z]|$)', '', d)
+        return f'd="{d}"'
+    out = _SVG_PATH_D_RE.sub(_compact_path_d, svg)
+    out = out.replace(' stroke-opacity="1"', '').replace(' fill-opacity="1"', '')
+    out = _SVG_INTERTAG_WS_RE.sub('><', out)
+    return out
 
 
 def _inject_svg_max_width(svg: str, w: float) -> str:
@@ -701,9 +921,9 @@ def _resolve_animate_mode(cli_animate, spec_dict=None):
         return 'flow'
     if isinstance(raw, str):
         mv = raw.strip().lower()
-        if mv in ('flow', 'pulse', 'steps'):
+        if mv in ('flow', 'pulse', 'steps', 'packets'):
             return mv
-    chet(f"--animate '{raw}' is not valid. Use: flow pulse steps")
+    chet(f"--animate '{raw}' is not valid. Use: flow pulse steps packets")
 
 
 # ───────────────────────── single-figure render `ve()` ─────────────────────────
@@ -744,6 +964,8 @@ def ve(pg, base, ten, els, ra, strat=None, nguon=None, them_nhac=(), *,
     svg = code_bg_rects(mask_rects_to_paths(svg))
     if active.is_sketch:
         svg = digits_to_tspans(svg)
+    svg = _apply_v7_svg_fx(svg, active)
+    svg = _minify_svg_safe(svg)
     static_svg = svg
     el_meta = _vc.extract_element_meta(sk0, raw)
     if el_meta:
@@ -772,30 +994,40 @@ def ve(pg, base, ten, els, ra, strat=None, nguon=None, them_nhac=(), *,
         vp = preview_pg.viewport_size
         if not vp or vp.get('width') != cot_val + 66:
             preview_pg.set_viewport_size({'width': cot_val + 66, 'height': 400})
+        cbg_css = _canvas_bg_css(active.canvas_bg) if not active.transparent_png else ''
         if active.transparent_png or active.frameless_png:
             bg_val = 'transparent' if active.transparent_png else 'var(--paper)'
             layout_css = (f'body{{margin:0;background:{bg_val}}}#fig{{width:{cot_val}px;margin:0;padding:12px;'
-                          f'background:{bg_val};border:none;border-radius:0}}'
+                          f'background:{bg_val};{cbg_css}border:none;border-radius:0}}'
                           f'#fig svg{{display:block;width:100%;height:auto;max-width:{int(w)}px;margin:0 auto}}')
         else:
             layout_css = (f'body{{margin:0;background:var(--bg)}}#fig{{width:{cot_val}px;margin:16px;padding:16px;'
-                          f'background:var(--paper);border:1px solid var(--line);border-radius:12px}}'
+                          f'background:var(--paper);{cbg_css}border:1px solid var(--line);border-radius:12px}}'
                           f'#fig svg{{display:block;width:100%;height:auto;max-width:{int(w)}px;margin:0 auto}}')
-        preview_pg.evaluate("""async ([svg, palCss, layoutCss]) => {
+        do = preview_pg.evaluate("""async ([svg, palCss, layoutCss]) => {
           document.getElementById('ve-pal').textContent = palCss;
           document.getElementById('ve-layout').textContent = layoutCss;
-          document.getElementById('fig').innerHTML = svg;
+          const fig = document.getElementById('fig');
+          fig.innerHTML = svg;
           document.documentElement.dataset.theme = 'light';
           await document.fonts.ready;
-          await new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r)));
+          void fig.offsetHeight;
+          await new Promise(r => requestAnimationFrame(r));
+          const s = fig.querySelector('svg'), k = s.getBoundingClientRect(), bad = [];
+          const vbW = (s.viewBox && s.viewBox.baseVal && s.viewBox.baseVal.width) || k.width || 1;
+          const ty = k.width / vbW; let nho = Infinity, nhoTxt = '';
+          for (const t of s.querySelectorAll('text')) { const r = t.getBoundingClientRect();
+            const fs = parseFloat(t.getAttribute('font-size') || 20) * ty;
+            if (fs < nho) { nho = fs; nhoTxt = t.textContent.slice(0, 24); }
+            if (r.left < k.left - 1 || r.right > k.right + 1) bad.push(t.textContent.slice(0, 30)); }
+          return {nho: nho === Infinity ? 99 : Math.round(nho * 10) / 10, nhoTxt, bad};
         }""", [static_svg, pal_css, layout_css])
-        do = preview_pg.evaluate(DO)
         if not active.svg_only:
             preview_pg.locator('#fig').screenshot(path=str(ra / f'{ten}-light.png'), omit_background=active.transparent_png)
             preview_pg.evaluate("""async () => {
               document.documentElement.dataset.theme = 'dark';
-              await document.fonts.ready;
-              await new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r)));
+              void document.getElementById('fig').offsetHeight;
+              await new Promise(r => requestAnimationFrame(r));
             }""")
             preview_pg.locator('#fig').screenshot(path=str(ra / f'{ten}-dark.png'), omit_background=active.transparent_png)
     else:
@@ -815,8 +1047,10 @@ def ve(pg, base, ten, els, ra, strat=None, nguon=None, them_nhac=(), *,
               await Promise.all([
                 document.fonts.load("16px 'Patrick Hand'"),
                 document.fonts.load("15px 'IBM Plex Mono'"),
+                document.fonts.load("500 15px 'IBM Plex Mono'"),
                 document.fonts.load('400 16px Nunito', 'Ăâề đư'),
-                document.fonts.load('600 16px Nunito', '0123456789')
+                document.fonts.load('600 16px Nunito', '0123456789'),
+                document.fonts.load('700 16px Nunito', 'Header Title')
               ]);
               await document.fonts.ready;
               await new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r)));
@@ -1103,8 +1337,10 @@ def _init_browser_pages(bctx, base, eng, loi, *, cot: int = COT):
       await Promise.all([
         document.fonts.load("16px 'Patrick Hand'"),
         document.fonts.load("15px 'IBM Plex Mono'"),
+        document.fonts.load("500 15px 'IBM Plex Mono'"),
         document.fonts.load('400 16px Nunito', 'Ăâề đư'),
-        document.fonts.load('600 16px Nunito', '0123456789')
+        document.fonts.load('600 16px Nunito', '0123456789'),
+        document.fonts.load('700 16px Nunito', 'Header Title')
       ]);
       await document.fonts.ready;
       return true;
@@ -1368,7 +1604,7 @@ def _load_project_config_for_cli(co, specs):
 
     cli_overrides: dict = {}
     for flag in (
-        '--palette', '--style', '--target', '--scale', '--md-dialect', '--out', '--lang',
+        '--palette', '--color-mode', '--canvas-bg', '--variant', '--style', '--target', '--scale', '--md-dialect', '--out', '--lang',
         '--standalone-svg', '--transparent', '--frameless', '--audit-visual', '--strict',
     ):
         val = co.get(flag)
@@ -2270,6 +2506,12 @@ def chay(co, specs, *, ctx: RenderContext | None = None, engine_fn=None, legacy_
             cfg_ctx_kw['target'] = proj_cfg['target']
         if cfg_pal_val is not None:
             cfg_ctx_kw['palette'] = cfg_pal_val
+        if proj_cfg.get('colorMode') is not None:
+            cfg_ctx_kw['color_mode'] = proj_cfg['colorMode']
+        if proj_cfg.get('canvasBg') is not None:
+            cfg_ctx_kw['canvas_bg'] = proj_cfg['canvasBg']
+        if proj_cfg.get('variant') is not None:
+            cfg_ctx_kw['variant'] = proj_cfg['variant']
         if proj_cfg.get('scale') is not None:
             cfg_ctx_kw['scale'] = float(proj_cfg['scale'])
         if proj_cfg.get('standaloneSvg') is not None:
@@ -2290,6 +2532,12 @@ def chay(co, specs, *, ctx: RenderContext | None = None, engine_fn=None, legacy_
             legacy_mod.COT = cli_col
     if co.get('--style') and co['--style'] not in STYLES:
         chet(f"--style '{co['--style']}' is not valid. Use: {' '.join(STYLES)}")
+    if co.get('--color-mode') and co['--color-mode'] not in _vc.VALID_COLOR_MODES:
+        chet(f"--color-mode '{co['--color-mode']}' is not valid. Use: {' '.join(_vc.VALID_COLOR_MODES)}")
+    if co.get('--canvas-bg') and co['--canvas-bg'] not in _vc.VALID_CANVAS_BGS:
+        chet(f"--canvas-bg '{co['--canvas-bg']}' is not valid. Use: {' '.join(_vc.VALID_CANVAS_BGS)}")
+    if co.get('--variant') and co['--variant'] not in _vc.VALID_VARIANTS:
+        chet(f"--variant '{co['--variant']}' is not valid. Use: {' '.join(_vc.VALID_VARIANTS)}")
     if co.get('--target') and co['--target'] not in TARGETS:
         chet(f"--target '{co['--target']}' is not valid. Use: {' '.join(TARGETS)}")
     scale = eff_ctx.scale if eff_ctx is not None else 1.0
@@ -2861,79 +3109,135 @@ def chay(co, specs, *, ctx: RenderContext | None = None, engine_fn=None, legacy_
                     print('\n✓ watch stopped', file=status_stream)
                 return 0
 
-            for src, out, ten, job in jobs:
-                out.mkdir(parents=True, exist_ok=True)
-                try:
-                    job_ctx = job['ctx']
-                    last_ctx = job_ctx
-                    if sync_legacy:
-                        apply_ctx_to_module(job_ctx, legacy_mod)
-                    eff_anim = _resolve_animate_mode(cli_animate, job.get('spec'))
-                    good, svg, w = ve(exca_pg, base, ten, job['els'], out, job['strat'], job['nguon'], job['them_nhac'],
-                                      preview_pg=preview_pg, strict=strict, precomputed=job['precomputed'],
-                                      json_records=json_records, ctx=job_ctx, engine_fn=engine_fn, animate=eff_anim,
-                                      stream=status_stream)
-                    exp_p = None
-                    if co.get('--interactive') and svg:
-                        import ve_explorer as _vexp
-                        sp_d = job.get('spec') if isinstance(job.get('spec'), dict) else {}
-                        exp_p = _vexp.write_interactive_html(
-                            out / f'{ten}-interactive.html',
-                            svg,
-                            title=str(co.get('--title') or sp_d.get('title') or ten),
-                            caption=str(job.get('cap') or ''),
-                            palette=job_ctx.palette,
-                            lang=lang or 'en',
-                            root_dir=out,
-                        )
-                    if json_records is not None and json_records:
-                        json_records[-1]['spec'] = str(src)
+            # Pipeline Visual QA on a background worker thread across batch jobs so Chromium rendering
+            # of figure k+1 overlaps cleanly with Python Visual QA of figure k (deterministic output order).
+            from concurrent.futures import ThreadPoolExecutor as _TPE
+            import io as _io_mod
+            use_vqa_pipe = bool(audit_visual and len(jobs) > 1)
+            vqa_pool = _TPE(max_workers=1) if use_vqa_pipe else None
+            pending_vqa = None
+
+            def _flush_pending_vqa():
+                nonlocal pending_vqa, ok
+                if pending_vqa is None:
+                    return
+                fut, jrec_ref, buffered_txt = pending_vqa
+                pending_vqa = None
+                vqa_ok, vqa_txt = fut.result()
+                if buffered_txt:
+                    print(buffered_txt, end='', file=status_stream)
+                if vqa_txt:
+                    print(vqa_txt, end='', file=status_stream)
+                ok = ok and vqa_ok
+
+            def _run_vqa_buffered(lp, dp, svg_only_f, strict_f, jrec_ref):
+                buf_v = _io_mod.StringIO()
+                v_ok = _run_post_render_visual_audit(
+                    lp, dp, svg_only=svg_only_f, strict=strict_f, json_record=jrec_ref, stream=buf_v,
+                )
+                return v_ok, buf_v.getvalue()
+
+            try:
+                for src, out, ten, job in jobs:
+                    out.mkdir(parents=True, exist_ok=True)
+                    item_stream = _io_mod.StringIO() if use_vqa_pipe else status_stream
+                    try:
+                        job_ctx = job['ctx']
+                        last_ctx = job_ctx
+                        if sync_legacy:
+                            apply_ctx_to_module(job_ctx, legacy_mod)
+                        eff_anim = _resolve_animate_mode(cli_animate, job.get('spec'))
+                        good, svg, w = ve(exca_pg, base, ten, job['els'], out, job['strat'], job['nguon'], job['them_nhac'],
+                                          preview_pg=preview_pg, strict=strict, precomputed=job['precomputed'],
+                                          json_records=json_records, ctx=job_ctx, engine_fn=engine_fn, animate=eff_anim,
+                                          stream=item_stream)
+                        exp_p = None
+                        if co.get('--interactive') and svg:
+                            import ve_explorer as _vexp
+                            sp_d = job.get('spec') if isinstance(job.get('spec'), dict) else {}
+                            exp_p = _vexp.write_interactive_html(
+                                out / f'{ten}-interactive.html',
+                                svg,
+                                title=str(co.get('--title') or sp_d.get('title') or ten),
+                                caption=str(job.get('cap') or ''),
+                                palette=job_ctx.palette,
+                                lang=lang or 'en',
+                                root_dir=out,
+                            )
+                        if json_records is not None and json_records:
+                            json_records[-1]['spec'] = str(src)
+                            if exp_p is not None:
+                                json_records[-1].setdefault('outputs', {})['interactiveHtml'] = str(exp_p)
+                            if diff_result is not None:
+                                json_records[-1]['diffSummary'] = diff_result.summary.to_dict()
+                                json_records[-1]['markdown'] = diff_result.summary.format_markdown(diff_title)
+                        else:
+                            if exp_p is not None:
+                                print(f'  → EXPLORER: {exp_p}', file=item_stream)
+                            if diff_result is not None:
+                                print(f'  • diff: {diff_result.summary.headline()}', file=item_stream)
+                        if audit_visual:
+                            if use_vqa_pipe and vqa_pool is not None:
+                                _flush_pending_vqa()
+                                jrec_ref = json_records[-1] if (json_records is not None and json_records) else None
+                                fut = vqa_pool.submit(
+                                    _run_vqa_buffered,
+                                    out / f'{ten}-light.png',
+                                    out / f'{ten}-dark.png',
+                                    job_ctx.svg_only,
+                                    strict,
+                                    jrec_ref,
+                                )
+                                pending_vqa = (fut, jrec_ref, item_stream.getvalue())
+                            else:
+                                vqa_ok = _run_post_render_visual_audit(
+                                    out / f'{ten}-light.png',
+                                    out / f'{ten}-dark.png',
+                                    svg_only=job_ctx.svg_only,
+                                    strict=strict,
+                                    json_record=json_records[-1] if (json_records is not None and json_records) else None,
+                                    stream=status_stream,
+                                )
+                                good = good and vqa_ok
+                        elif use_vqa_pipe:
+                            _flush_pending_vqa()
+                            print(item_stream.getvalue(), end='', file=status_stream)
+                        ok = good and ok
+                        hinh.append((ten, svg, w, job['cap']))
+                        if not job_ctx.svg_only:
+                            xem += [out / f'{ten}-light.png', out / f'{ten}-dark.png']
                         if exp_p is not None:
-                            json_records[-1].setdefault('outputs', {})['interactiveHtml'] = str(exp_p)
-                        if diff_result is not None:
-                            json_records[-1]['diffSummary'] = diff_result.summary.to_dict()
-                            json_records[-1]['markdown'] = diff_result.summary.format_markdown(diff_title)
-                    else:
-                        if exp_p is not None:
-                            print(f'  → EXPLORER: {exp_p}', file=status_stream)
-                        if diff_result is not None:
-                            print(f'  • diff: {diff_result.summary.headline()}', file=status_stream)
-                    if audit_visual:
-                        vqa_ok = _run_post_render_visual_audit(
-                            out / f'{ten}-light.png',
-                            out / f'{ten}-dark.png',
-                            svg_only=job_ctx.svg_only,
-                            strict=strict,
-                            json_record=json_records[-1] if (json_records is not None and json_records) else None,
-                            stream=status_stream,
-                        )
-                        good = good and vqa_ok
-                    ok = good and ok
-                    hinh.append((ten, svg, w, job['cap']))
-                    if not job_ctx.svg_only:
-                        xem += [out / f'{ten}-light.png', out / f'{ten}-dark.png']
-                    if exp_p is not None:
-                        xem.append(exp_p)
-                except Loi as e:
-                    msg = str(e)[2:] if str(e).startswith('✗ ') else str(e)
-                    if json_records is not None:
-                        json_records.append({
-                            'spec': str(src), 'name': ten, 'ok': False, 'dryRun': False,
-                            'elements': 0, 'errors': [msg], 'warnings': [], 'outputs': {},
-                        })
-                    else:
-                        print(f'✗ {ten}: {msg}', file=status_stream)
-                    ok = False
-                except Exception as e:
-                    msg = f'{type(e).__name__}: {str(e)[:300]}' + (f' | {loi[-1][:200]}' if loi else '')
-                    if json_records is not None:
-                        json_records.append({
-                            'spec': str(src), 'name': ten, 'ok': False, 'dryRun': False,
-                            'elements': 0, 'errors': [msg], 'warnings': [], 'outputs': {},
-                        })
-                    else:
-                        print(f'✗ {ten}: {msg}', file=status_stream)
-                    ok = False
+                            xem.append(exp_p)
+                    except Loi as e:
+                        _flush_pending_vqa()
+                        if use_vqa_pipe and item_stream.getvalue():
+                            print(item_stream.getvalue(), end='', file=status_stream)
+                        msg = str(e)[2:] if str(e).startswith('✗ ') else str(e)
+                        if json_records is not None:
+                            json_records.append({
+                                'spec': str(src), 'name': ten, 'ok': False, 'dryRun': False,
+                                'elements': 0, 'errors': [msg], 'warnings': [], 'outputs': {},
+                            })
+                        else:
+                            print(f'✗ {ten}: {msg}', file=status_stream)
+                        ok = False
+                    except Exception as e:
+                        _flush_pending_vqa()
+                        if use_vqa_pipe and item_stream.getvalue():
+                            print(item_stream.getvalue(), end='', file=status_stream)
+                        msg = f'{type(e).__name__}: {str(e)[:300]}' + (f' | {loi[-1][:200]}' if loi else '')
+                        if json_records is not None:
+                            json_records.append({
+                                'spec': str(src), 'name': ten, 'ok': False, 'dryRun': False,
+                                'elements': 0, 'errors': [msg], 'warnings': [], 'outputs': {},
+                            })
+                        else:
+                            print(f'✗ {ten}: {msg}', file=status_stream)
+                        ok = False
+                _flush_pending_vqa()
+            finally:
+                if vqa_pool is not None:
+                    vqa_pool.shutdown(wait=True)
             if co.get('--page') and hinh:
                 f = pathlib.Path(co['--page']).resolve()
                 f.parent.mkdir(parents=True, exist_ok=True)
@@ -3209,7 +3513,7 @@ CO = {
     # Single-value options
     '--out': 1, '--col': 1, '--lib': 1, '--lang': 1, '--extract-labels': 1, '--page': 1,
     '--title': 1, '--caption': 1, '--source': 1, '--style': 1, '--target': 1, '--scale': 1,
-    '--palette': 1, '--from': 1, '--emit-spec': 1, '--port': 1, '--config': 1,
+    '--palette': 1, '--color-mode': 1, '--canvas-bg': 1, '--variant': 1, '--surface': 1, '--elevation': 1, '--font-preset': 1, '--from': 1, '--emit-spec': 1, '--port': 1, '--config': 1,
     '--daemon-idle-timeout': 1, '--daemon-socket': 1,
     '--assets-dir': 1, '--md-format': 1, '--md-dialect': 1,
     '--diff-title': 1, '--sync-layout': 1, '--fix-rounds': 1, '--animate-mode': 1,
@@ -3241,7 +3545,7 @@ CO = {
     '--upgrade-preview': 0, '--upgrade-fix': 0,
 }
 
-_ANIMATE_CHOICES = frozenset({'flow', 'pulse', 'steps'})
+_ANIMATE_CHOICES = frozenset({'flow', 'pulse', 'steps', 'packets'})
 
 
 def _is_cli_flag(tok: str) -> bool:

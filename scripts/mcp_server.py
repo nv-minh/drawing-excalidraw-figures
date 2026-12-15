@@ -13,7 +13,7 @@ JSON-RPC protocol frames.
 
 Exposed MCP tools (10):
   1. `validate_spec`     — schema + build + static geometric lint (zero Chromium)
-  2. `search_presets`    — search all 258 presets (+85 aliases), 194 brand logos, 188 icons, 20 families
+  2. `search_presets`    — search all 390 presets (+150 aliases), 294 brand logos, 188 icons, 21 families (with provider & category filters)
   3. `import_source`     — convert Mermaid (9 types) / Compose / SQL / K8s / GHA / Prisma / OpenAPI / Terraform / OTel / Excalidraw / Draw.io / DOT / DBML to spec JSON
   4. `render_diagram`    — warm daemon-backed (with direct fallback) render to .excalidraw, .svg, PNGs, optional images & audit_visual
   5. `autofix_spec`      — iteratively auto-repair geometric lint warnings without Chromium
@@ -105,469 +105,183 @@ class FrameTooLargeError(ValueError):
 TOOLS: list[dict] = [
     {
         'name': 'validate_spec',
-        'description': (
-            'Validate an Excalidraw figure spec (JSON object or string) without launching Chromium: '
-            'runs strict schema validation, macro/auto-layout compilation, and pure-Python geometric linting.'
-        ),
+        'description': 'Validate spec JSON/string without Chromium: schema, compilation, and static geometric lint.',
         'inputSchema': {
             'type': 'object',
             'properties': {
-                'spec': {
-                    'description': 'Spec JSON object or JSON string containing "elements".',
-                    'oneOf': [{'type': 'object'}, {'type': 'string'}],
-                },
-                'strict': {
-                    'type': 'boolean',
-                    'description': 'Treat warnings and unknown keys as hard errors.',
-                    'default': False,
-                },
+                'spec': {'description': 'Spec JSON object or string with "elements".', 'oneOf': [{'type': 'object'}, {'type': 'string'}]},
+                'strict': {'type': 'boolean', 'description': 'Treat warnings and unknown keys as errors.', 'default': False},
+                'compact': {'type': 'boolean', 'description': 'Omit empty fields for minimal token output.', 'default': False},
             },
             'required': ['spec'],
         },
     },
     {
         'name': 'search_presets',
-        'description': (
-            'Search across all 258 technical presets (+85 aliases), 194 offline brand SVG logos, '
-            '188 hand-drawn vector icons, and 20 semantic shape families.'
-        ),
+        'description': 'Search 414 technical/cloud/AI presets (+177 aliases), 294 offline logos, 188 vector icons, and 21 shape families.',
         'inputSchema': {
             'type': 'object',
             'properties': {
-                'query': {
-                    'type': 'string',
-                    'description': 'Search keyword (e.g. "postgres", "kafka", "cache", "gateway", "aws"). Empty lists top items.',
-                    'default': '',
-                },
-                'domain': {
-                    'type': 'string',
-                    'description': 'Optional domain filter substring (e.g. "Databases", "Observability", "AI").',
-                },
-                'kind': {
-                    'type': 'string',
-                    'enum': ['presets', 'logos', 'icons', 'all'],
-                    'default': 'all',
-                    'description': 'Which catalog(s) to search.',
-                },
-                'limit': {
-                    'type': 'integer',
-                    'minimum': 1,
-                    'maximum': 200,
-                    'default': 25,
-                    'description': 'Maximum results returned per category.',
-                },
+                'query': {'type': 'string', 'description': 'Keyword (e.g. "postgres", "aws-lambda", "ai-agent"). Empty lists top items.', 'default': ''},
+                'domain': {'type': 'string', 'description': 'Domain substring filter (e.g. "AWS", "GCP", "Azure", "AI").'},
+                'provider': {'type': 'string', 'enum': ['aws', 'gcp', 'azure', 'k8s', 'oss'], 'description': 'Provider filter.'},
+                'category': {'type': 'string', 'description': 'Role filter (compute, database, storage, networking, messaging, security, ai).'},
+                'kind': {'type': 'string', 'enum': ['presets', 'logos', 'icons', 'all'], 'default': 'all', 'description': 'Catalog scope.'},
+                'limit': {'type': 'integer', 'minimum': 1, 'maximum': 200, 'default': 25, 'description': 'Max results per category.'},
             },
         },
     },
     {
         'name': 'import_source',
-        'description': (
-            'Convert Mermaid (9 diagram types: flowchart, sequence, ER, state, class, gantt, mindmap, pie, timeline), '
-            'Docker Compose YAML, SQL DDL, Kubernetes YAML, GitHub Actions workflows, Prisma schemas, OpenAPI/Swagger specs, '
-            'Terraform HCL/JSON, OpenTelemetry/Jaeger traces (otel), Excalidraw (.excalidraw), Draw.io XML, Graphviz DOT, or DBML '
-            'into an idiomatic, schema-valid Excalidraw diagram spec JSON.'
-        ),
+        'description': 'Convert Mermaid, Compose, SQL, K8s, GHA, Prisma, OpenAPI, Terraform, OTel, Excalidraw, Draw.io, DOT, or DBML into a valid spec JSON.',
         'inputSchema': {
             'type': 'object',
             'properties': {
-                'source': {
-                    'type': 'string',
-                    'description': (
-                        'Raw Mermaid, Docker Compose, SQL DDL, Kubernetes YAML, GitHub Actions YAML, '
-                        'Prisma schema, OpenAPI/Swagger, Terraform HCL/JSON, OpenTelemetry/Jaeger JSON, '
-                        'Excalidraw JSON, Draw.io XML, Graphviz DOT, or DBML source text.'
-                    ),
-                },
-                'format': {
-                    'type': 'string',
-                    'enum': list(VI.SUPPORTED_FORMATS),
-                    'default': 'auto',
-                    'description': 'Source format (or "auto" to auto-detect across all 13 source formats).',
-                },
-                'title': {
-                    'type': 'string',
-                    'description': 'Optional diagram title.',
-                },
-                'filename': {
-                    'type': 'string',
-                    'description': 'Optional source filename hint for auto-detection.',
-                },
+                'source': {'type': 'string', 'description': 'Raw source text to import.'},
+                'format': {'type': 'string', 'enum': list(VI.SUPPORTED_FORMATS), 'default': 'auto', 'description': 'Source format or "auto".'},
+                'title': {'type': 'string', 'description': 'Optional diagram title.'},
+                'filename': {'type': 'string', 'description': 'Optional filename hint for auto-detect.'},
             },
             'required': ['source'],
         },
     },
     {
         'name': 'render_diagram',
-        'description': (
-            'Compile and render an Excalidraw figure spec cleanly in an isolated RenderContext '
-            'to .excalidraw, tokenized .svg (optionally animated), and light/dark PNGs (or fast dry_run validation).'
-        ),
+        'description': 'Compile and render a spec to .excalidraw, tokenized .svg, and Light/Dark PNGs (or fast dry_run).',
         'inputSchema': {
             'type': 'object',
             'properties': {
-                'spec': {
-                    'description': 'Spec JSON object or JSON string.',
-                    'oneOf': [{'type': 'object'}, {'type': 'string'}],
-                },
-                'out_dir': {
-                    'type': 'string',
-                    'description': 'Output directory path (defaults to a temporary directory).',
-                },
-                'name': {
-                    'type': 'string',
-                    'default': 'figure',
-                    'description': 'Base filename stem for emitted outputs.',
-                },
-                'style': {
-                    'type': 'string',
-                    'enum': list(STYLES),
-                    'description': 'Rendering style override (sketch, clean, blueprint).',
-                },
-                'palette': {
-                    'description': 'Color palette name (default, warm, slate, ocean, pastel) or custom inline object.',
-                    'oneOf': [{'type': 'string'}, {'type': 'object'}],
-                },
-                'scale': {
-                    'type': 'number',
-                    'minimum': 0.5,
-                    'maximum': 4.0,
-                    'default': 1.0,
-                    'description': 'PNG device scale factor (e.g. 2 for HiDPI).',
-                },
-                'svg_only': {
-                    'type': 'boolean',
-                    'default': False,
-                    'description': 'Skip PNG screenshots and emit only .svg + .excalidraw.',
-                },
-                'standalone': {
-                    'type': 'boolean',
-                    'default': False,
-                    'description': 'Inline scoped light/dark CSS tokens inside the emitted SVG.',
-                },
-                'standalone_svg': {
-                    'type': 'boolean',
-                    'default': False,
-                    'description': 'Alias for standalone: inline scoped light/dark CSS tokens inside the emitted SVG.',
-                },
-                'lang': {
-                    'type': 'string',
-                    'description': 'Optional localization language code (e.g. "en", "vi"). Inline specs also require "labels".',
-                },
-                'labels': {
-                    'type': 'object',
-                    'additionalProperties': {'type': 'string'},
-                    'description': 'Optional label translation dictionary mapping source label strings to localized strings (required when "lang" is set on an inline spec).',
-                },
+                'spec': {'description': 'Spec JSON object or string.', 'oneOf': [{'type': 'object'}, {'type': 'string'}]},
+                'out_dir': {'type': 'string', 'description': 'Output directory (defaults to temp dir).'},
+                'name': {'type': 'string', 'default': 'figure', 'description': 'Output filename stem.'},
+                'style': {'type': 'string', 'enum': list(STYLES), 'description': 'Visual style override.'},
+                'palette': {'description': 'Palette name (12 WCAG palettes) or custom object.', 'oneOf': [{'type': 'string'}, {'type': 'object'}]},
+                'color_mode': {'type': 'string', 'enum': list(VS.VALID_COLOR_MODES), 'description': 'Semantic coloring mode.'},
+                'canvas_bg': {'type': 'string', 'enum': list(VS.VALID_CANVAS_BGS), 'description': 'Canvas background pattern.'},
+                'variant': {'type': 'string', 'enum': list(VS.VALID_VARIANTS), 'description': 'Default node display variant.'},
+                'surface': {'type': 'string', 'enum': list(VS.VALID_SURFACES), 'description': 'Surface material.'},
+                'elevation': {'type': 'integer', 'minimum': 0, 'maximum': 3, 'description': 'SVG elevation depth (0..3).'},
+                'font_preset': {'type': 'string', 'enum': list(VS.VALID_FONT_PRESETS), 'description': 'Typography preset.'},
+                'scale': {'type': 'number', 'minimum': 0.5, 'maximum': 4.0, 'default': 1.0, 'description': 'PNG DPR scale.'},
+                'svg_only': {'type': 'boolean', 'default': False, 'description': 'Emit .svg + .excalidraw only.'},
+                'standalone': {'type': 'boolean', 'default': False, 'description': 'Inline scoped light/dark CSS tokens in SVG.'},
+                'standalone_svg': {'type': 'boolean', 'default': False, 'description': 'Alias for standalone.'},
+                'lang': {'type': 'string', 'description': 'Localization code (inline specs also need "labels").'},
+                'labels': {'type': 'object', 'additionalProperties': {'type': 'string'}, 'description': 'Source-to-localized label map.'},
                 'animate': {
-                    'description': 'Optional CSS animation mode ("flow", "pulse", "steps", or true for "flow") applied to the rendered SVG.',
-                    'oneOf': [
-                        {'type': 'string', 'enum': ['flow', 'pulse', 'steps']},
-                        {'type': 'boolean'},
-                    ],
+                    'description': 'CSS animation mode (flow, pulse, steps, packets, or true).',
+                    'oneOf': [{'type': 'string', 'enum': ['flow', 'pulse', 'steps', 'packets']}, {'type': 'boolean'}],
                 },
-                'dry_run': {
-                    'type': 'boolean',
-                    'default': False,
-                    'description': 'Run full validation + static geometric lint without launching Chromium.',
-                },
-                'strict': {
-                    'type': 'boolean',
-                    'default': False,
-                    'description': 'Fail if any warnings or unknown keys are present.',
-                },
-                'include_svg': {
-                    'type': 'boolean',
-                    'default': True,
-                    'description': 'Include the raw SVG string in the JSON response.',
-                },
-                'use_daemon': {
-                    'type': 'boolean',
-                    'default': True,
-                    'description': 'Route Chromium rendering through the warm ve_daemon for 5-8x faster repeated renders (falls back to direct render on error; overridden to false when VE_MCP_NO_DAEMON=1).',
-                },
-                'include_images': {
-                    'type': 'boolean',
-                    'default': False,
-                    'description': 'Attach rendered Light/Dark PNGs as native MCP multimodal image content blocks.',
-                },
-                'image_themes': {
-                    'type': 'array',
-                    'items': {'type': 'string', 'enum': ['light', 'dark']},
-                    'default': ['light', 'dark'],
-                    'description': 'Which rendered PNG themes to attach when include_images=true.',
-                },
-                'max_image_bytes': {
-                    'type': 'integer',
-                    'minimum': 1,
-                    'maximum': MAX_IMAGE_BYTES_CAP,
-                    'default': DEFAULT_MAX_IMAGE_BYTES,
-                    'description': 'Maximum PNG byte size per attached image block (default 5 MiB).',
-                },
-                'audit_visual': {
-                    'type': 'boolean',
-                    'default': False,
-                    'description': 'Run pixel-level Visual QA audit on rendered Light/Dark PNGs and include visualAudit in the response.',
-                },
+                'dry_run': {'type': 'boolean', 'default': False, 'description': 'Validate + static lint without Chromium.'},
+                'strict': {'type': 'boolean', 'default': False, 'description': 'Fail on warnings or unknown keys.'},
+                'include_svg': {'type': 'boolean', 'default': True, 'description': 'Include raw SVG string in response.'},
+                'use_daemon': {'type': 'boolean', 'default': True, 'description': 'Use warm ve_daemon (falls back directly; VE_MCP_NO_DAEMON=1 disables).'},
+                'include_images': {'type': 'boolean', 'default': False, 'description': 'Attach Light/Dark PNGs as MCP image blocks.'},
+                'image_themes': {'type': 'array', 'items': {'type': 'string', 'enum': ['light', 'dark']}, 'default': ['light', 'dark'], 'description': 'Themes to attach.'},
+                'max_image_bytes': {'type': 'integer', 'minimum': 1, 'maximum': MAX_IMAGE_BYTES_CAP, 'default': DEFAULT_MAX_IMAGE_BYTES, 'description': 'Max bytes per image block.'},
+                'audit_visual': {'type': 'boolean', 'default': False, 'description': 'Run pixel-level Visual QA on rendered PNGs.'},
+                'compact': {'type': 'boolean', 'default': False, 'description': 'Omit empty fields for minimal token output.'},
             },
             'required': ['spec'],
         },
     },
     {
         'name': 'autofix_spec',
-        'description': (
-            'Iteratively auto-repair geometric lint warnings (tight boxes, sibling overlaps, negative coordinates, '
-            'colliding arrow labels/routes, free-text collisions) in an Excalidraw spec JSON without launching Chromium.'
-        ),
+        'description': 'Iteratively auto-repair geometric lint warnings (overlaps, tight boxes, crossings, colliding labels) without Chromium.',
         'inputSchema': {
             'type': 'object',
             'properties': {
-                'spec': {
-                    'description': 'Spec JSON object or JSON string containing "elements".',
-                    'oneOf': [{'type': 'object'}, {'type': 'string'}],
-                },
-                'max_rounds': {
-                    'type': 'integer',
-                    'minimum': 1,
-                    'maximum': 10,
-                    'default': 4,
-                    'description': 'Maximum iterative lint-and-repair rounds.',
-                },
-                'aggressive': {
-                    'type': 'boolean',
-                    'default': False,
-                    'description': 'Allow more aggressive dx/dy node nudging to clear stubborn collisions.',
-                },
+                'spec': {'description': 'Spec JSON object or string.', 'oneOf': [{'type': 'object'}, {'type': 'string'}]},
+                'max_rounds': {'type': 'integer', 'minimum': 1, 'maximum': 10, 'default': 4, 'description': 'Max repair rounds.'},
+                'aggressive': {'type': 'boolean', 'default': False, 'description': 'Allow larger node nudges.'},
             },
             'required': ['spec'],
         },
     },
     {
         'name': 'diff_diagrams',
-        'description': (
-            'Diff two architectures (native Excalidraw spec JSON or any supported source format: '
-            'Mermaid, Compose, SQL, K8s, GHA, Prisma, OpenAPI, Terraform, OTel, Excalidraw, Draw.io, DOT, DBML) in-memory and return '
-            'a color-coded diff spec, structured summary, and Markdown report.'
-        ),
+        'description': 'Diff two architectures (spec JSON or any supported source format) into a color-coded diff spec, summary, and Markdown report.',
         'inputSchema': {
             'type': 'object',
             'properties': {
-                'old_spec': {
-                    'description': 'Baseline diagram spec (JSON object or JSON string).',
-                    'oneOf': [{'type': 'object'}, {'type': 'string'}],
-                },
-                'old_source': {
-                    'type': 'string',
-                    'description': 'Baseline architecture source text (Mermaid/Compose/SQL/K8s/GHA/Prisma/OpenAPI/Terraform/OTel/Excalidraw/Draw.io/DOT/DBML).',
-                },
-                'new_spec': {
-                    'description': 'Updated diagram spec (JSON object or JSON string).',
-                    'oneOf': [{'type': 'object'}, {'type': 'string'}],
-                },
-                'new_source': {
-                    'type': 'string',
-                    'description': 'Updated architecture source text (Mermaid/Compose/SQL/K8s/GHA/Prisma/OpenAPI/Terraform/OTel/Excalidraw/Draw.io/DOT/DBML).',
-                },
-                'format': {
-                    'type': 'string',
-                    'enum': ['auto', 'json', *[f for f in VI.SUPPORTED_FORMATS if f != 'auto']],
-                    'default': 'auto',
-                    'description': 'Optional source format override for old_source / new_source.',
-                },
-                'hide_unchanged': {
-                    'type': 'boolean',
-                    'default': False,
-                    'description': 'Hide unchanged nodes while retaining immediate neighbors of changed edges.',
-                },
-                'title': {
-                    'type': 'string',
-                    'description': 'Optional title for the diff diagram and Markdown report.',
-                },
+                'old_spec': {'description': 'Baseline spec JSON/string.', 'oneOf': [{'type': 'object'}, {'type': 'string'}]},
+                'old_source': {'type': 'string', 'description': 'Baseline source text.'},
+                'new_spec': {'description': 'Updated spec JSON/string.', 'oneOf': [{'type': 'object'}, {'type': 'string'}]},
+                'new_source': {'type': 'string', 'description': 'Updated source text.'},
+                'format': {'type': 'string', 'enum': ['auto', 'json', *[f for f in VI.SUPPORTED_FORMATS if f != 'auto']], 'default': 'auto', 'description': 'Source format override.'},
+                'hide_unchanged': {'type': 'boolean', 'default': False, 'description': 'Hide unchanged non-neighbor nodes.'},
+                'title': {'type': 'string', 'description': 'Optional diff title.'},
             },
         },
     },
     {
         'name': 'scan_repository',
-        'description': (
-            'Scan a local code repository (100% pure Python, zero Chromium) to extract tech stack, '
-            'module dependencies, and infra/schema artifacts into a validated Living Architecture Pack '
-            '(overview, module-deps, erd, ci-cd, infra, api) plus an ARCHITECTURE.md index.'
-        ),
+        'description': 'Scan a local repo (pure Python) into a validated Living Architecture Pack (overview, module-deps, erd, ci-cd, infra, api) + ARCHITECTURE.md.',
         'inputSchema': {
             'type': 'object',
             'properties': {
-                'repo_dir': {
-                    'type': 'string',
-                    'description': 'Path to a local repository directory within allowed scan roots.',
-                },
-                'max_modules': {
-                    'type': 'integer',
-                    'minimum': 2,
-                    'maximum': 40,
-                    'default': 14,
-                    'description': 'Maximum nodes in the module-deps DAG before grouping by package (clamped 2..40).',
-                },
-                'include_diagrams': {
-                    'type': 'array',
-                    'items': {'type': 'string', 'enum': list(VSCAN.VALID_DIAGRAM_SLUGS)},
-                    'description': 'Optional subset of diagram slugs to generate (overview, module-deps, erd, ci-cd, infra, api).',
-                },
-                'include_specs': {
-                    'type': 'boolean',
-                    'default': True,
-                    'description': 'Include full generated diagram spec JSON objects in the response.',
-                },
+                'repo_dir': {'type': 'string', 'description': 'Local repo path within allowed scan roots.'},
+                'max_modules': {'type': 'integer', 'minimum': 2, 'maximum': 40, 'default': 14, 'description': 'Max module-deps nodes.'},
+                'include_diagrams': {'type': 'array', 'items': {'type': 'string', 'enum': list(VSCAN.VALID_DIAGRAM_SLUGS)}, 'description': 'Subset of diagram slugs.'},
+                'include_specs': {'type': 'boolean', 'default': True, 'description': 'Include generated spec JSON objects.'},
             },
             'required': ['repo_dir'],
         },
     },
     {
         'name': 'audit_visual',
-        'description': (
-            'Run pixel-level Visual QA audit (edge clipping, whitespace, margin balance, real rendered '
-            'WCAG 2.1 contrast, and 0-100 score) on a single rendered PNG or a Light/Dark PNG pair '
-            '(100% pure Python, zero Pillow/Chromium).'
-        ),
+        'description': 'Run pure-Python pixel-level Visual QA (clipping, whitespace, balance, WCAG 2.1 contrast, 0-100 score) on 1 PNG or Light/Dark pair.',
         'inputSchema': {
             'type': 'object',
             'properties': {
-                'light_png': {
-                    'type': 'string',
-                    'description': 'Path to a rendered PNG (or the light-theme PNG when auditing a Light/Dark pair).',
-                },
-                'dark_png': {
-                    'type': 'string',
-                    'description': 'Optional path to the dark-theme PNG to audit as a Light/Dark pair.',
-                },
+                'light_png': {'type': 'string', 'description': 'Path to PNG (or Light PNG in pair).'},
+                'dark_png': {'type': 'string', 'description': 'Optional Dark PNG path.'},
             },
             'required': ['light_png'],
         },
     },
     {
         'name': 'get_template',
-        'description': (
-            'Dynamically list or retrieve built-in Excalidraw figure templates from examples/*.json '
-            'by exact stem (e.g. "31-cloud-vpc-zones"), filename, or fuzzy keyword (e.g. "vpc", "sequence", "dag").'
-        ),
+        'description': 'List or fetch built-in templates from examples/*.json by stem, filename, or keyword.',
         'inputSchema': {
             'type': 'object',
             'properties': {
-                'name': {
-                    'type': 'string',
-                    'description': 'Optional template stem, filename, numeric prefix, or fuzzy keyword. Omit to list all templates.',
-                },
-                'list_only': {
-                    'type': 'boolean',
-                    'default': False,
-                    'description': 'Return the catalog of available templates without loading a full spec.',
-                },
+                'name': {'type': 'string', 'description': 'Template stem, prefix, or keyword. Omit to list all.'},
+                'list_only': {'type': 'boolean', 'default': False, 'description': 'Return index only.'},
             },
         },
     },
     {
         'name': 'polish_and_render',
-        'description': (
-            'Single-shot self-healing diagram pipeline for AI agents: validates schema & compiles, '
-            'iteratively repairs layout/lint warnings with autofix_spec, renders via warm ve_daemon '
-            '(with direct fallback), runs pixel-level Light/Dark Visual QA, and returns structured JSON '
-            'plus inline base64 Light/Dark PNG image blocks.'
-        ),
+        'description': 'Single-shot agent pipeline: validate -> autofix -> warm render -> Light/Dark Visual QA -> inline PNG blocks.',
         'inputSchema': {
             'type': 'object',
             'properties': {
-                'spec': {
-                    'description': 'Spec JSON object or JSON string containing "elements".',
-                    'oneOf': [{'type': 'object'}, {'type': 'string'}],
-                },
-                'spec_path': {
-                    'type': 'string',
-                    'description': 'Path to a local spec .json file inside allowed MCP roots (alternative to inline spec).',
-                },
-                'name': {
-                    'type': 'string',
-                    'default': 'diagram',
-                    'description': 'Base filename stem for emitted outputs.',
-                },
-                'out_dir': {
-                    'type': 'string',
-                    'description': 'Optional output directory path inside allowed MCP output roots.',
-                },
-                'max_iters': {
-                    'type': 'integer',
-                    'minimum': 1,
-                    'maximum': 5,
-                    'default': 3,
-                    'description': 'Maximum iterative autofix rounds (clamped 1..5).',
-                },
-                'aggressive': {
-                    'type': 'boolean',
-                    'default': False,
-                    'description': 'Allow more aggressive autofix nudges to clear stubborn collisions.',
-                },
-                'style': {
-                    'type': 'string',
-                    'enum': list(STYLES),
-                    'description': 'Rendering style override (sketch, clean, blueprint).',
-                },
-                'palette': {
-                    'description': 'Color palette name (default, warm, slate, ocean, pastel) or custom inline object.',
-                    'oneOf': [{'type': 'string'}, {'type': 'object'}],
-                },
-                'scale': {
-                    'type': 'number',
-                    'minimum': 0.5,
-                    'maximum': 4.0,
-                    'default': 1.0,
-                    'description': 'PNG device scale factor (default 1).',
-                },
-                'lang': {
-                    'type': 'string',
-                    'description': 'Optional localization language code (e.g. "en", "vi"). Uses "labels" if provided, or sibling <stem>.<lang>.labels.json when "spec_path" is set.',
-                },
-                'labels': {
-                    'type': 'object',
-                    'additionalProperties': {'type': 'string'},
-                    'description': 'Optional label translation dictionary mapping source label strings to localized strings (overrides sibling <stem>.<lang>.labels.json; required when "lang" is set with inline "spec").',
-                },
-                'use_daemon': {
-                    'type': 'boolean',
-                    'default': True,
-                    'description': 'Use warm ve_daemon for faster rendering (falls back to direct render on error; overridden to false when VE_MCP_NO_DAEMON=1).',
-                },
-                'audit_visual': {
-                    'type': 'boolean',
-                    'default': True,
-                    'description': 'Run Light/Dark pixel-level Visual QA audit after rendering.',
-                },
-                'min_visual_score': {
-                    'type': 'integer',
-                    'minimum': 0,
-                    'maximum': 100,
-                    'default': 85,
-                    'description': 'Minimum acceptable Visual QA score (0..100, default 85).',
-                },
-                'include_images': {
-                    'type': 'boolean',
-                    'default': True,
-                    'description': 'Attach rendered Light/Dark PNGs as native MCP multimodal image content blocks.',
-                },
-                'image_themes': {
-                    'type': 'array',
-                    'items': {'type': 'string', 'enum': ['light', 'dark']},
-                    'default': ['light', 'dark'],
-                    'description': 'Which rendered PNG themes to attach when include_images=true.',
-                },
-                'max_image_bytes': {
-                    'type': 'integer',
-                    'minimum': 1,
-                    'maximum': MAX_IMAGE_BYTES_CAP,
-                    'default': DEFAULT_MAX_IMAGE_BYTES,
-                    'description': 'Maximum PNG byte size per attached image block (default 5 MiB).',
-                },
-                'include_svg': {
-                    'type': 'boolean',
-                    'default': False,
-                    'description': 'Optionally include the raw SVG string in the JSON summary.',
-                },
+                'spec': {'description': 'Spec JSON object or string.', 'oneOf': [{'type': 'object'}, {'type': 'string'}]},
+                'spec_path': {'type': 'string', 'description': 'Local spec .json path (alternative to inline spec).'},
+                'name': {'type': 'string', 'default': 'diagram', 'description': 'Output filename stem.'},
+                'out_dir': {'type': 'string', 'description': 'Optional output directory within allowed roots.'},
+                'max_iters': {'type': 'integer', 'minimum': 1, 'maximum': 5, 'default': 3, 'description': 'Max autofix rounds (1..5).'},
+                'aggressive': {'type': 'boolean', 'default': False, 'description': 'Allow larger autofix nudges.'},
+                'style': {'type': 'string', 'enum': list(STYLES), 'description': 'Visual style override.'},
+                'palette': {'description': 'Palette name or custom object.', 'oneOf': [{'type': 'string'}, {'type': 'object'}]},
+                'color_mode': {'type': 'string', 'enum': list(VS.VALID_COLOR_MODES), 'description': 'Semantic coloring mode.'},
+                'canvas_bg': {'type': 'string', 'enum': list(VS.VALID_CANVAS_BGS), 'description': 'Canvas background pattern.'},
+                'variant': {'type': 'string', 'enum': list(VS.VALID_VARIANTS), 'description': 'Default node display variant.'},
+                'surface': {'type': 'string', 'enum': list(VS.VALID_SURFACES), 'description': 'Surface material.'},
+                'elevation': {'type': 'integer', 'minimum': 0, 'maximum': 3, 'description': 'SVG elevation depth (0..3).'},
+                'font_preset': {'type': 'string', 'enum': list(VS.VALID_FONT_PRESETS), 'description': 'Typography preset.'},
+                'scale': {'type': 'number', 'minimum': 0.5, 'maximum': 4.0, 'default': 1.0, 'description': 'PNG DPR scale.'},
+                'lang': {'type': 'string', 'description': 'Localization code.'},
+                'labels': {'type': 'object', 'additionalProperties': {'type': 'string'}, 'description': 'Label translation map.'},
+                'use_daemon': {'type': 'boolean', 'default': True, 'description': 'Use warm ve_daemon.'},
+                'audit_visual': {'type': 'boolean', 'default': True, 'description': 'Run Light/Dark Visual QA.'},
+                'min_visual_score': {'type': 'integer', 'minimum': 0, 'maximum': 100, 'default': 85, 'description': 'Minimum Visual QA score.'},
+                'include_images': {'type': 'boolean', 'default': True, 'description': 'Attach Light/Dark PNG image blocks.'},
+                'image_themes': {'type': 'array', 'items': {'type': 'string', 'enum': ['light', 'dark']}, 'default': ['light', 'dark'], 'description': 'Themes to attach.'},
+                'max_image_bytes': {'type': 'integer', 'minimum': 1, 'maximum': MAX_IMAGE_BYTES_CAP, 'default': DEFAULT_MAX_IMAGE_BYTES, 'description': 'Max bytes per image block.'},
+                'include_svg': {'type': 'boolean', 'default': False, 'description': 'Include raw SVG in JSON summary.'},
+                'compact': {'type': 'boolean', 'default': False, 'description': 'Omit empty fields for minimal token output.'},
             },
         },
     },
@@ -738,14 +452,18 @@ def _tool_validate_spec(args: dict) -> tuple[dict, bool]:
 
     warns = list(built['warnings']) + list(nhac)
     ok = (not cung and not warns) if strict else (not cung)
-    return {
+    res = {
         'ok': ok,
         'elements': len(sk) + len(raw),
         'style': ctx.style,
         'palette': (ctx.palette or {}).get('name', 'default'),
         'errors': cung,
         'warnings': warns,
-    }, False
+    }
+    if args.get('compact'):
+        res = {k: v for k, v in res.items() if v not in ([], {}, None, '')}
+        res['ok'] = ok
+    return res, False
 
 
 def _score_match(query_l: str, primary: str, extras: list[str]) -> int:
@@ -780,9 +498,13 @@ def _tool_search_presets(args: dict) -> tuple[dict, bool]:
     query = str(args.get('query') or '').strip()
     q_low = query.lower()
     domain_filter = str(args.get('domain') or '').strip().lower()
+    provider_filter = str(args.get('provider') or '').strip().lower()
+    category_filter = str(args.get('category') or '').strip().lower()
     kind = str(args.get('kind') or 'all').strip().lower()
     if kind not in ('presets', 'logos', 'icons', 'all'):
         return {'ok': False, 'errors': [f"invalid kind '{kind}' (use: presets logos icons all)"]}, True
+    if provider_filter and provider_filter not in ('aws', 'gcp', 'azure', 'k8s', 'oss'):
+        return {'ok': False, 'errors': [f"invalid provider '{provider_filter}' (use: aws gcp azure k8s oss)"]}, True
     try:
         limit = max(1, min(200, int(args.get('limit', 25))))
     except (TypeError, ValueError):
@@ -793,7 +515,7 @@ def _tool_search_presets(args: dict) -> tuple[dict, bool]:
     for alias, canon in VC.PRESET_ALIASES.items():
         aliases_by_preset.setdefault(canon, []).append(alias)
 
-    # Family summary (20 semantic shape families)
+    # Family summary (semantic shape families)
     family_map: dict[str, dict] = {}
     all_domains: set[str] = set()
     for pkey, (fam, dw, dh, label, props, dom) in VC.PRESETS.items():
@@ -828,10 +550,15 @@ def _tool_search_presets(args: dict) -> tuple[dict, bool]:
     if kind in ('presets', 'all'):
         scored_p = []
         for pkey, (fam, dw, dh, label, props, dom) in VC.PRESETS.items():
+            p_prov, p_cat, p_col = VC.preset_meta(pkey) or ('', '', '')
             if domain_filter and domain_filter not in dom.lower():
                 continue
+            if provider_filter and p_prov.lower() != provider_filter:
+                continue
+            if category_filter and category_filter not in p_cat.lower():
+                continue
             al = sorted(aliases_by_preset.get(pkey, ()))
-            extras = [label, fam, dom, str(props.get('kind', '')), str(props.get('icon', ''))] + al
+            extras = [label, fam, dom, p_prov, p_cat, str(props.get('kind', '')), str(props.get('icon', ''))] + al
             sc = _score_match(q_low, pkey, extras)
             if sc > 0:
                 entry = {
@@ -840,6 +567,9 @@ def _tool_search_presets(args: dict) -> tuple[dict, bool]:
                     'kind': props.get('kind'),
                     'label': label,
                     'domain': dom,
+                    'provider': p_prov or None,
+                    'category': p_cat or None,
+                    'defaultColor': p_col or (_vc._CLOUD_CATEGORY_COLORS.get(p_cat, 'l4') if p_cat else None),
                     'icon': props.get('icon'),
                     'defaultSize': [dw, dh],
                 }
@@ -1561,6 +1291,18 @@ def _tool_render_diagram(args: dict) -> tuple[dict, bool]:
     cli_flags: dict = {}
     if style_arg is not None:
         cli_flags['--style'] = style_arg
+    if args.get('color_mode') is not None:
+        cli_flags['--color-mode'] = str(args['color_mode'])
+    if args.get('canvas_bg') is not None:
+        cli_flags['--canvas-bg'] = str(args['canvas_bg'])
+    if args.get('variant') is not None:
+        cli_flags['--variant'] = str(args['variant'])
+    if args.get('surface') is not None:
+        cli_flags['--surface'] = str(args['surface'])
+    if args.get('elevation') is not None:
+        cli_flags['--elevation'] = str(args['elevation'])
+    if args.get('font_preset') is not None:
+        cli_flags['--font-preset'] = str(args['font_preset'])
     cli_pal = None
     try:
         safe_pal = _validate_mcp_palette(args.get('palette'))
@@ -1654,6 +1396,12 @@ def _tool_render_diagram(args: dict) -> tuple[dict, bool]:
             )
             if img_blocks:
                 payload['_mcp_images'] = img_blocks
+        if args.get('compact'):
+            img_b = payload.pop('_mcp_images', None)
+            payload = {k: v for k, v in payload.items() if v not in ([], {}, None, '')}
+            payload['ok'] = bool(rec.get('ok')) and not payload.get('errors')
+            if img_b:
+                payload['_mcp_images'] = img_b
         return payload, bool(not payload['ok'] and rec.get('code') == 'INVALID_PARAMS')
     finally:
         if tmp_obj is not None:
@@ -2113,6 +1861,18 @@ def _tool_polish_and_render(args: dict) -> tuple[dict, bool]:
     cli_flags: dict = {}
     if style_arg is not None:
         cli_flags['--style'] = style_arg
+    if args.get('color_mode') is not None:
+        cli_flags['--color-mode'] = str(args['color_mode'])
+    if args.get('canvas_bg') is not None:
+        cli_flags['--canvas-bg'] = str(args['canvas_bg'])
+    if args.get('variant') is not None:
+        cli_flags['--variant'] = str(args['variant'])
+    if args.get('surface') is not None:
+        cli_flags['--surface'] = str(args['surface'])
+    if args.get('elevation') is not None:
+        cli_flags['--elevation'] = str(args['elevation'])
+    if args.get('font_preset') is not None:
+        cli_flags['--font-preset'] = str(args['font_preset'])
     cli_pal = None
     try:
         safe_pal = _validate_mcp_palette(args.get('palette'))
@@ -2307,6 +2067,10 @@ def _tool_polish_and_render(args: dict) -> tuple[dict, bool]:
                 payload[k] = rec[k]
         if include_svg and rec.get('svg') is not None:
             payload['svg'] = rec['svg']
+        if args.get('compact'):
+            payload.pop('files', None)
+            payload = {k: v for k, v in payload.items() if v not in ([], {}, None, '')}
+            payload['ok'] = overall_ok
         if img_blocks:
             payload['_mcp_images'] = img_blocks
         return payload, (not render_ok)
@@ -2363,6 +2127,43 @@ def _read_repo_text_confined(rel_candidates: tuple[tuple[str, str], ...]) -> str
     return None
 
 
+_COMPACT_CHEATSHEET_MD = """# Excalidraw Figure Authoring Cheat Sheet (v7/v8)
+
+## Core Rule
+Draw the **shape of the idea**, not identical boxes: time → length, data → cells, limits → dashed lines, failures → `err`, roles → semantic `preset` silhouettes.
+
+## Top-Level Spec Keys
+- `strategy`: `architecture` | `mechanism` | `process-flow` | `interaction` | `data-model` | `decision` | `incident` | `vulnerability` | `concept` | `knowledge-summary` | `note` | `life-problem` | `idea`
+- `style`: `sketch` | `clean` | `blueprint` | `modern-saas` | `whiteboard` | `polished` (gradient + elevation 1 + auto-halo + dot-grid)
+- `palette`: `default` | `warm` | `slate` | `ocean` | `pastel` | `cloud-vivid` | `nord` | `catppuccin` | `tokyo-night` | `solarized` | `forest` | `okabe-ito`
+- `colorMode`: `minimal` (≤3 accents) | `cloud` | `provider` | `tier` (≤8 accents)
+- `surface`: `flat` | `gradient` | `glass` · `elevation`: `0..3` · `fontPreset`: `auto` | `sketch` | `technical` | `editorial` | `mono-tech`
+- `layout`: `"dag-auto"` | `"dag-lr"` | `"dag-tb"` | `"radial"` | `"grid"` | `"bento"` (`colSpan`/`rowSpan`)
+- `canvasBg`: `plain` | `dot-grid` | `grid` | `blueprint` · `target`: `article` | `docs` | `slide` | `wide` | `og`
+- `header`: `{"title","subtitle","badge","color"}` · `footer`: `{"text","right"}` · `autoLegend`: `true | "bottom" | "right"`
+
+## High-Signal Elements & Macros
+- `node` + `preset` (414 presets: `aws-*`, `gcp-*`, `azure-*`, `ai-agent`, `llm-core`, `mcp-server`, `vector-db`, `postgres`, `redis`, `kafka`...) + `variant`: `silhouette` | `tile` | `card` | `badge` | `iso`
+- Production card anatomy: `metrics: [["p99","6ms"]]`, `tech: ["Go","gRPC"]`, `statusDot: "healthy"|"degraded"|"down"|"beta"`, `ribbon: "v2.4"`, `replicas: 3`, `glow: true`, `ports: {"left":["HTTP"],"right":["SQL"]}` (`api:HTTP -> orders:HTTP`)
+- Systems & 2.5D macros: `context_window`, `packet` (bit ruler), `radar` (Tech Radar), `datastruct` (`btree`/`lsm-levels`/`linked-list`/`ring-buffer`/`hash-table`), `isoscene` (2.5D dimetric multi-tier cloud planes + prisms + risers)
+- Diagrams: `sequence`, `swimlane`, `state`, `entity` (field anchors `orders.user_id -> users.id`), `frame`/`cloudzone` (`contains`), `boundary` (`between`), `code`, `trace`, `sankey`, `funnel`, `matrix`, `wireframe`, `gantt`, `mindmap`
+- Connectors: `route`: `auto` | `astar` | `spline` | `hv` | `hvh` | `u-top` | `u-bottom`; `edgeKind`: `sync` | `async` | `stream` | `mtls` | `realtime` | `replication` | `fallback` | `error`; `labelStyle: "auto-halo"`; `trunk` (metro bus); `fanout`/`fanin`/`pair`; `jump: true`; `animate: "flow"|"pulse"|"steps"|"packets"`
+
+## 9-Line Pre-Render Checklist
+1. Every arrow carries a real fact; drop empty replies.
+2. No unrequested actors unless needed by a step.
+3. Tallest column ≤ 7 rows; width ≤ 780u (`article`) or use `wide`/`docs`.
+4. Decisions: 1 outgoing edge per side; targets on those sides.
+5. Keep ≥48–60u corridors between blocks sharing parallel wires.
+6. Free labels on straight segments, ≥12u clear of frames/lifelines/axes.
+7. ≤3 accents (`minimal`); `err` only for broken/failed; frames `muted`.
+8. Real values (`TTL 60s`, `429`), no placeholders; gloss unfamiliar terms.
+9. Validate (`validate_spec` / `--dry-run --strict`), auto-fix (`autofix_spec`), inspect Light & Dark PNGs.
+"""
+
+_SCHEMA_COMPACT_CACHE: dict[str, str] = {}
+
+
 def _read_resource(uri: str) -> tuple[dict | None, tuple[int, str] | None]:
     """Resolve an MCP `resources/read` URI into `(result_dict, error_tuple)`."""
     if not isinstance(uri, str) or not uri.strip() or '\x00' in uri:
@@ -2379,7 +2180,7 @@ def _read_resource(uri: str) -> tuple[dict | None, tuple[int, str] | None]:
             'contents': [{
                 'uri': u,
                 'mimeType': 'application/json',
-                'text': json.dumps(body, ensure_ascii=False, indent=2),
+                'text': json.dumps(body, ensure_ascii=False, separators=(',', ':')),
             }],
         }, None
 
@@ -2440,21 +2241,30 @@ def _read_resource(uri: str) -> tuple[dict | None, tuple[int, str] | None]:
         text = _read_repo_text_confined((('assets', 'spec.schema.json'),))
         if text is None:
             return None, (-32002, f'Resource not found: {u}')
+        # Compact JSON serialization saves ~27% tokens while remaining 100% semantically identical
+        ck = str(hash(text))
+        compact_text = _SCHEMA_COMPACT_CACHE.get(ck)
+        if compact_text is None:
+            try:
+                compact_text = json.dumps(json.loads(text), ensure_ascii=False, separators=(',', ':'))
+            except json.JSONDecodeError:
+                compact_text = text
+            _SCHEMA_COMPACT_CACHE.clear()
+            _SCHEMA_COMPACT_CACHE[ck] = compact_text
         return {
             'contents': [{
                 'uri': u,
                 'mimeType': 'application/schema+json',
-                'text': text,
+                'text': compact_text,
             }],
         }, None
 
     if u == 've://cheatsheet':
-        text = _read_repo_text_confined((('', 'SKILL.md'),)) or _FALLBACK_CHEATSHEET_MD
         return {
             'contents': [{
                 'uri': u,
                 'mimeType': 'text/markdown',
-                'text': text,
+                'text': _COMPACT_CHEATSHEET_MD,
             }],
         }, None
 
