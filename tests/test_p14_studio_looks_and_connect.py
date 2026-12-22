@@ -237,3 +237,23 @@ def test_e2e_fill_undo_redo_connect_label_and_png():
             assert f.read(8) == b'\x89PNG\r\n\x1a\n'
         assert not broken
         browser.close()
+
+
+@pytest.mark.slow
+def test_e2e_the_json_panel_opens_on_the_selected_shape():
+    from playwright.sync_api import sync_playwright
+    boxes = [{'t': 'box', 'id': f'b{i}', 'x': 170 * (i % 6), 'y': 90 * (i // 6), 'w': 130, 'h': 60, 'text': 'x'} for i in range(24)]
+    with VSTU.StudioServer({'elements': boxes}, port=0) as srv, sync_playwright() as p:
+        browser = ve._vr._launch(p)
+        page = browser.new_page(viewport={'width': 1400, 'height': 900})
+        page.goto(srv.url)
+        page.click('#svg-host .ve-hit[data-ve-id="b12"]')
+        page.wait_for_function('() => document.getElementById("editor-pane").getBoundingClientRect().width === 440')
+        page.wait_for_timeout(150)
+        line, height = page.evaluate('''() => {
+          const e = document.querySelector('#editor-pane textarea');
+          const above = e.value.slice(0, e.selectionStart).split('\\n').length - 1;
+          return [above * parseFloat(getComputedStyle(e).lineHeight) - e.scrollTop, e.clientHeight];
+        }''')
+        browser.close()
+    assert .3 < line / height < .5, f'the JSON of the shape is {line:.0f} px down a panel of {height} px'

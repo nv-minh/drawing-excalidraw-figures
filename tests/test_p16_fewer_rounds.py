@@ -2,13 +2,16 @@
 from __future__ import annotations
 
 import json
+import math
 import pathlib
 import re
 
+import mcp_server
 import pytest
 import ve
 import ve_core as VCORE
 import ve_explain as VEX
+import ve_lint
 import ve_schema as VS
 
 ROOT = pathlib.Path(__file__).resolve().parents[1]
@@ -164,3 +167,110 @@ def test_the_text_of_a_frame_is_its_title(layout):
 
     assert name in str(drawn_as('title'))
     assert drawn_as('text') == drawn_as('title')
+
+
+# ── what only the finished picture used to show ──
+def two_boxes(gap: float, axis: str = 'x', **arrow) -> list[dict]:
+    a = {'t': 'box', 'id': 'a', 'x': 0, 'y': 0, 'w': 120, 'h': 60, 'text': 'A'}
+    return [a, {**a, 'id': 'b', 'text': 'B', axis: gap + (120 if axis == 'x' else 60)}, {'t': 'arrow', 'from': 'a', 'to': 'b', **arrow}]
+
+
+def badge_and_label(elements: list[dict]) -> tuple[dict, dict]:
+    built = ve.build_spec({'elements': elements})
+    drawn = ve_lint._synth_conv(built['skeleton'], built['raw'])
+    text = next(e['text'] for e in elements if e['t'] == 'arrow')
+    return (next(e for e in drawn if str(e['id']).endswith('~gly~sb')), next(e for e in drawn if e['type'] == 'text' and e['text'] == text))
+
+
+def room_between(badge: dict, box: dict) -> float:
+    """From the rim of the round badge to the nearest edge of the box."""
+    r = badge['width'] / 2
+    x, y = badge['x'] + r, badge['y'] + r
+    return math.hypot(max(box['x'] - x, 0, x - box['x'] - box['width']), max(box['y'] - y, 0, y - box['y'] - box['height'])) - r
+
+
+@pytest.mark.parametrize('elements', [
+    two_boxes(120, text='trả tiền'), two_boxes(96, 'y', text='so giao dịch\ncủa mình với cổng'),
+    two_boxes(120, text='charge the card', labelDy=-14), two_boxes(200, text='pay', labelAt=0.2), two_boxes(60, text='too long for it'),
+    two_boxes(50, 'y', text='too tall\nfor it\nby far'), two_boxes(90, 'y', text='created', labelDx=10),
+], ids=['short', 'two-lines-down', 'floating', 'near-the-start', 'no-room', 'no-room-down', 'beside-a-vertical'])
+def test_a_step_badge_keeps_off_the_words_of_its_arrow(elements):
+    elements[2]['step'] = 1
+    badge, label = badge_and_label(elements)
+    assert room_between(badge, label) >= 2
+    for shape in elements[:2]:
+        assert room_between(badge, {**shape, 'width': shape['w'], 'height': shape['h']}) >= 0
+
+
+def test_a_step_badge_stays_where_the_spec_puts_it():
+    plain, _ = badge_and_label(two_boxes(300, text='pay', step=1))
+    by_hand, _ = badge_and_label(two_boxes(300, text='pay', step=1, stepAt=0.5))
+    assert plain['x'] == pytest.approx(120 + 6 + 0.18 * 288 - 12)      # an arrow with room keeps the usual place
+    assert by_hand['x'] == pytest.approx(120 + 150 - 12)
+
+
+def wide(gap: float, **top) -> dict:
+    return {**top, 'elements': two_boxes(gap, text='a label with room', size=15)}
+
+
+def test_a_dry_run_tells_what_the_text_shrinks_to(capsys, tmp_path):
+    def dry(spec: dict) -> tuple[int, str]:
+        file = tmp_path / 'fig.json'
+        file.write_text(json.dumps(spec), encoding='utf-8')
+        return run(capsys, file, '--dry-run')[:2]
+
+    assert 'smallest text' not in dry(wide(380))[1]                                      # 640 wide: nothing shrinks
+    code, said = dry(wide(620))
+    assert code == 0 and re.search(r'smallest text 11\.4px .*Figure is 880 wide', said)   # 15 x 666 / 880
+    assert 'smallest text' not in dry(wide(620, target='docs'))[1]                       # a wider column
+    code, said = dry(wide(1500))
+    assert code == 1 and 'is below the 8.0px limit' in said                              # as the render does
+
+
+def test_the_mcp_check_tells_it_too():
+    answer, _ = mcp_server._tool_validate_spec({'spec': wide(620)})
+    assert answer['ok'] and 'smallest text 11.4px' in ' '.join(answer['warnings'])
+
+
+@pytest.mark.parametrize('route, dx, dy, start, end', [
+    ('vh', 230, 170, (55, 62), (224, 198)), ('hv', 230, 170, (116, 28), (285, 164)),
+    ('vh', -230, -170, (55, -6), (-114, -142)), ('hv', -230, -170, (-6, 28), (-175, -108)),
+])
+def test_a_corner_route_without_sides_enters_a_shape_through_the_middle_of_an_edge(route, dx, dy, start, end):
+    a = {'t': 'box', 'id': 'a', 'x': 0, 'y': 0, 'w': 110, 'h': 56, 'text': 'A'}
+    built = ve.build_spec({'elements': [a, {**a, 'id': 'b', 'x': dx, 'y': dy}, {'t': 'arrow', 'from': 'a', 'to': 'b', 'route': route}]})
+    points = built['lint_arrows'][0][2]
+    assert len(points) == 3 and points[0] == pytest.approx(start) and points[-1] == pytest.approx(end)
+
+
+def test_a_corner_route_between_shapes_that_face_each_other_is_left_alone():
+    a = {'t': 'box', 'id': 'a', 'x': 0, 'y': 0, 'w': 110, 'h': 56, 'text': 'A'}
+    built = ve.build_spec({'elements': [a, {**a, 'id': 'b', 'x': 230, 'y': 10}, {'t': 'arrow', 'from': 'a', 'to': 'b', 'route': 'vh'}]})
+    start, *_, end = built['lint_arrows'][0][2]
+    assert 110 <= start[0] <= 116 and 224 <= end[0] <= 230             # across the gap, not around through the top
+
+
+def test_a_corner_route_keeps_its_side_when_another_arrow_ends_on_the_same_shape():
+    box = {'t': 'box', 'w': 110, 'h': 56, 'text': 'x'}
+    built = ve.build_spec({'elements': [
+        {**box, 'id': 'd', 'x': 0, 'y': 160}, {**box, 'id': 'e', 'x': 230, 'y': 160}, {**box, 'id': 'g', 'x': 230, 'y': 330},
+        {'t': 'arrow', 'from': 'd', 'to': 'g', 'route': 'vh'}, {'t': 'arrow', 'from': 'e', 'to': 'g'},
+    ]})
+    corner, straight = (points for _, _, points, *_ in built['lint_arrows'])
+    assert corner[-1] == pytest.approx((224, 358))
+    assert straight[0][0] == pytest.approx(straight[-1][0]) == pytest.approx(285)      # alone on the top edge again
+
+
+@pytest.mark.parametrize('style', ['hatch', 'colorful'])
+@pytest.mark.parametrize('columns, categories', [
+    (4, ['Phía khách', 'Dịch vụ của mình', 'Bên ngoài', 'Hàng đợi', 'Con người']),
+    (3, ['Networking and edge delivery', 'Order and payment services', 'Data platform and reports', 'Third-party providers', 'On-call engineers']),
+    (4, ['Front', 'Middle', 'Back']),
+])
+def test_an_automatic_legend_is_not_wider_than_the_figure(style, columns, categories):
+    boxes = [{'t': 'box', 'id': f'b{i}', 'x': 170 * (i % columns), 'y': 110 * (i // columns), 'w': 130, 'h': 60, 'text': 'x', 'category': c}
+             for i, c in enumerate(categories)]
+    drawn = ve.build_spec({'style': style, 'autoLegend': True, 'elements': boxes})['skeleton']
+    legend = next(e for e in drawn if '_auto_legend' in str(e.get('id')) and e['type'] == 'rectangle' and '~sw' not in e['id'])
+    assert legend['x'] == 0 and legend['width'] <= max(b['x'] + b['w'] for b in boxes)
+    assert [e['text'] for e in drawn if e['type'] == 'text' and e['text'] in categories] == categories

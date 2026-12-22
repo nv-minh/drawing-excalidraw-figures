@@ -442,6 +442,7 @@ def _tool_validate_spec(args: dict) -> tuple[dict, bool]:
         cung, nhac = _vl.soat(
             conv, hinh, lint_arrows, goc, sk, built['strategy'], spec_raw=built['elements'], ctx=ctx
         )
+        size_errs, size_warns = _vl.soat_kich_thuoc(conv, ctx)
     except Loi as exc:
         msg = str(exc)[2:] if str(exc).startswith('✗ ') else str(exc)
         return {
@@ -451,7 +452,8 @@ def _tool_validate_spec(args: dict) -> tuple[dict, bool]:
             'warnings': schema_warns,
         }, False
 
-    warns = list(built['warnings']) + list(nhac)
+    cung = cung + size_errs
+    warns = list(built['warnings']) + list(nhac) + size_warns
     ok = (not cung and not warns) if strict else (not cung)
     res = {
         'ok': ok,

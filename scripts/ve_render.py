@@ -27,8 +27,6 @@ import ve_svg_sanitize as _svgsan
 from ve_core import (
     CANH_CHU,
     CANH_NEN,
-    CHU_MIN,
-    CHU_NEN,
     COT,
     GOC_WEB,
     INSTALL,
@@ -60,7 +58,7 @@ from ve_core import (
     _tach_files,
 )
 import ve_lint as _vl
-from ve_lint import DO, _synth_conv, kich_thuoc, so_voi_nguon, soat
+from ve_lint import DO, _synth_conv, co_chu, kich_thuoc, so_voi_nguon, soat, soat_kich_thuoc
 
 
 # ───────────────────────── Playwright engine & browser lifecycle ─────────────────────────
@@ -1085,11 +1083,9 @@ def ve(pg, base, ten, els, ra, strat=None, nguon=None, them_nhac=(), *,
     cung, nhac = soat(r['els'], hinh, lint_arrows, goc, sk0, strat, spec_raw=els, ctx=active)
     cung += [f'text “{b}” overflows the figure frame' for b in do['bad']]
     ty = min(cot_val / w, 1.0)
-    if do['nho'] < CHU_MIN:
-        cung.append(f"smallest text {do['nho']}px (“{do['nhoTxt']}”) is below the {CHU_MIN}px limit: figure is {w:.0f} wide, "
-                    f"stack it vertically or split the figure, do not shrink the text")
-    elif do['nho'] < CHU_NEN:
-        nhac.append(f"smallest text {do['nho']}px (“{do['nhoTxt']}”): readable but tight. Figure is {w:.0f} wide, try to make it narrower")
+    loi_chu, nhac_chu = co_chu(do['nho'], do['nhoTxt'], w)
+    cung += loi_chu
+    nhac += nhac_chu
     if sot:
         cung.append(f'non-token colors left: {sorted(sot)}')
     nhac += kich_thuoc(r['els'], w, h, cot_val, max_w=active.max_w, max_h=active.max_h, ctx=active)
@@ -1250,6 +1246,9 @@ def _dry_run_job(job, ten, strict, json_records, *, stream=None):
     sk, raw, hinh, lint_arrows, goc = job['precomputed']
     conv = _synth_conv(sk, raw)
     cung, nhac = soat(conv, hinh, lint_arrows, goc, sk, job['strat'], spec_raw=job['els'], ctx=job_ctx)
+    loi_co, nhac_co = soat_kich_thuoc(conv, job_ctx)
+    cung += loi_co
+    nhac += nhac_co
     if job['nguon']:
         nhac += so_voi_nguon(conv, *job['nguon'])
     nhac = list(job['them_nhac']) + nhac

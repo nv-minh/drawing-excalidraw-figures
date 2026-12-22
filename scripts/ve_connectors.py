@@ -850,6 +850,24 @@ def _infer_side(shape, tx, ty):
     return 'bottom' if dy >= 0 else 'top'
 
 
+def corner_sides(route, a, b, leave, enter):
+    """The sides an `hv`/`vh` route leaves and enters by. Where the spec names none: the ones that face its corner.
+
+    Shapes that already face each other have no corner clear of both, so nothing is chosen for them.
+    """
+    (ax, ay), (bx, by) = ((s['x'] + s['w'] / 2, s['y'] + s['h'] / 2) for s in (a, b))
+    if route == 'hv':
+        out, into = 'right' if bx >= ax else 'left', 'top' if by >= ay else 'bottom'
+        is_clear = not (a['x'] <= bx <= a['x'] + a['w'] or b['y'] <= ay <= b['y'] + b['h'])
+    else:
+        out, into = 'bottom' if by >= ay else 'top', 'left' if bx >= ax else 'right'
+        is_clear = not (b['x'] <= ax <= b['x'] + b['w'] or a['y'] <= by <= a['y'] + a['h'])
+    opposite = {'left': 'right', 'right': 'left', 'top': 'bottom', 'bottom': 'top'}
+    if is_clear and leave in (None, out, opposite[out]) and enter in (None, into, opposite[into]):
+        return leave or out, enter or into
+    return leave, enter
+
+
 def spread_arrow_ports(els, hinh, auto_route=False):
     """Auto-distribute `fromAt`/`toAt` when multiple unpinned arrows share one side of a shape.
 
@@ -873,13 +891,16 @@ def spread_arrow_ports(els, hinh, auto_route=False):
         cb = (B['x'] + B['w'] / 2, B['y'] + B['h'] / 2)
         r = e.get('route')
         is_ortho = (r in ORTHO_ROUTES) or (r in ('auto', ASTAR_ROUTE)) or (auto_route and r is None)
+        from_side, to_side = e.get('fromSide'), e.get('toSide')
+        if r in ('hv', 'vh'):
+            from_side, to_side = corner_sides(r, A, B, from_side, to_side)
         # Source end
         if e.get('fromAt') is None:
-            fs = e.get('fromSide') or (U_ROUTES[r] if r in U_ROUTES else _infer_side(A, *cb))
+            fs = from_side or (U_ROUTES[r] if r in U_ROUTES else _infer_side(A, *cb))
             groups.setdefault((a_id, fs), []).append((idx, 'from', cb, b_id, bool(e.get('fromSide')), is_ortho))
         # Target end
         if e.get('toAt') is None:
-            ts = e.get('toSide') or (U_ROUTES[r] if r in U_ROUTES else _infer_side(B, *ca))
+            ts = to_side or (U_ROUTES[r] if r in U_ROUTES else _infer_side(B, *ca))
             groups.setdefault((b_id, ts), []).append((idx, 'to', ca, a_id, bool(e.get('toSide')), is_ortho))
 
     # Track already-pinned ports on the same (shape, side) to avoid landing on them
@@ -1418,6 +1439,46 @@ def expand_high_level_connectors(els, hinh, mep, lui, chet, bung_fn):
 
 
 # ───────────────────────── edge decorations ─────────────────────────
+def label_box(e, pts, rong_chu, curved=False):
+    """`(center_x, center_y, w, h)` of the plain text of an arrow.
+
+    Excalidraw centers it on the line; `labelAt`, `labelDx`, `labelDy` and `double` float it beside the line.
+    """
+    size = e.get('size', 16)
+    w, h = rong_chu(e['text'], size), (str(e['text']).count('\n') + 1) * size * 1.35
+    if not (e.get('double') or any(k in e for k in ('labelAt', 'labelDx', 'labelDy'))):
+        x, y, _ = point_along(pts, 0.5, curved=curved)
+        return x, y, w, h
+    x, y, horizontal = point_along(pts, e.get('labelAt', 0.5), curved=curved)
+    dx = e.get('labelDx', 0 if horizontal else w / 2 + 8)
+    dy = e.get('labelDy', -(h / 2 + (7 if e.get('double') else 4)) if horizontal else 0)
+    return x + dx, y + dy, w, h
+
+
+def _badge_spot(pts, at, label, r, curved=False):
+    """Where a round badge of radius `r` goes on the line: `at`, or the nearest place that keeps off the label.
+
+    Without such a place it goes beside the label: above it on a horizontal line, left of it on a vertical one.
+    """
+    spot = pick_clean_segment_point(pts, at, curved=curved)
+    if label is None:
+        return spot[:2]
+    cx, cy, w, h = label
+
+    def is_clear(p):
+        return math.hypot(max(abs(p[0] - cx) - w / 2, 0), max(abs(p[1] - cy) - h / 2, 0)) >= r + 3
+
+    length = max(path_length(pts), 1.0)
+    start = at if at <= 1 else at / length
+    toward_the_start = [start - k / length for k in range(int(start * length) - 5)]
+    toward_the_head = [start + k / length for k in range(int((1 - start) * length - r - 26))]
+    for a in toward_the_start + toward_the_head:
+        p = pick_clean_segment_point(pts, a, curved=curved)
+        if is_clear(p):
+            return p[:2]
+    return (cx, cy - h / 2 - r - 3) if spot[2] else (cx - w / 2 - r - 3, cy)
+
+
 def build_edge_decorations(e, i, pts, c_hex, mau, nen, rong_chu, tint_fails, accent_tokens, curved=False):
     """Build optional `step` circular badge and `pill`/`protocol` chip on an arrow.
 
@@ -1494,10 +1555,11 @@ def build_edge_decorations(e, i, pts, c_hex, mau, nen, rong_chu, tint_fails, acc
             default_at = 0.22
         else:
             default_at = 0.5
-        at = e.get('stepAt', e.get('badgeAt', default_at))
-        bx, by, _ = pick_clean_segment_point(pts, at, curved=curved)
+        by_hand = e.get('stepAt') is not None or e.get('badgeAt') is not None
+        label = label_box(e, pts, rong_chu, curved=curved) if has_text and not by_hand else None
+        bx, by = _badge_spot(pts, e.get('stepAt', e.get('badgeAt', default_at)), label, d / 2, curved=curved)
         # If step badge would collide with the pill on the same arrow, dock it cleanly to the pill's left edge
-        if pill_box is not None and e.get('stepAt') is None and e.get('badgeAt') is None:
+        if pill_box is not None and not by_hand:
             px0, py0, pw0, ph0 = pill_box
             if px0 - d / 2 - 4 <= bx <= px0 + pw0 + d / 2 + 4 and py0 - d / 2 - 4 <= by <= py0 + ph0 + d / 2 + 4:
                 bx = px0 - d / 2 - 4
