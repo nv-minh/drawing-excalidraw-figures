@@ -4,11 +4,11 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>drawing-excalidraw-figures - vẽ hình kỹ thuật bằng tay, tự động</title>
-<meta name="description" content="Skill cho Claude Code: biến một đoạn văn kỹ thuật, hay một ý tưởng còn thô, thành hình Excalidraw thật từ một spec JSON ngắn. Kèm bộ so sánh 32 hình do 4 model AI vẽ cùng một bộ đề.">
+<meta name="description" content="Skill cho Claude Code: biến vài dòng ghi chú, một đoạn văn kỹ thuật hay một ý tưởng còn thô thành hình Excalidraw thật, nền gạch chéo hoặc khối nhiều màu, từ một spec JSON ngắn. Kèm 32 hình do 4 model AI vẽ cùng một bộ đề.">
 <meta property="og:title" content="drawing-excalidraw-figures - hình Excalidraw cho tài liệu kỹ thuật">
-<meta property="og:description" content="Đưa một đoạn văn kỹ thuật hay một ý tưởng còn thô, agent viết spec JSON, một lệnh ra hình vẽ tay thật - sửa tiếp trên excalidraw.com, đúng màu hai chế độ, render offline.">
+<meta property="og:description" content="Đưa vài dòng ghi chú, agent hỏi lại chỗ chưa rõ rồi vẽ ra hình Excalidraw thật: nền gạch chéo, icon có màu, sửa tiếp được trên excalidraw.com, đúng màu ở cả chế độ sáng và tối.">
 <meta property="og:url" content="https://drawing-excalidraw-figures.vercel.app/">
-<meta property="og:image" content="https://drawing-excalidraw-figures.vercel.app/images/examples/11-sequence-light.png">
+<meta property="og:image" content="https://drawing-excalidraw-figures.vercel.app/images/looks.png">
 <meta property="og:type" content="website">
 <meta name="twitter:card" content="summary_large_image">
 <link rel="icon" href='data:image/svg+xml,<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32"><rect x="4" y="8" width="14" height="11" rx="2" fill="none" stroke="%231E5AE8" stroke-width="2.2"/><rect x="19" y="14" width="9" height="8" rx="2" fill="none" stroke="%23D6294B" stroke-width="2.2"/><path d="M11 19 L15 25 L27 21" fill="none" stroke="%23111A2B" stroke-width="1.8" stroke-linecap="round"/></svg>'>
@@ -64,6 +64,7 @@ a{color:var(--l4)}
 .wrap{max-width:1120px;margin:0 auto;padding:0 24px}
 h2{font:400 clamp(28px,3.4vw,38px)/1.2 var(--hand);margin:0 0 8px;letter-spacing:.4px}
 section{padding:72px 0}
+.lien{padding-top:20px;scroll-margin-top:52px}
 .gach-chan{position:relative;display:inline-block}
 .gach-chan svg{position:absolute;left:-2%;bottom:-8px;width:104%;height:12px;overflow:visible}
 
@@ -87,53 +88,57 @@ nav .links a.gh,.hdbtn a.gh{display:inline-flex;align-items:center;gap:8px;borde
 .hdbtn a.gh svg{display:block;flex:none}
 
 /* hero */
-.hero{padding:76px 0 26px}
-.hero .wrap{display:grid;grid-template-columns:.88fr 1.12fr;gap:44px;align-items:center}
-h1{font:400 clamp(38px,4.4vw,56px)/1.14 var(--hand);margin:0 0 18px;letter-spacing:.5px}
+.hero{padding:58px 0 26px}
+.hero .wrap{display:grid;grid-template-columns:minmax(0,.92fr) minmax(0,1.08fr);gap:44px;align-items:center}
+h1{font:400 clamp(38px,4.4vw,56px)/1.14 var(--hand);margin:0 0 18px;letter-spacing:.5px;text-wrap:balance}
 .hero .mo{font-size:18px;color:color-mix(in srgb,var(--muted) 78%,var(--ink));max-width:54ch;margin:0 0 26px}
 .hero .mo b{color:var(--ink)}
 .cta{display:flex;gap:12px;flex-wrap:wrap;align-items:stretch;margin-bottom:12px}
-.term{display:flex;align-items:center;gap:12px;background:var(--ink);color:#DCE6F5;
-  font:13.5px/1.5 var(--mono);padding:13px 16px;border-radius:10px;box-shadow:var(--shadow);min-width:0}
-:root[data-theme=dark] .term{background:#0A0F17;border:1px solid var(--line)}
-.term code{overflow-x:auto;white-space:nowrap;scrollbar-width:thin}
+.term{position:relative;background:var(--ink);color:#DCE6F5;
+  font:12.3px/1.7 var(--mono);padding:14px 16px;border-radius:10px;box-shadow:var(--shadow);min-width:0;max-width:100%}
+:root[data-theme=dark] .term,:root[data-theme=dark] #copy{background:#0A0F17}
+:root[data-theme=dark] .term{border:1px solid var(--line)}
+.term code{display:block;overflow-x:auto;white-space:nowrap;scrollbar-width:thin}
 .term .k{color:#F5B453}
-#copy{border:1.5px solid #7AA7FF;background:transparent;color:#C8D9FF;font:600 12.5px var(--sans);
-  padding:5px 11px;border-radius:7px;cursor:pointer;white-space:nowrap;transition:.2s}
+#copy{position:absolute;top:9px;right:12px;border:1.5px solid #7AA7FF;background:var(--ink);color:#C8D9FF;font:600 12.5px var(--sans);
+  padding:2px 10px;border-radius:7px;cursor:pointer;white-space:nowrap;transition:.2s}
+#copy::after{content:"";position:absolute;inset:-9px}   /* chỗ bấm rộng hơn cái nút, cho ngón tay */
 #copy:hover{border-color:#7AA7FF;color:#7AA7FF}
 .hero .xemthem{font-size:14.5px;color:var(--muted)}
 .hero .xemthem a{text-decoration:none;border-bottom:1.5px dashed var(--l4)}
 .hero .xemthem a:hover{border-bottom-style:solid}
 
-/* thẻ hình ở hero: giấy dán băng keo lên bảng kẻ ô */
-.figcard{position:relative;background:var(--card);border:1px solid var(--line);border-radius:12px;
+/* thẻ hình ở hero: giấy dán băng keo lên bảng kẻ ô.
+   Ghi chú nằm trên, hình vẽ từ nó nằm dưới; hình không có ghi chú dùng cả hai hàng, nên thẻ không đổi cỡ. */
+.figcard{position:relative;margin:0;background:var(--card);border:1px solid var(--line);border-radius:12px;
   padding:14px 14px 10px;transform:rotate(.8deg);box-shadow:0 10px 26px var(--shadow)}
 .figcard::before,.figcard::after{
   content:"";position:absolute;top:-11px;width:74px;height:22px;background:var(--fill-warn,#F9E1BB);
   background:color-mix(in srgb,var(--warn) 38%,var(--card));opacity:.85;border-radius:2px}
 .figcard::before{left:26px;transform:rotate(-4deg)}
 .figcard::after{right:26px;transform:rotate(3deg)}
-.figcard .khung{display:flex;align-items:center;justify-content:center}
-.figcard svg{height:min(440px,52vh);width:auto;max-width:100%;margin:0 auto}
+.figcard .to{display:grid;grid-template-columns:minmax(0,1fr);grid-template-rows:auto min(440px,52vh);row-gap:14px}
+.figcard .ghi{grid-area:1/1;margin:6px 4px 0;padding:10px 15px 12px;transform:rotate(-1.7deg);
+  font:17px/1.42 var(--hand);color:var(--ink);background:color-mix(in srgb,var(--warn) 22%,var(--card))}
+.figcard .khung{grid-area:2/1;position:relative}
+.figcard .khung svg{position:absolute;inset:0;width:100%;height:100%}
+.figcard.khong-ghi .ghi{visibility:hidden}
+.figcard.khong-ghi .khung{grid-row:1/-1}
 .figcard figcaption{display:flex;justify-content:space-between;gap:10px;align-items:baseline;
   font:17px var(--hand);color:var(--muted);padding-top:8px;border-top:1px dashed var(--line);margin-top:8px}
 .figcard figcaption .nho{font:12.5px var(--sans)}
 .figswitch{display:flex;gap:8px;margin-top:16px;flex-wrap:wrap}
+.hero .figswitch{grid-column:1/-1;margin-top:26px}
 .figswitch button{font:15px var(--hand);color:var(--muted);background:var(--card);border:1.5px solid var(--line);
   border-radius:9px;padding:5px 13px;cursor:pointer;transition:.18s}
 .figswitch button:hover{transform:translateY(-1px)}
 .figswitch button.on{color:var(--l4);border-color:var(--l4);background:var(--fill-soft)}
 
 /* animation vẽ nét cho svg hero */
-.vedangve path,.vedangve line,.vedangve rect,.vedangve ellipse,.vedangve circle,.vedangve polyline,.vedangve polygon{
-  stroke-dasharray:1;stroke-dashoffset:1;animation:net 0.45s ease-out forwards}
-.vedangve text{opacity:0;animation:chu .3s ease-out forwards}
+.vedangve .net{stroke-dasharray:1;stroke-dashoffset:1;animation:net 0.45s ease-out forwards}
+.vedangve .hien{opacity:0;animation:chu .3s ease-out forwards}   /* chữ và nét đứt: hiện dần, vì vẽ dần sẽ nuốt mất các đoạn đứt */
 @keyframes net{to{stroke-dashoffset:0}}
 @keyframes chu{to{opacity:1}}
-@media (prefers-reduced-motion:reduce){
-  .vedangve path,.vedangve line,.vedangve rect,.vedangve ellipse,.vedangve circle,.vedangve polyline,.vedangve polygon{animation:none;stroke-dashoffset:0;stroke-dasharray:none}
-  .vedangve text{animation:none;opacity:1}
-}
 
 /* dải luật chịu lực */
 .luat{background:var(--card);border-block:1px solid var(--line)}
@@ -160,12 +165,14 @@ h1{font:400 clamp(38px,4.4vw,56px)/1.14 var(--hand);margin:0 0 18px;letter-spaci
   font:15px var(--mono);color:var(--l4);display:block;margin-bottom:10px;letter-spacing:.08em}
 .buoc h3{font:28px/1.2 var(--hand);font-weight:400;margin:0 0 8px}
 .buoc p{font-size:15.5px;color:var(--muted);margin:0;line-height:1.6;max-width:42ch}
-.buoc .trich{font:20px/1.45 var(--hand);color:var(--ink);background:var(--fill-soft);border-left:3px solid var(--l4);
-  border-radius:0 10px 10px 0;padding:14px 18px;margin:0}
 .buoc pre{font:13.5px/1.7 var(--mono);background:var(--ink);color:#DCE6F5;border-radius:10px;
   padding:18px 20px;margin:0;overflow-x:auto}
 :root[data-theme=dark] .buoc pre{background:#0A0F17;border:1px solid var(--line)}
+.buoc pre .w{display:inline-block;width:18ch}
 .buoc pre .c{color:#8B9AB0}.buoc pre .s{color:#64D3C2}.buoc pre .k{color:#F5B453}
+.buoc .anh{margin:0}
+.buoc .anh img{width:100%;height:auto;display:block;border:1px solid var(--line);border-radius:8px}
+.buoc .anh figcaption{font:15px var(--hand);color:var(--muted);margin-top:6px}
 .buoc .haicap{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin:0}
 .buoc .haicap figure{margin:0}
 .buoc .haicap img{width:100%;aspect-ratio:700/315;object-fit:contain;background:var(--paper);max-height:168px;
@@ -174,7 +181,7 @@ h1{font:400 clamp(38px,4.4vw,56px)/1.14 var(--hand);margin:0 0 18px;letter-spaci
 @media (prefers-reduced-motion:reduce){.buoc{transform:none}.buoc::after{opacity:0}}
 
 /* cơ chế bên trong */
-.cot3{display:grid;grid-template-columns:repeat(3,1fr);gap:26px;margin-top:34px}
+.cot3{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,250px),1fr));gap:26px;margin-top:34px}
 .cot3 b{font:18px var(--hand);font-weight:400;display:block;margin-bottom:6px}
 .cot3 span{font-size:14px;color:var(--muted);line-height:1.6}
 .so_do{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:26px 24px 14px;margin-top:30px;box-shadow:var(--shadow)}
@@ -232,12 +239,25 @@ h1{font:400 clamp(38px,4.4vw,56px)/1.14 var(--hand);margin:0 0 18px;letter-spaci
 footer{border-top:1px solid var(--line);padding:34px 0 46px;font-size:13.5px;color:var(--muted)}
 footer .wrap{display:flex;gap:18px;flex-wrap:wrap;justify-content:space-between}
 
+/* có hình rồi: sửa, so sánh, kể từng bước */
+.tiep{display:grid;grid-template-columns:minmax(0,1.12fr) minmax(0,1fr);gap:28px 26px;margin-top:28px}
+.tiep figure{margin:0;min-width:0}
+.tiep .ngang{grid-column:1/-1}
+.tiep figcaption{font-size:14.5px;color:var(--muted);line-height:1.6;margin-top:10px;max-width:72ch}
+.tiep figcaption b{font:20px var(--hand);font-weight:400;color:var(--ink);display:block;margin-bottom:3px}
+.goc{display:block}
+.goc img{display:block;width:100%;height:auto;border-radius:9px;cursor:zoom-in}
+.tiep .goc img{border:1px solid var(--line)}
+
 .iconlib{margin-top:30px}
-.iconlib .figswitch{margin:0 0 16px}
+.iconlib .figswitch{margin:0 0 10px}
+#icontabs{margin-bottom:18px}
 .iconlib .tab{display:none}
 .iconlib .tab.on{display:block}
-.iconlib .tab img{width:100%;height:auto;display:block;border-radius:8px;cursor:zoom-in}
-.iconlib .tab p{font:16px var(--hand);color:var(--muted);margin:10px 2px 0}
+.iconlib .tab p{font:17px/1.5 var(--hand);color:var(--muted);margin:10px 2px 0;max-width:84ch}
+.iconlib .tab code{font:14px var(--mono)}
+.iconlib .lenh{font-size:14.5px;color:var(--muted);margin:14px 2px 0;overflow-wrap:anywhere}
+.figswitch .nhan{font:15px var(--hand);color:var(--muted);align-self:center}
 .ytuong{display:grid;grid-template-columns:repeat(2,1fr);gap:22px;margin-top:30px}
 .ytuong figure{margin:0;background:var(--card);border:1px solid var(--line);border-radius:11px;padding:14px;display:flex;flex-direction:column;gap:12px}
 .ytuong blockquote{margin:0;font:16px/1.45 var(--hand);color:var(--muted);border-left:3px solid var(--line);padding:2px 0 2px 12px}
@@ -247,7 +267,12 @@ footer .wrap{display:flex;gap:18px;flex-wrap:wrap;justify-content:space-between}
 .ytuong .mdl button{font:14px var(--hand);color:var(--muted);background:var(--card);border:1.5px solid var(--line);border-radius:99px;padding:3px 12px;cursor:pointer}
 .ytuong .mdl button.on{color:var(--l4);border-color:var(--l4);background:var(--fill-soft)}
 .ytuong figcaption{font:15px var(--hand);color:var(--muted)}
-@media (max-width:760px){.ytuong{grid-template-columns:1fr}.ytuong img{height:auto}}
+@media (max-width:760px){
+  .ytuong,.tiep{grid-template-columns:minmax(0,1fr)}
+  .ytuong img{height:auto}
+  .tiep .ngang .goc{overflow-x:auto}
+  .tiep .ngang img{width:860px;max-width:none}
+}
 /* lightbox */
 #lb{position:fixed;inset:0;z-index:100;background:var(--overlay);display:none;
   align-items:center;justify-content:center;padding:30px;cursor:zoom-out}
@@ -283,8 +308,8 @@ footer .wrap{display:flex;gap:18px;flex-wrap:wrap;justify-content:space-between}
 .pg-stage[data-stage-theme="dark"][data-palette="forest"]{--paper:#111A14; --card:#18241C; --bg:#0B120D; --ink:#E6F0E8; --muted:#94AB9B; --line:#334739; --fill-soft:#203025; --l4:#73BBE0; --l3:#62D1BA; --l6:#C09AD9; --l7:#99ACD9; --err:#ED7B79; --warn:#E8B858; --node:#6BD487; --heap:#D99E6E; --hot:#EB84AE; --orange:#F09769; --cyan:#68CCE3; --emerald:#5AD99D; --indigo:#91A2EB; --magenta:#D98AD4; --gold:#E8C65E; --fill-l4:#183B4D; --fill-l3:#134037; --fill-l6:#392847; --fill-l7:#26304A; --fill-err:#54201F; --fill-warn:#4D360E; --fill-node:#174023; --fill-heap:#452B16; --fill-hot:#4D1D32; --fill-orange:#522613; --fill-cyan:#133C47; --fill-emerald:#10402A; --fill-indigo:#212A52; --fill-magenta:#451E43; --fill-gold:#47370D;}
 .pg-stage[data-palette="okabe-ito"],.pg-stage[data-stage-theme="light"][data-palette="okabe-ito"]{--paper:#F7F8FA; --card:#FFFFFF; --bg:#ECEFF4; --ink:#11161F; --muted:#525D70; --line:#C2CAD6; --fill-soft:#EDF0F5; --l4:#005A9C; --l3:#007A5E; --l6:#9E4A7D; --l7:#2B4C8C; --err:#B53A00; --warn:#9E6300; --node:#007855; --heap:#7D4E1D; --hot:#A63D78; --orange:#B85500; --cyan:#006E9C; --emerald:#007D5C; --indigo:#004D8C; --magenta:#94437A; --gold:#876C00; --fill-l4:#D2E6F7; --fill-l3:#CEF0E6; --fill-l6:#F3DFEB; --fill-l7:#D9E3F5; --fill-err:#F9DCD0; --fill-warn:#F8E6C4; --fill-node:#CEEFE4; --fill-heap:#EFE0CF; --fill-hot:#F5DCEB; --fill-orange:#FAE2C8; --fill-cyan:#CFEAFA; --fill-emerald:#CDF0E7; --fill-indigo:#D2E3F5; --fill-magenta:#F2DDEB; --fill-gold:#F7F0C4;}
 .pg-stage[data-stage-theme="dark"][data-palette="okabe-ito"]{--paper:#12151C; --card:#1A1F29; --bg:#0B0D12; --ink:#EDF1F7; --muted:#9AA6BA; --line:#384152; --fill-soft:#232936; --l4:#56B4E9; --l3:#3DD1A9; --l6:#E096C2; --l7:#7FA4EB; --err:#F07F4D; --warn:#E69F00; --node:#36CC9F; --heap:#D49E66; --hot:#E88AC0; --orange:#F2A33C; --cyan:#56B4E9; --emerald:#3ED4AC; --indigo:#69A8E8; --magenta:#DE8EC4; --gold:#F0E442; --fill-l4:#113757; --fill-l3:#0D4034; --fill-l6:#4A243C; --fill-l7:#1C2E52; --fill-err:#54210B; --fill-warn:#4D330A; --fill-node:#0D3F30; --fill-heap:#422B14; --fill-hot:#4D1F3B; --fill-orange:#542A0A; --fill-cyan:#0E3C52; --fill-emerald:#0D4033; --fill-indigo:#103052; --fill-magenta:#47213B; --fill-gold:#473B0A;}
-.pg-stage[data-palette="excalidraw"],.pg-stage[data-stage-theme="light"][data-palette="excalidraw"]{--paper:#FFFFFF; --card:#FFFFFF; --bg:#F8F9FA; --ink:#1E1E1E; --muted:#5C6370; --line:#CED4DA; --fill-soft:#F1F3F5; --l2:#495057; --l3:#087F5B; --l4:#1971C2; --l6:#6741D9; --l7:#5F3DC4; --err:#E03131; --warn:#A15C00; --node:#28823A; --heap:#8A4B1A; --hot:#C2255C; --orange:#CF4A0E; --cyan:#0B7285; --emerald:#4A7C0C; --indigo:#3B5BDB; --magenta:#9C36B5; --gold:#9A6700; --fill-l2:#E9ECEF; --fill-l3:#96F2D7; --fill-l4:#A5D8FF; --fill-l6:#D0BFFF; --fill-l7:#E5DBFF; --fill-err:#FFC9C9; --fill-warn:#FFEC99; --fill-node:#B2F2BB; --fill-heap:#F0DCC8; --fill-hot:#FCC2D7; --fill-orange:#FFD8A8; --fill-cyan:#99E9F2; --fill-emerald:#D8F5A2; --fill-indigo:#BAC8FF; --fill-magenta:#EEBEFA; --fill-gold:#FFF3BF;}
-.pg-stage[data-stage-theme="dark"][data-palette="excalidraw"]{--paper:#121212; --card:#1B1C1F; --bg:#0B0B0C; --ink:#E9ECEF; --muted:#A5ADB8; --line:#3B4048; --fill-soft:#1F2226; --l2:#ADB5BD; --l3:#38D9A9; --l4:#74C0FC; --l6:#B197FC; --l7:#9775FA; --err:#FF8787; --warn:#FFD43B; --node:#69DB7C; --heap:#E8A86B; --hot:#FAA2C1; --orange:#FFA94D; --cyan:#66D9E8; --emerald:#A9E34B; --indigo:#91A7FF; --magenta:#E599F7; --gold:#FFE066; --fill-l2:#2B3035; --fill-l3:#0B3D2E; --fill-l4:#123A5C; --fill-l6:#33246B; --fill-l7:#2B1F57; --fill-err:#5C1A1A; --fill-warn:#4D3800; --fill-node:#17401F; --fill-heap:#43270F; --fill-hot:#551430; --fill-orange:#56260A; --fill-cyan:#0B3B44; --fill-emerald:#2C3F0B; --fill-indigo:#1F2C66; --fill-magenta:#481A54; --fill-gold:#4D3C00;}
+.khung[data-palette="excalidraw"],.pg-stage[data-palette="excalidraw"],.pg-stage[data-stage-theme="light"][data-palette="excalidraw"]{--paper:#FFFFFF; --card:#FFFFFF; --bg:#F8F9FA; --ink:#1E1E1E; --muted:#5C6370; --line:#CED4DA; --fill-soft:#F1F3F5; --l2:#495057; --l3:#087F5B; --l4:#1971C2; --l6:#6741D9; --l7:#5F3DC4; --err:#E03131; --warn:#A15C00; --node:#28823A; --heap:#8A4B1A; --hot:#C2255C; --orange:#CF4A0E; --cyan:#0B7285; --emerald:#4A7C0C; --indigo:#3B5BDB; --magenta:#9C36B5; --gold:#9A6700; --fill-l2:#E9ECEF; --fill-l3:#96F2D7; --fill-l4:#A5D8FF; --fill-l6:#D0BFFF; --fill-l7:#E5DBFF; --fill-err:#FFC9C9; --fill-warn:#FFEC99; --fill-node:#B2F2BB; --fill-heap:#F0DCC8; --fill-hot:#FCC2D7; --fill-orange:#FFD8A8; --fill-cyan:#99E9F2; --fill-emerald:#D8F5A2; --fill-indigo:#BAC8FF; --fill-magenta:#EEBEFA; --fill-gold:#FFF3BF;}
+:root[data-theme=dark] .khung[data-palette="excalidraw"],.pg-stage[data-stage-theme="dark"][data-palette="excalidraw"]{--paper:#121212; --card:#1B1C1F; --bg:#0B0B0C; --ink:#E9ECEF; --muted:#A5ADB8; --line:#3B4048; --fill-soft:#1F2226; --l2:#ADB5BD; --l3:#38D9A9; --l4:#74C0FC; --l6:#B197FC; --l7:#9775FA; --err:#FF8787; --warn:#FFD43B; --node:#69DB7C; --heap:#E8A86B; --hot:#FAA2C1; --orange:#FFA94D; --cyan:#66D9E8; --emerald:#A9E34B; --indigo:#91A7FF; --magenta:#E599F7; --gold:#FFE066; --fill-l2:#2B3035; --fill-l3:#0B3D2E; --fill-l4:#123A5C; --fill-l6:#33246B; --fill-l7:#2B1F57; --fill-err:#5C1A1A; --fill-warn:#4D3800; --fill-node:#17401F; --fill-heap:#43270F; --fill-hot:#551430; --fill-orange:#56260A; --fill-cyan:#0B3B44; --fill-emerald:#2C3F0B; --fill-indigo:#1F2C66; --fill-magenta:#481A54; --fill-gold:#4D3C00;}
 
 .pg-sec{padding:64px 0 32px}
 .pg-sec .lead{font-size:16.5px;color:var(--muted);max-width:74ch;margin:4px 0 24px}
@@ -347,14 +372,14 @@ footer .wrap{display:flex;gap:18px;flex-wrap:wrap;justify-content:space-between}
 /* chín mục nav + ba nút: dưới 1 480 bỏ chữ của nút theme (chỉ còn icon), dưới 1 360 ẩn mục nav */
 @media(max-width:1480px){
   #theme-lbl{display:none}
-  nav .links a{padding:6px 8px}
+  nav .links a{padding:6px}
 }
 @media(max-width:1360px){
   nav .links{display:none}
 }
 @media(max-width:1000px){
   .hero .wrap{grid-template-columns:minmax(0,1fr);gap:40px}
-  .figcard svg{height:min(360px,48vh)}
+  .figcard .to{grid-template-rows:auto min(360px,48vh)}
   .muc4{grid-template-columns:repeat(2,1fr)}
   .buoc{grid-template-columns:1fr;gap:20px;padding:26px 24px}
   .mau{grid-template-columns:repeat(2,1fr)}
@@ -368,7 +393,6 @@ footer .wrap{display:flex;gap:18px;flex-wrap:wrap;justify-content:space-between}
   .logo{font-size:16px}
   .buoc{top:calc(72px + var(--i) * 12px);min-height:0;padding:22px 18px;border-radius:14px}
   .buoc h3{font-size:25px}
-  .buoc .trich{font-size:19px;padding:14px 16px}
   .buoc pre{font-size:12px;padding:14px}
   section{padding:54px 0}
 }
@@ -393,7 +417,7 @@ footer .wrap{display:flex;gap:18px;flex-wrap:wrap;justify-content:space-between}
       <a href="#loai-hinh">Loại hình</a>
       <a href="#y-tuong">Ý tưởng</a>
       <a href="#chien-luoc">Chiến lược</a>
-      <a href="#icon">Icon</a>
+      <a href="#tham-chieu">Tham chiếu</a>
       <a href="#so-sanh">So sánh 4 model</a>
       <a href="#cai-dat">Cài đặt</a>
     </div>
@@ -413,23 +437,28 @@ footer .wrap{display:flex;gap:18px;flex-wrap:wrap;justify-content:space-between}
       <h1>Ý tưởng kỹ thuật đáng được
         <span class="gach-chan">vẽ tay<svg viewBox="0 0 120 12" preserveAspectRatio="none" aria-hidden="true"><path d="M3 8 Q 30 2 60 7 T 117 5" fill="none" stroke="var(--err)" stroke-width="3.2" stroke-linecap="round"/></svg></span>.
       </h1>
-      <p class="mo">Skill vẽ hình cho Claude Code: bạn đưa một đoạn văn kỹ thuật - hoặc một ý tưởng còn thô mới chỉ có chữ - agent viết một spec JSON ngắn, một lệnh là ra <b>hình Excalidraw thật</b> - kéo vào excalidraw.com sửa tiếp được, đúng màu ở cả chế độ sáng và tối, render offline.</p>
+      <p class="mo">Skill vẽ hình cho Claude Code. Bạn đưa vài dòng ghi chú, một đoạn văn kỹ thuật hay một ý tưởng còn thô. Chỗ nào chưa rõ, agent hỏi lại một lượt, rồi vẽ ra <b>hình Excalidraw thật</b>: kéo vào excalidraw.com sửa tiếp được, đúng màu ở cả chế độ sáng và tối, render offline.</p>
       <div class="cta">
-        <div class="term"><code><span class="k">git clone</span> https://github.com/nv-minh/drawing-excalidraw-figures.git<br>&nbsp;&nbsp;~/.claude/skills/drawing-excalidraw-figures</code><button id="copy">Chép</button></div>
+        <div class="term"><code><span class="k">git clone</span> \<br>https://github.com/nv-minh/drawing-excalidraw-figures.git \<br>~/.claude/skills/drawing-excalidraw-figures</code><button id="copy">Chép</button></div>
       </div>
       <p class="xemthem">Chưa tin? <a href="#so-sanh">Xem 32 hình do 4 model AI vẽ cùng một bộ đề</a>.</p>
     </div>
     <figure class="figcard" id="figcard">
-      <div class="khung" id="heroframe" aria-live="polite"></div>
-      <figcaption><span id="heroten">struct padding</span><span class="nho">vẽ bằng skill này</span></figcaption>
+      <div class="to">
+        <blockquote class="ghi" id="heroghi">app gọi API thanh toán, API gọi sang cổng thanh toán bên ngoài. cổng hay timeout nên có thử lại vài lần. xong thì bắn sự kiện vào hàng đợi, bên gửi hoá đơn và bên kế toán cùng nghe. cuối ngày có job đối soát với cổng, lệch thì báo người trực.</blockquote>
+        <div class="khung" id="heroframe" aria-live="polite"></div>
+      </div>
+      <figcaption><span id="heroten">hình này vẽ từ đúng bốn câu trên</span><span class="nho">vẽ bằng skill này</span></figcaption>
     </figure>
   </div>
   <div class="wrap">
-    <div class="figswitch" id="figswitch"><span style="font:15px var(--hand);color:var(--muted);align-self:center">đổi hình:</span>
-      <button class="on" data-svg="images/hero/sequence-cache-aside.svg" data-ten="cache-aside">sequence</button>
+    <div class="figswitch" id="figswitch"><span class="nhan">đổi hình:</span>
+      <button class="on" data-ghi data-palette="excalidraw" data-svg="images/hero/note-vi.svg" data-svg-en="images/hero/note-en.svg" data-ten="hình này vẽ từ đúng bốn câu trên">từ ghi chú</button>
+      <button data-palette="excalidraw" data-svg="images/hero/payment-states.svg" data-ten="các trạng thái của một lần thanh toán">trạng thái</button>
+      <button data-svg="images/hero/sequence-cache-aside.svg" data-ten="cache-aside">sequence</button>
       <button data-svg="images/hero/mechanism-struct-padding.svg" data-ten="struct padding">dải ô byte</button>
       <button data-svg="images/hero/mechanism-pool-exhaustion.svg" data-ten="cạn connection pool">trục thời gian</button>
-      <button data-svg="images/hero/mvcc-snapshot.svg" data-ten="MVCC Postgres">mvcc postgres</button>
+      <button data-svg="images/hero/mvcc-snapshot.svg" data-svg-en="images/hero/mvcc-snapshot-en.svg" data-ten="MVCC Postgres">mvcc postgres</button>
       <button data-svg="images/hero/31-cloud-vpc-zones.svg" data-ten="Cloud VPC &amp; zones">cloud vpc</button>
       <button data-svg="images/hero/32-event-mesh-pipeline.svg" data-ten="Event mesh pipeline">event mesh</button>
       <button data-svg="images/hero/33-sequence-activations.svg" data-ten="Sequence activations">activations</button>
@@ -482,9 +511,9 @@ footer .wrap{display:flex;gap:18px;flex-wrap:wrap;justify-content:space-between}
         <div class="pg-group" id="pg-styles" role="group" aria-label="Chọn phong cách vẽ">
           <span class="pg-lbl">Phong cách</span>
           <div class="pg-pills">
-            <button type="button" class="on" data-pg-style="sketch" aria-pressed="true"><b>Sketch</b><small>vẽ tay</small></button>
-            <button type="button" data-pg-style="hatch" aria-pressed="false"><b>Hatch</b><small>nền gạch chéo</small></button>
+            <button type="button" class="on" data-pg-style="hatch" aria-pressed="true"><b>Hatch</b><small>nền gạch chéo</small></button>
             <button type="button" data-pg-style="colorful" aria-pressed="false"><b>Colorful</b><small>mỗi vai một màu</small></button>
+            <button type="button" data-pg-style="sketch" aria-pressed="false"><b>Sketch</b><small>vẽ tay</small></button>
             <button type="button" data-pg-style="clean" aria-pressed="false"><b>Clean</b><small>góc bo</small></button>
             <button type="button" data-pg-style="blueprint" aria-pressed="false"><b>Blueprint</b><small>góc vuông</small></button>
             <button type="button" data-pg-style="modern-saas" aria-pressed="false"><b>Modern SaaS</b><small>đổ bóng</small></button>
@@ -495,7 +524,7 @@ footer .wrap{display:flex;gap:18px;flex-wrap:wrap;justify-content:space-between}
         <div class="pg-group" id="pg-palettes" role="group" aria-label="Chọn bảng màu">
           <span class="pg-lbl">Bảng màu</span>
           <div class="pg-pills">
-            <button type="button" class="on" data-pg-palette="default" aria-pressed="true"><span class="pg-sw" aria-hidden="true"><i style="background:#1E5AE8"></i><i style="background:#14621C"></i><i style="background:#D6294B"></i></span>Default</button>
+            <button type="button" data-pg-palette="default" aria-pressed="false"><span class="pg-sw" aria-hidden="true"><i style="background:#1E5AE8"></i><i style="background:#14621C"></i><i style="background:#D6294B"></i></span>Default</button>
             <button type="button" data-pg-palette="warm" aria-pressed="false"><span class="pg-sw" aria-hidden="true"><i style="background:#B85D3B"></i><i style="background:#5C7A4B"></i><i style="background:#B83737"></i></span>Warm</button>
             <button type="button" data-pg-palette="slate" aria-pressed="false"><span class="pg-sw" aria-hidden="true"><i style="background:#3B5BDB"></i><i style="background:#2B7A78"></i><i style="background:#C23B4B"></i></span>Slate</button>
             <button type="button" data-pg-palette="ocean" aria-pressed="false"><span class="pg-sw" aria-hidden="true"><i style="background:#006D9C"></i><i style="background:#00857A"></i><i style="background:#C94A38"></i></span>Ocean</button>
@@ -507,15 +536,15 @@ footer .wrap{display:flex;gap:18px;flex-wrap:wrap;justify-content:space-between}
             <button type="button" data-pg-palette="solarized" aria-pressed="false"><span class="pg-sw" aria-hidden="true"><i style="background:#1C6EA4"></i><i style="background:#1A7A71"></i><i style="background:#C22926"></i></span>Solarized</button>
             <button type="button" data-pg-palette="forest" aria-pressed="false"><span class="pg-sw" aria-hidden="true"><i style="background:#24753A"></i><i style="background:#1B7865"></i><i style="background:#BA4E1A"></i></span>Forest</button>
             <button type="button" data-pg-palette="okabe-ito" aria-pressed="false"><span class="pg-sw" aria-hidden="true"><i style="background:#005A9C"></i><i style="background:#B85500"></i><i style="background:#007A5E"></i></span>Okabe-Ito</button>
-            <button type="button" data-pg-palette="excalidraw" aria-pressed="false"><span class="pg-sw" aria-hidden="true"><i style="background:#1971C2"></i><i style="background:#CF4A0E"></i><i style="background:#28823A"></i></span>Excalidraw</button>
+            <button type="button" class="on" data-pg-palette="excalidraw" aria-pressed="true"><span class="pg-sw" aria-hidden="true"><i style="background:#1971C2"></i><i style="background:#CF4A0E"></i><i style="background:#28823A"></i></span>Excalidraw</button>
           </div>
         </div>
       </div>
       <div class="pg-stage-wrap">
-        <div class="pg-stage" id="pg-stage" data-palette="default" data-stage-theme="light" aria-live="polite" aria-label="Khung xem trước sơ đồ tương tác">
+        <div class="pg-stage" id="pg-stage" data-palette="excalidraw" data-stage-theme="light" aria-live="polite" aria-label="Khung xem trước sơ đồ tương tác">
           <div class="pg-stage-bar">
             <span id="pg-desc">VPC đa tầng với auto-fit zone, Trust Boundary và callout chi tiết.</span>
-            <span class="pg-badge" id="pg-badge">sketch · default · light</span>
+            <span class="pg-badge" id="pg-badge">hatch · excalidraw · light</span>
           </div>
           <div class="pg-canvas" id="pg-canvas"></div>
           <p class="pg-file-note" id="pg-file-note" hidden></p>
@@ -523,7 +552,7 @@ footer .wrap{display:flex;gap:18px;flex-wrap:wrap;justify-content:space-between}
       </div>
       <div class="pg-foot">
         <div class="pg-cli">
-          <code id="pg-cmd"><span class="k">python3</span> scripts/ve.py examples/31-cloud-vpc-zones.json <span class="s">--style</span> sketch</code>
+          <code id="pg-cmd"><span class="k">python3</span> scripts/ve.py examples/31-cloud-vpc-zones.json <span class="s">--style</span> hatch</code>
           <button type="button" id="pg-copy">Chép lệnh</button>
         </div>
       </div>
@@ -537,20 +566,20 @@ footer .wrap{display:flex;gap:18px;flex-wrap:wrap;justify-content:space-between}
     <div class="cacbuoc" style="margin-top:30px">
       <div class="buoc" style="--i:0">
         <div class="chu">
-          <h3>Gọi tên người đọc &amp; viết một câu</h3>
-          <p>Chốt đối tượng (người mới, lập trình viên, chuyên gia), chọn 1 trong 13 chiến lược rồi viết một câu duy nhất. Không viết được thì không vẽ.</p>
+          <h3>Hỏi chỗ chưa rõ, rồi viết một câu</h3>
+          <p>Người đọc, phạm vi, kiểu vẽ hay số liệu còn mơ hồ thì hỏi một lượt trước khi vẽ: tối đa ba câu, câu nào cũng kèm gợi ý và một lựa chọn nên dùng. Rồi viết đúng một câu: "Nhìn hình này, người đọc THẤY điều mà đoạn văn không cho thấy." Không viết được thì không vẽ.</p>
         </div>
-        <blockquote class="trich">"Nhìn hình này, người đọc THẤY điều mà đoạn văn không cho thấy."</blockquote>
+        <figure class="anh"><img src="images/looks.png" width="1448" height="699" alt="Cùng một hệ thống theo bốn kiểu hatch, colorful, sketch và polished" loading="lazy"><figcaption>câu hỏi về kiểu vẽ đi kèm ảnh này</figcaption></figure>
       </div>
       <div class="buoc" style="--i:1">
         <div class="chu">
           <h3>Liệt kê sự thật &amp; tiền đề</h3>
-          <p>Gắn từng thành phần kỹ thuật vào đúng họ hình/preset, chép nguyên số liệu thật từ nguồn và ghi ra các tiền đề nền người đọc cần biết trước.</p>
+          <p>Gắn từng thành phần vào đúng preset, chép nguyên số liệu thật từ nguồn và ghi ra những điều người đọc cần biết trước. Nguồn không cho con số thì hình cũng không tự thêm.</p>
         </div>
-        <pre><span class="c">// sự thật + ánh xạ vai trò hình học</span>
-Orders DB  → <span class="k">preset: postgres</span> (3 đĩa SQL)
-Cart Cache → <span class="k">preset: redis</span> (RAM · TTL 60s)
-Events     → <span class="k">preset: kafka</span> (3 partition)</pre>
+        <pre><span class="c">// lấy từ ghi chú ở đầu trang</span>
+<span class="w">cổng bên ngoài</span><span class="k">preset: external</span>
+<span class="w">hàng đợi</span><span class="k">preset: queue</span>
+<span class="w">"vài lần"</span><span class="c">giữ nguyên, không tự điền số</span></pre>
       </div>
       <div class="buoc" style="--i:2">
         <div class="chu">
@@ -558,26 +587,28 @@ Events     → <span class="k">preset: kafka</span> (3 partition)</pre>
           <p>Không bao giờ bắt đầu từ trang trắng: chọn 1 trong 58 template chạy sẵn từ sequence, swimlane, Cloud VPC tới vòng nhân quả và sửa chữ.</p>
         </div>
         <pre><span class="c">// 58 template trong examples/</span>
-<span class="s">31-cloud-vpc-zones.json</span>   <span class="c">VPC &amp; subnet</span>
-<span class="s">32-event-mesh-pipeline.json</span> <span class="c">fanout/fanin</span>
-<span class="s">33-sequence-activations.json</span> <span class="c">activation bar</span></pre>
+<span class="s">22-swimlane.json</span>                  <span class="c">quy trình theo vai</span>
+<span class="s">33-sequence-activations.json</span>      <span class="c">sequence</span>
+<span class="s">56-ride-hailing-hatched.json</span>      <span class="c">vùng gạch chéo</span>
+<span class="s">57-eks-ai-platform-colorful.json</span>  <span class="c">mỗi vai một màu</span></pre>
       </div>
       <div class="buoc" style="--i:3">
         <div class="chu">
           <h3>Ghi spec JSON ngắn</h3>
           <p>Bố cục tương đối (<code>rightOf</code>/<code>below</code>), đầu nối thông minh (<code>fanout</code>/<code>pair</code>/<code>elbow</code>), màu theo token và autocomplete từ <code>spec.schema.json</code>.</p>
         </div>
-        <pre><span class="c">// preset + định vị tương đối + auto-fit zone</span>
-{"t":"node","id":"pg","preset":<span class="s">"postgres"</span>}
-{"t":"frame","zone":<span class="s">"vpc"</span>,"contains":[<span class="s">"pg"</span>]}</pre>
+        <pre><span class="c">// trích spec của hình ở đầu trang</span>
+{"t":"node","id":"gw","preset":<span class="s">"external"</span>}
+{"t":"arrow","from":"gw","to":"api",
+ "color":<span class="s">"err"</span>,"dashed":<span class="s">true</span>}</pre>
       </div>
       <div class="buoc" style="--i:4">
         <div class="chu">
           <h3>Kiểm nhanh &amp; render một lệnh</h3>
-          <p><code>--dry-run --strict</code> soát schema &amp; hình học dưới 0.2s trước khi Chromium render 4 file (hỗ trợ <code>--style</code>, <code>--palette</code>, <code>--scale 2</code>, <code>--watch</code>).</p>
+          <p><code>--dry-run --strict</code> soát schema &amp; hình học dưới 0.2s trước khi Chromium render 4 file. Chưa chọn được kiểu thì <code>--looks</code> ghép bốn kiểu vào một ảnh.</p>
         </div>
         <pre><span class="k">$</span> python3 scripts/ve.py fig.json --dry-run --strict
-<span class="k">$</span> python3 scripts/ve.py fig.json --style clean
+<span class="k">$</span> python3 scripts/ve.py fig.json --style hatch
 <span class="k">✓</span> fig.excalidraw  fig.svg  fig-light/dark.png</pre>
       </div>
       <div class="buoc" style="--i:5">
@@ -590,6 +621,20 @@ Events     → <span class="k">preset: kafka</span> (3 partition)</pre>
           <figure><img src="images/examples/05-threshold-dark.png" alt="Hình ví dụ chế độ tối" loading="lazy"><figcaption>chế độ tối</figcaption></figure>
         </div>
       </div>
+    </div>
+  </div>
+</section>
+
+<section id="sua-tiep" class="lien">
+  <div class="wrap">
+    <h2>Có hình rồi: sửa, so sánh, kể từng bước</h2>
+    <div class="tiep">
+      <figure><a class="goc" href="images/reference/studio-light.png" target="_blank" rel="noopener"><img data-base="images/reference/studio" src="images/reference/studio-light.png" width="1600" height="900" alt="Live Studio khi đang chọn một ô: nhãn, 17 màu, kiểu tô nền, kích thước, và spec nằm cạnh hình" loading="lazy"></a>
+        <figcaption><b>Sửa ngay trong trình duyệt</b><code>--studio</code> mở hình lên. Chọn một khối để đổi chữ, màu, kiểu tô nền và kích thước; kéo chấm tròn ở cạnh khối sang khối khác để nối hai khối.</figcaption></figure>
+      <figure><a class="goc" href="images/reference/diff-light.png" target="_blank" rel="noopener"><img data-base="images/reference/diff" src="images/reference/diff-light.png" width="1851" height="1167" alt="Một hệ thống nhỏ so với phiên bản kế tiếp: thêm một phần, bỏ một phần, sửa một phần, còn lại màu xám" loading="lazy"></a>
+        <figcaption><b>So hai phiên bản</b><code>--diff cu.json moi.json</code> tô màu phần được thêm, bị bỏ hoặc bị sửa, phần còn lại để xám.</figcaption></figure>
+      <figure class="ngang"><a class="goc" href="images/reference/steps-light.png" target="_blank" rel="noopener"><img data-base="images/reference/steps" src="images/reference/steps-light.png" width="2340" height="357" alt="Cũng hệ thống nhỏ đó, kể trong ba trang" loading="lazy"></a>
+        <figcaption><b>Kể từng bước</b>Ghi <code>"step"</code> cho các phần tử rồi chạy <code>--steps --steps-dim</code> để có mỗi bước một trang. Phần chưa tới thì màu xám, và mỗi khối giữ nguyên màu từ trang này sang trang khác.</figcaption></figure>
     </div>
   </div>
 </section>
@@ -631,7 +676,7 @@ Events     → <span class="k">preset: kafka</span> (3 partition)</pre>
         </g>
         <path d="M72 126 L 78 114 L 84 126" fill="none" stroke="var(--err)" stroke-width="2" stroke-linecap="round"/>
         <text x="442" y="176" text-anchor="middle" font-size="15" fill="var(--err)">cổng tự kiểm: chữ tràn · mũi tên xuyên hộp · màu sai token → về sửa spec rồi chạy lại</text>
-        <text x="14" y="200" font-size="13" fill="var(--muted)">mỗi vòng render 15-40 giây · vòng sửa thường dừng sau 2-4 lần</text>
+        <text x="14" y="200" font-size="13" fill="var(--muted)">kiểm nhanh khoảng 0,1 giây, vẽ một hình 1 đến 2 giây; thường xong sau 2 đến 4 vòng sửa</text>
       </svg>
     </div>
     <div class="cot3">
@@ -642,10 +687,10 @@ Events     → <span class="k">preset: kafka</span> (3 partition)</pre>
   </div>
 </section>
 
-<section id="loai-hinh" style="padding-top:20px">
+<section id="loai-hinh" class="lien">
   <div class="wrap">
     <h2>58 template chạy được ngay</h2>
-    <p class="lead" style="font-size:16.5px;color:var(--muted);max-width:70ch;margin:4px 0 0">Mỗi loại hình có template JSON riêng, từ sequence và swimlane tới Cloud VPC, AI agent và hình gạch chéo nhiều màu: chép ra, sửa chữ, là có hình.</p>
+    <p class="lead" style="font-size:16.5px;color:var(--muted);max-width:70ch;margin:4px 0 0">Mỗi loại hình có template JSON riêng, từ sequence và swimlane tới Cloud VPC, AI agent và hình gạch chéo nhiều màu: chép ra, sửa chữ, là có hình. Mẫu nào cũng vẽ được theo kiểu <code>hatch</code> hoặc <code>colorful</code>.</p>
     <div class="nhom">
       <div>
         <h3>Luồng và nghiệp vụ</h3>
@@ -669,6 +714,8 @@ Events     → <span class="k">preset: kafka</span> (3 partition)</pre>
       </div>
     </div>
     <div class="mau">
+      <figure><img data-base="images/reference/hatch" src="images/reference/hatch-light.png" alt="Backend gọi xe: vùng gạch chéo, ô gạch đan với icon cùng màu" loading="lazy"><figcaption>backend gọi xe, kiểu hatch: vùng gạch chéo, icon có màu</figcaption></figure>
+      <figure><img data-base="images/reference/colorful" src="images/reference/colorful-light.png" alt="Nền tảng AI trên Amazon EKS: khối pastel tô theo vai trò, có chú thích" loading="lazy"><figcaption>nền tảng AI trên Amazon EKS, kiểu colorful: mỗi vai trò một màu</figcaption></figure>
       <figure><img data-base="images/examples/31-cloud-vpc-zones" src="images/examples/31-cloud-vpc-zones-light.png" alt="Cloud VPC đa tầng với auto-fit zone và Trust Boundary" loading="lazy"><figcaption>cloud VPC đa tầng: nested zone, trust boundary &amp; callout</figcaption></figure>
       <figure><img data-base="images/examples/32-event-mesh-pipeline" src="images/examples/32-event-mesh-pipeline-light.png" alt="Event mesh pipeline với fanout, fanin, pair và jumps" loading="lazy"><figcaption>event mesh: fanout/fanin, pair, double WAL &amp; cầu nhảy</figcaption></figure>
       <figure><img data-base="images/examples/33-sequence-activations" src="images/examples/33-sequence-activations-light.png" alt="Sequence với thanh kích hoạt lồng nhau và lost timeout" loading="lazy"><figcaption>sequence: thanh kích hoạt lồng nhau, lost &amp; alt/opt</figcaption></figure>
@@ -679,12 +726,11 @@ Events     → <span class="k">preset: kafka</span> (3 partition)</pre>
       <figure><img data-base="images/examples/24-er-crowfoot" src="images/examples/24-er-crowfoot-light.png" alt="ER crow's foot" loading="lazy"><figcaption>ER với chân quạ và PK/FK</figcaption></figure>
       <figure><img data-base="images/examples/08-metaphor-token-bucket" src="images/examples/08-metaphor-token-bucket-light.png" alt="Ẩn dụ xô token" loading="lazy"><figcaption>ẩn dụ cái xô token</figcaption></figure>
       <figure><img data-base="images/examples/16-layer-lanes" src="images/examples/16-layer-lanes-light.png" alt="Layer lanes" loading="lazy"><figcaption>layer lanes: tầng nào làm việc gì</figcaption></figure>
-      <figure><img data-base="images/examples/05-threshold" src="images/examples/05-threshold-light.png" alt="Thanh so ngưỡng" loading="lazy"><figcaption>thanh vượt ngưỡng nét đứt</figcaption></figure>
     </div>
   </div>
 </section>
 
-<section id="y-tuong" style="padding-top:20px">
+<section id="y-tuong" class="lien">
   <div class="wrap">
     <h2>Không chỉ cho kỹ thuật</h2>
     <p class="lead" style="font-size:16.5px;color:var(--muted);max-width:70ch;margin:4px 0 0">Một ý còn thô, mới chỉ là vài dòng chữ, cũng có hình dạng riêng. Skill tìm câu "ý này thực chất nói rằng...", giữ đúng chữ của người viết, rồi vẽ đúng chỗ căng thẳng của ý đó. Mỗi đoạn trích được Opus và Sonnet vẽ một lần, không chỉnh tay - bấm tên model để đổi hình.</p>
@@ -697,7 +743,7 @@ Events     → <span class="k">preset: kafka</span> (3 partition)</pre>
   </div>
 </section>
 
-<section id="chien-luoc" style="padding-top:20px">
+<section id="chien-luoc" class="lien">
   <div class="wrap">
     <h2>Mười ba chiến lược, mỗi loại một hình mẫu</h2>
     <p class="lead" style="font-size:16.5px;color:var(--muted);max-width:70ch;margin:4px 0 0">Mỗi loại nội dung có một cách kể riêng: quy trình đi theo bước, sự cố đi theo thời gian, khái niệm cần một hình ảnh quen. Mười ba hình dưới đây, mỗi hình một đề bài và một người đọc khác nhau, từ nhân viên bán hàng tới chuyên gia TCP. Mỗi hình qua ít nhất ba vòng phản biện, mỗi vòng một reviewer mới chỉ được xem ảnh, cho tới khi reviewer kể lại đúng ý chính.</p>
@@ -719,19 +765,24 @@ Events     → <span class="k">preset: kafka</span> (3 partition)</pre>
   </div>
 </section>
 
-<section id="icon" style="padding-top:20px">
+<section id="tham-chieu" class="lien">
   <div class="wrap">
-    <h2>21 họ hình · 414 preset · 294 logo &amp; 188 icon</h2>
-    <p class="lead" style="font-size:16.5px;color:var(--muted);max-width:74ch;margin:4px 0 0">Phủ 22 lĩnh vực kỹ thuật bằng 21 họ hình vẽ tay không lẫn vai trò (DB 3 đĩa, RAM cache, bucket S3, queue hở hai đầu, Kafka pipe, K8s pod, GPU rack, lakehouse...), ghép sẵn 294 logo hãng offline và 188 icon vector tự đổi màu sáng/tối.</p>
+    <h2>Tham chiếu hình ảnh</h2>
+    <p class="lead" style="font-size:16.5px;color:var(--muted);max-width:74ch;margin:4px 0 0">Hình nào dưới đây cũng do chính code hiện tại vẽ ra, nên bạn thấy gì thì vẽ ra đúng như vậy. Trong repo có sẵn 21 họ hình, 414 preset qua 22 lĩnh vực, 294 logo và 188 icon, dùng được cả khi không có mạng. Bấm vào hình để xem cỡ gốc.</p>
     <div class="iconlib">
-      <div class="figswitch" id="icontabs"><button data-tab="core12" class="on">12 họ hình lõi</button><button data-tab="ext8">8 họ hình mở rộng</button><button data-tab="aws">AWS</button><button data-tab="azure">Azure</button><button data-tab="gcp">GCP</button><button data-tab="db">Database và công cụ</button></div>
-      <div class="tab on" id="tab-core12"><img data-base="images/components/core-12" src="images/components/core-12-light.png" alt="12 họ hình kỹ thuật lõi" loading="lazy"><p>12 họ hình lõi (lĩnh vực 1–9): window, gateway/LB/WAF, service/stack, db (3 đĩa SQL/search/graph/vector), cache, bucket, queue, pipe, cloud, monitor và ai.</p></div>
-      <div class="tab" id="tab-ext8"><img data-base="images/components/extended-8" src="images/components/extended-8-light.png" alt="8 họ hình hạ tầng mở rộng" loading="lazy"><p>8 họ hình mở rộng (lĩnh vực 10–17): rack/GPU, net (router/switch/VPN/NAT), EIP patterns, repo (Git/CI-CD/flag), lakehouse/BI, ledger/WAL, CNCF cluster và realtime bus.</p></div>
-      <div class="tab" id="tab-aws"><img data-base="images/icons/icons-aws" src="images/icons/icons-aws-light.png" alt="Bộ icon AWS" loading="lazy"><p>39 dịch vụ AWS: tính toán, lưu trữ, CSDL, mạng, bảo mật. Luôn ghi tên sản phẩm làm nhãn dưới icon.</p></div>
-      <div class="tab" id="tab-azure"><img data-base="images/icons/icons-azure" src="images/icons/icons-azure-light.png" alt="Bộ icon Azure" loading="lazy"><p>19 dịch vụ Azure: VM, App Service, SQL, Cosmos DB, Key Vault, Event Hubs. Luôn ghi tên sản phẩm làm nhãn dưới icon.</p></div>
-      <div class="tab" id="tab-gcp"><img data-base="images/icons/icons-gcp" src="images/icons/icons-gcp-light.png" alt="Bộ icon GCP" loading="lazy"><p>29 dịch vụ Google Cloud: Compute, GKE, BigQuery, Pub/Sub, Spanner. Luôn ghi tên sản phẩm làm nhãn dưới icon.</p></div>
-      <div class="tab" id="tab-db"><img data-base="images/icons/icons-db" src="images/icons/icons-db-light.png" alt="Bộ icon Database và công cụ" loading="lazy"><p>Logo PostgreSQL, MySQL, Cassandra, Elasticsearch, Redis, Neo4j, Kafka, Kubernetes, Terraform. Luôn ghi tên sản phẩm làm nhãn dưới icon.</p></div>
-      <p style="font:15px var(--mono,monospace);color:var(--muted);margin-top:14px;overflow-wrap:anywhere"><code>{"t":"node","preset":"postgres","id":"pg","text":"Orders DB"}</code> - xem đủ 414 preset bằng <code>python3 scripts/ve.py --presets</code></p>
+      <div id="icontabs"><div class="figswitch"><button data-tab="mau-hatch" class="on" aria-pressed="true">Mẫu kiểu hatch</button><button data-tab="mau-colorful" aria-pressed="false">Mẫu kiểu colorful</button><button data-tab="khoi" aria-pressed="false">Khối</button><button data-tab="mui-ten" aria-pressed="false">Mũi tên</button><button data-tab="mau-sac" aria-pressed="false">Màu theo vai trò</button><button data-tab="icon" aria-pressed="false">Icon và logo</button></div>
+      <div class="figswitch"><span class="nhan">preset:</span><button data-tab="preset-1" aria-pressed="false">Client, tính toán, database</button><button data-tab="preset-2" aria-pressed="false">Messaging, bảo mật, AI</button><button data-tab="preset-3" aria-pressed="false">DevOps, dữ liệu</button><button data-tab="preset-4" aria-pressed="false">AWS, GCP, Azure</button></div></div>
+      <div class="tab on" id="tab-mau-hatch"><a class="goc" href="images/reference/templates-hatch-light.png" target="_blank" rel="noopener"><img data-base="images/reference/templates-hatch" src="images/reference/templates-hatch-light.png" width="2340" height="1824" alt="Mười hai mẫu có sẵn trong kiểu hatch, kèm tên file" loading="lazy"></a><p>Mười hai trong 58 mẫu, kèm tên file trong <code>examples/</code>.</p></div>
+      <div class="tab" id="tab-mau-colorful"><a class="goc" href="images/reference/templates-colorful-light.png" target="_blank" rel="noopener"><img data-base="images/reference/templates-colorful" src="images/reference/templates-colorful-light.png" width="2340" height="1946" alt="Cũng mười hai mẫu đó trong kiểu colorful" loading="lazy"></a><p>Cũng mười hai mẫu đó: khối pastel, mỗi vai trò một màu.</p></div>
+      <div class="tab" id="tab-khoi"><a class="goc" href="images/reference/shapes-light.png" target="_blank" rel="noopener"><img data-base="images/reference/shapes" src="images/reference/shapes-light.png" width="1851" height="1020" alt="Bốn mươi loại khối trong kiểu hatch và ba kiểu tô nền" loading="lazy"></a><p>Chữ trên mỗi hình là giá trị <code>"t"</code>. Hàng cuối là ba kiểu tô nền, dùng được cho mọi khối có nền, ở mọi phong cách.</p></div>
+      <div class="tab" id="tab-mui-ten"><a class="goc" href="images/reference/arrows-light.png" target="_blank" rel="noopener"><img data-base="images/reference/arrows" src="images/reference/arrows-light.png" width="1851" height="2448" alt="Kiểu đường và nhãn, chín loại edgeKind, mười hai kiểu route, mười lăm đầu mũi tên, và các phần tử fanout, fanin, trunk, pair" loading="lazy"></a><p>Chữ dưới mỗi hình là phần bạn ghi thêm vào mũi tên để có kiểu đó.</p></div>
+      <div class="tab" id="tab-mau-sac"><a class="goc" href="images/reference/roles-light.png" target="_blank" rel="noopener"><img data-base="images/reference/roles" src="images/reference/roles-light.png" width="1851" height="699" alt="Mười hai vai trò và màu của từng vai trò, dạng ô gạch và dạng khối pastel" loading="lazy"></a><p>Vai trò của khối quyết định màu. Chữ nhỏ là tên màu để viết vào <code>"color"</code> khi bạn muốn tự chọn.</p></div>
+      <div class="tab" id="tab-icon"><a class="goc" href="images/reference/icons-light.png" target="_blank" rel="noopener"><img data-base="images/reference/icons" src="images/reference/icons-light.png" width="1851" height="344" alt="Mười hai sản phẩm với iconStyle vector và iconStyle brand" loading="lazy"></a><p>Icon là nét vẽ cùng màu với ô; thêm <code>"iconStyle": "brand"</code> thì dùng logo thật. Icon cũng đứng riêng được, ví dụ <code>{"t":"icon","name":"aws-lambda"}</code>; xem các bộ <a data-base="images/icons/icons-aws" href="images/icons/icons-aws-light.png" target="_blank" rel="noopener">AWS</a>, <a data-base="images/icons/icons-azure" href="images/icons/icons-azure-light.png" target="_blank" rel="noopener">Azure</a>, <a data-base="images/icons/icons-gcp" href="images/icons/icons-gcp-light.png" target="_blank" rel="noopener">GCP</a>, <a data-base="images/icons/icons-db" href="images/icons/icons-db-light.png" target="_blank" rel="noopener">database và công cụ</a>.</p></div>
+      <div class="tab" id="tab-preset-1"><a class="goc" href="images/reference/presets-1-light.png" target="_blank" rel="noopener"><img data-base="images/reference/presets-1" src="images/reference/presets-1-light.png" width="1234" height="1201" alt="Preset cho client, mạng biên, tính toán, database và lưu trữ, cache" loading="lazy"></a><p>Client, mạng biên, tính toán, database và lưu trữ, cache.</p></div>
+      <div class="tab" id="tab-preset-2"><a class="goc" href="images/reference/presets-2-light.png" target="_blank" rel="noopener"><img data-base="images/reference/presets-2" src="images/reference/presets-2-light.png" width="1234" height="1290" alt="Preset cho messaging, bảo mật, giám sát, AI, phần cứng, topo mạng, mẫu tích hợp" loading="lazy"></a><p>Messaging, bảo mật, giám sát, AI, phần cứng, topo mạng, mẫu tích hợp.</p></div>
+      <div class="tab" id="tab-preset-3"><a class="goc" href="images/reference/presets-3-light.png" target="_blank" rel="noopener"><img data-base="images/reference/presets-3" src="images/reference/presets-3-light.png" width="1234" height="1194" alt="Preset cho DevOps, nền tảng dữ liệu, sổ cái, điều phối, kênh truyền, AI agent, thiết bị biên" loading="lazy"></a><p>DevOps, nền tảng dữ liệu, sổ cái, điều phối, kênh truyền, AI agent, thiết bị biên.</p></div>
+      <div class="tab" id="tab-preset-4"><a class="goc" href="images/reference/presets-4-light.png" target="_blank" rel="noopener"><img data-base="images/reference/presets-4" src="images/reference/presets-4-light.png" width="1234" height="1101" alt="Preset cho dịch vụ AWS, Google Cloud và Azure" loading="lazy"></a><p>Dịch vụ AWS, Google Cloud và Azure. Tên trong spec có thêm tiền tố, ví dụ <code>aws-lambda</code>.</p></div>
+      <p class="lenh"><code>{"t":"node","preset":"postgres"}</code> vẽ ra ô tương ứng; <code>python3 scripts/ve.py --presets</code> in cả 414 preset dạng chữ.</p>
     </div>
     <div class="cot3">
       <div><b>8 phong cách, chọn bằng mắt</b><span><code>--looks</code> vẽ cùng một hình theo bốn phong cách trên một ảnh. <code>hatch</code>: vùng gạch chéo, icon có màu. <code>colorful</code>: khối pastel, mỗi vai trò một màu. <code>clean</code> hợp slide/RFC, <code>blueprint</code> hợp sơ đồ góc vuông.</span></div>
@@ -773,9 +824,9 @@ Events     → <span class="k">preset: kafka</span> (3 partition)</pre>
 
 <span class="c"># 3. Kiểm tra môi trường và chạy thử ngay một template mới (validate nhanh + render)</span>
 <span class="k">$</span> python3 scripts/ve.py --check
-<span class="k">$</span> python3 scripts/ve.py examples/31-cloud-vpc-zones.json --dry-run --strict
-<span class="k">$</span> python3 scripts/ve.py examples/31-cloud-vpc-zones.json --out /tmp/fig
-<span class="g">✓ 31-cloud-vpc-zones: 113 phần tử · 950×700 · chữ nhỏ nhất 13px</span>
+<span class="k">$</span> python3 scripts/ve.py examples/56-ride-hailing-hatched.json --dry-run --strict
+<span class="k">$</span> python3 scripts/ve.py examples/56-ride-hailing-hatched.json --out /tmp/fig
+<span class="g">✓ 56-ride-hailing-hatched: 124 elements · 931×930 · scale 1.00× · smallest text 13px</span>
 
 <span class="c"># 4. Codex CLI đọc cùng chuẩn SKILL.md - một bản dùng cho cả hai</span>
 <span class="k">$</span> ln -s ~/.claude/skills/drawing-excalidraw-figures ~/.codex/skills/drawing-excalidraw-figures</pre>
@@ -809,10 +860,13 @@ function apDungTheme(){
   document.getElementById('theme-lbl').textContent = dark ? (nn === 'en' ? 'Light mode' : 'Chế độ sáng') : (nn === 'en' ? 'Dark mode' : 'Chế độ tối');
   document.getElementById('icon-den').style.display = dark ? 'none' : '';
   document.getElementById('icon-sang').style.display = dark ? '' : 'none';
-  document.querySelectorAll('img[data-base]').forEach(i => {
+  document.querySelectorAll('img[data-base],a[data-base]').forEach(i => {
     /* hình trong examples/ và chien-luoc/ có bản tiếng Anh: chèn -en trước hậu tố theme */
     const en = nn === 'en' && /^images\/(examples|chien-luoc)\//.test(i.dataset.base) ? '-en' : '';
-    i.src = i.dataset.base + en + (dark ? '-dark.png' : '-light.png');
+    const url = i.dataset.base + en + (dark ? '-dark.png' : '-light.png');
+    const goc = i.closest('a');   /* liên kết mở hình ở cỡ gốc */
+    if (goc) goc.href = url;
+    if (i !== goc) i.src = url;
   });
 }
 themeBtn.onclick = () => {
@@ -826,6 +880,15 @@ apDungTheme();
 /* ── hero: hình tự vẽ ──────────────────────────────────────────── */
 const frame = document.getElementById('heroframe');
 const ten = document.getElementById('heroten');
+/* nút đang bật quyết định hình, bảng màu, và có ghi chú kèm theo hay không; data-svg-en là bản tiếng Anh của hình */
+function veHero(veLai){
+  const b = document.querySelector('#figswitch .on').dataset;
+  const url = nn === 'en' && b.svgEn || b.svg;
+  frame.dataset.palette = b.palette || '';
+  document.getElementById('figcard').classList.toggle('khong-ghi', !('ghi' in b));
+  ten.textContent = b.ten;
+  if (veLai || url !== frame.dataset.url) veSvg(frame.dataset.url = url, b.ten);
+}
 const giam = matchMedia('(prefers-reduced-motion:reduce)').matches;
 let heroReqSeq = 0;
 async function veSvg(url, tenHinh){
@@ -851,22 +914,25 @@ async function veSvg(url, tenHinh){
   el.classList.add('vedangve');
   frame.replaceChildren(el);
   if (giam) return;
-  /* mỗi nét một độ dài quy chiếu về 1, vẽ dần so le nhau */
+  /* mỗi nét liền một độ dài quy chiếu về 1, vẽ dần so le nhau; nét đứt hiện ra đúng lượt của nó */
   const nets = el.querySelectorAll('path,line,rect,ellipse,circle,polyline,polygon');
   nets.forEach((p, i) => {
-    p.setAttribute('pathLength', '1');
+    const dut = p.hasAttribute('stroke-dasharray');
+    if (!dut) p.setAttribute('pathLength', '1');
+    p.classList.add(dut ? 'hien' : 'net');
     p.style.animationDelay = (i * 16) + 'ms';
   });
-  const chus = el.querySelectorAll('text');
   const tong = nets.length * 16 + 450;
-  chus.forEach(t => t.style.animationDelay = tong + Math.random() * 250 + 'ms');
+  el.querySelectorAll('text').forEach(t => {
+    t.classList.add('hien');
+    t.style.animationDelay = tong + Math.random() * 250 + 'ms';
+  });
 }
 document.getElementById('figswitch').addEventListener('click', e => {
   const b = e.target.closest('button'); if (!b) return;
   document.querySelectorAll('#figswitch button').forEach(x => x.classList.toggle('on', x === b));
-  veSvg(b.dataset.svg, b.dataset.ten);
+  veHero(true);
 });
-veSvg('images/hero/sequence-cache-aside.svg', 'cache-aside');
 
 /* ── interactive playground: styles x palettes x light/dark ── */
 const PG_DEMOS = {
@@ -927,7 +993,7 @@ const PG_STYLE_PALETTE = {"hatch": "excalidraw", "colorful": "excalidraw"};
 const PG_ALLOWED_PALETTES = new Set(["default", "warm", "slate", "ocean", "pastel", "cloud-vivid", "nord", "catppuccin", "tokyo-night", "solarized", "forest", "okabe-ito", "excalidraw"]);
 const pgState = {
   demo: "cloud-vpc",
-  style: "sketch",
+  style: "hatch",
   palette: "",   // the one the visitor chose; empty: the style brings its own
   theme: dark ? "dark" : "light",
   fileFallback: false,
@@ -1621,10 +1687,12 @@ document.querySelectorAll('.mau figure').forEach(f => {
   f.addEventListener('click', () => moLb(f, f.querySelector('figcaption').textContent));
 });
 document.querySelectorAll('#icontabs button').forEach(b => b.addEventListener('click', () => {
-  document.querySelectorAll('#icontabs button').forEach(x => x.classList.toggle('on', x === b));
+  document.querySelectorAll('#icontabs button').forEach(x => {
+    x.classList.toggle('on', x === b);
+    x.setAttribute('aria-pressed', String(x === b));
+  });
   document.querySelectorAll('.iconlib .tab').forEach(t => t.classList.toggle('on', t.id === 'tab-' + b.dataset.tab));
 }));
-document.querySelectorAll('.iconlib .tab').forEach(t => t.addEventListener('click', () => moLb(t, t.querySelector('p').textContent)));
 function dongLb(){ lb.classList.remove('open'); document.body.style.overflow = ''; }
 lb.addEventListener('click', dongLb);
 addEventListener('keydown', e => { if (e.key === 'Escape') dongLb(); });
@@ -1659,15 +1727,21 @@ const DICH = {
   'Bảng màu': 'Palette',
   'Khung xem trước sơ đồ tương tác': 'Interactive diagram preview stage',
   'Chép lệnh': 'Copy command',
-  'Ý tưởng': 'Ideas', 'Chiến lược': 'Strategies', 'Icon': 'Icons', 'So sánh 4 model': '4-model comparison', 'Cài đặt': 'Install',
+  'Ý tưởng': 'Ideas', 'Chiến lược': 'Strategies', 'Tham chiếu': 'Reference', 'So sánh 4 model': '4-model comparison', 'Cài đặt': 'Install',
   /* hero */
+  'Skill vẽ hình cho Claude Code. Bạn đưa vài dòng ghi chú, một đoạn văn kỹ thuật hay một ý tưởng còn thô. Chỗ nào chưa rõ, agent hỏi lại một lượt, rồi vẽ ra':
+    'A drawing skill for Claude Code. Hand over a few lines of notes, a technical passage or a rough idea. The agent asks once about what is unclear, then draws',
+  ': kéo vào excalidraw.com sửa tiếp được, đúng màu ở cả chế độ sáng và tối, render offline.':
+    ': drop it on excalidraw.com to keep editing, with the right colors in light and dark mode, rendered offline.',
+  'app gọi API thanh toán, API gọi sang cổng thanh toán bên ngoài. cổng hay timeout nên có thử lại vài lần. xong thì bắn sự kiện vào hàng đợi, bên gửi hoá đơn và bên kế toán cùng nghe. cuối ngày có job đối soát với cổng, lệch thì báo người trực.':
+    'app calls the payment API, the API calls an external payment gateway. the gateway often times out, so there are a few retries. once that is done it sends an event to a queue, and both invoicing and accounting listen. at the end of the day a job reconciles with the gateway, and a mismatch alerts the on-call person.',
+  'hình này vẽ từ đúng bốn câu trên': 'drawn from just the four sentences above',
+  'các trạng thái của một lần thanh toán': 'the states of one payment',
+  'từ ghi chú': 'from a note',
+  'trạng thái': 'states',
   'Ý tưởng kỹ thuật đáng được': 'Technical ideas deserve to be',
   'vẽ tay': 'hand-drawn',
-  'Skill vẽ hình cho Claude Code: bạn đưa một đoạn văn kỹ thuật - hoặc một ý tưởng còn thô mới chỉ có chữ - agent viết một spec JSON ngắn, một lệnh là ra':
-    'A drawing skill for Claude Code: hand over a technical passage - or a rough idea that exists only as words - the agent writes a short JSON spec, one command and out comes ',
   'hình Excalidraw thật': 'a real Excalidraw figure',
-  '- kéo vào excalidraw.com sửa tiếp được, đúng màu ở cả chế độ sáng và tối, render offline.':
-    ' - drop it into excalidraw.com to keep editing, correct in both light and dark mode, rendered offline.',
   'Chép': 'Copy',
   'Chưa tin?': 'Not convinced yet?',
   'Xem 32 hình do 4 model AI vẽ cùng một bộ đề': 'See 32 figures drawn by 4 AI models on the same brief',
@@ -1686,40 +1760,64 @@ const DICH = {
   'chỗ gãy có dấu X đỏ, không cần chú thích cũng hiểu': 'a red X marks the break, no caption needed',
   /* sáu bước */
   'Sáu bước, rõ ràng từ đầu': 'Six clear steps, start to finish',
-  'Gọi tên người đọc & viết một câu': 'Name the reader & write one sentence',
-  'Chốt đối tượng (người mới, lập trình viên, chuyên gia), chọn 1 trong 13 chiến lược rồi viết một câu duy nhất. Không viết được thì không vẽ.':
-    'Lock in the reader (newcomer, developer, specialist), pick 1 of 13 strategies, and write one sentence. If you cannot write it, do not draw.',
-  '"Nhìn hình này, người đọc THẤY điều mà đoạn văn không cho thấy."': '"Looking at this figure, the reader SEES what the passage did not show."',
+  'Hỏi chỗ chưa rõ, rồi viết một câu': 'Ask what is unclear, then write one sentence',
+  'Người đọc, phạm vi, kiểu vẽ hay số liệu còn mơ hồ thì hỏi một lượt trước khi vẽ: tối đa ba câu, câu nào cũng kèm gợi ý và một lựa chọn nên dùng. Rồi viết đúng một câu: "Nhìn hình này, người đọc THẤY điều mà đoạn văn không cho thấy." Không viết được thì không vẽ.':
+    'If the reader, the scope, the look or the numbers are unclear, the agent asks once before it draws: at most three questions, each with suggestions and a recommended choice. Then it writes exactly one sentence: "Looking at this figure, the reader SEES what the passage does not show." No sentence, no figure.',
+  'câu hỏi về kiểu vẽ đi kèm ảnh này': 'the question about the look comes with this picture',
   'Liệt kê sự thật & tiền đề': 'List facts & premises',
-  'Gắn từng thành phần kỹ thuật vào đúng họ hình/preset, chép nguyên số liệu thật từ nguồn và ghi ra các tiền đề nền người đọc cần biết trước.':
-    'Map each technical component to its shape family/preset, copy real numbers from the source, and note normal-case premises the reader needs first.',
-  '// sự thật + ánh xạ vai trò hình học': '// facts + semantic shape mapping',
+  'Gắn từng thành phần vào đúng preset, chép nguyên số liệu thật từ nguồn và ghi ra những điều người đọc cần biết trước. Nguồn không cho con số thì hình cũng không tự thêm.':
+    'Map each part to its preset, copy the real numbers from the source, and write down what the reader has to know first. Where the source gives no number, the figure adds none.',
+  '// lấy từ ghi chú ở đầu trang': '// from the note at the top of this page',
+  'cổng bên ngoài': 'external gateway',
+  'hàng đợi': 'queue',
+  '"vài lần"': '"a few retries"',
+  'giữ nguyên, không tự điền số': 'kept as it is, no number made up',
   'Chọn đúng loại hình (58 mẫu)': 'Pick the figure type (58 templates)',
   'Không bao giờ bắt đầu từ trang trắng: chọn 1 trong 58 template chạy sẵn từ sequence, swimlane, Cloud VPC tới vòng nhân quả và sửa chữ.':
     'Never start from a blank canvas: copy 1 of 58 runnable templates — from sequence, swimlane, and Cloud VPC to causal loops — and edit.',
   '// 58 template trong examples/': '// 58 templates in examples/',
+  'quy trình theo vai': 'process by role',
+  'vùng gạch chéo': 'hatched zones',
   'Ghi spec JSON ngắn': 'Write a short JSON spec',
   'Bố cục tương đối (': 'Relative layout (',
   '), đầu nối thông minh (': '), smart connectors (',
   '), màu theo token và autocomplete từ': '), token colors, and autocomplete from ',
-  '// preset + định vị tương đối + auto-fit zone': '// preset + relative layout + auto-fit zone',
+  '// trích spec của hình ở đầu trang': '// from the spec of the figure at the top',
   'Kiểm nhanh & render một lệnh': 'Dry-run & render in one command',
   'dưới 0.2s,': 'in under 0.2s,',
-  'soát schema & hình học dưới 0.2s trước khi Chromium render 4 file (hỗ trợ':
-    ' validates schema & geometry in <0.2s before Chromium renders 4 files (supports ',
+  'soát schema & hình học dưới 0.2s trước khi Chromium render 4 file. Chưa chọn được kiểu thì':
+    'checks schema & geometry in under 0.2s, before Chromium renders 4 files. Not sure about the look?',
+  'ghép bốn kiểu vào một ảnh.': 'puts four styles on one picture.',
   'Soi hai theme & nhờ mắt lạ kiểm': 'Check both themes & fresh eyes',
   'Mở cả hai ảnh sáng/tối, rồi đưa duy nhất PNG cho reviewer mới (Fresh-eyes phần A & B) để bắt lỗi tiền đề ẩn mà máy không đo được.':
     'Open both light and dark PNGs, then hand only the PNG to a fresh reviewer (Fresh-eyes Parts A & B) to catch hidden premise gaps.',
   'chế độ sáng': 'light theme', 'chế độ tối': 'dark theme',
+  /* sửa, so sánh, kể từng bước */
+  'Có hình rồi: sửa, so sánh, kể từng bước': 'Once it is drawn: edit, compare, tell it step by step',
+  'Sửa ngay trong trình duyệt': 'Edit in the browser',
+  'mở hình lên. Chọn một khối để đổi chữ, màu, kiểu tô nền và kích thước; kéo chấm tròn ở cạnh khối sang khối khác để nối hai khối.':
+    'opens the figure. Select a shape to change its text, color, fill and size; drag a dot on its edge onto another shape to connect the two.',
+  'So hai phiên bản': 'Compare two versions',
+  '--diff cu.json moi.json': '--diff old.json new.json',
+  'tô màu phần được thêm, bị bỏ hoặc bị sửa, phần còn lại để xám.':
+    'colors what was added, removed or modified, and leaves the rest grey.',
+  'Kể từng bước': 'Tell it step by step',
+  'Ghi': 'Put',
+  'cho các phần tử rồi chạy': 'on the elements and run',
+  'để có mỗi bước một trang. Phần chưa tới thì màu xám, và mỗi khối giữ nguyên màu từ trang này sang trang khác.':
+    'to get one slide per step. What is still to come is grey, and a shape keeps its color from slide to slide.',
   /* cơ chế */
   'Cơ chế bên trong': 'Inside the engine',
   'Điểm khác với các thư viện vẽ hình khác: renderer dùng thư viện Excalidraw thật trong Chromium, đo chữ bằng đúng font sẽ hiển thị, và tô màu bằng token - nên hình bao giờ cũng khít và sống được ở cả hai chế độ.':
     'What differs from other diagram libraries: the renderer runs the real Excalidraw library in Chromium, measures text in the exact font that will display, and colors by tokens - so figures always fit and survive both themes.',
   'spec ngắn': 'short spec', 'dựng scene': 'builds scene', 'đo chữ bằng font thật': 'measures text in the real font',
-  '+ PNG 2 theme': '+ PNG both themes',
+  '+ PNG 2 theme': '+ PNG both themes', '4 file': '4 files',
   'cổng tự kiểm: chữ tràn · mũi tên xuyên hộp · màu sai token → về sửa spec rồi chạy lại':
     'self-check gate: text overflow · arrows through boxes · off-token colors → fix the spec and re-run',
-  'mỗi vòng render 15-40 giây · vòng sửa thường dừng sau 2-4 lần': 'each render round 15-40s · fix loops usually stop after 2-4 rounds',
+  'kiểm nhanh khoảng 0,1 giây, vẽ một hình 1 đến 2 giây; thường xong sau 2 đến 4 vòng sửa':
+    'a quick check takes about 0.1 s, a render 1 to 2 s; most figures are done after 2 to 4 rounds of fixes',
+  'Pipeline: spec JSON qua ve.py, Chromium với thư viện Excalidraw thật, ra SVG token và bốn file; cổng tự kiểm đưa vòng phản hồi về spec':
+    'Pipeline: the JSON spec goes through ve.py and Chromium with the real Excalidraw library, and out come a token SVG and four files; the self-check gate leads back to the spec',
   'Scene thật, không vẽ nhái': 'A real scene, not an imitation',
   've.py nạp bundle @excalidraw/excalidraw vào Chromium và đo chữ bằng đúng font sẽ hiển thị - hộp không bao giờ rộng hơn chữ sau khi xuất SVG.':
     've.py loads the @excalidraw/excalidraw bundle into Chromium and measures text in the exact font that will display - a box is never wider than its text after the SVG export.',
@@ -1731,8 +1829,13 @@ const DICH = {
     '✗ hard errors stop the run; • soft reminders are your call. What a machine can measure, the machine gates - whether the figure reads is your eye’s job.',
   /* loại hình */
   '58 template chạy được ngay': '58 templates, ready to run',
-  'Mỗi loại hình có template JSON riêng, từ sequence và swimlane tới Cloud VPC, AI agent và hình gạch chéo nhiều màu: chép ra, sửa chữ, là có hình.':
-    'Each figure type has its own JSON template, from sequences and swimlanes to cloud VPCs, AI agents and hatched multi-color figures: copy, edit, done.',
+  'Mỗi loại hình có template JSON riêng, từ sequence và swimlane tới Cloud VPC, AI agent và hình gạch chéo nhiều màu: chép ra, sửa chữ, là có hình. Mẫu nào cũng vẽ được theo kiểu':
+    'Each figure type has its own JSON template, from sequences and swimlanes to cloud VPCs, AI agents and hatched multi-color figures: copy, edit, done. Every template can be drawn in',
+  'hoặc': 'or',
+  'backend gọi xe, kiểu hatch: vùng gạch chéo, icon có màu':
+    'ride-hailing backend, hatch style: hatched zones, colored icons',
+  'nền tảng AI trên Amazon EKS, kiểu colorful: mỗi vai trò một màu':
+    'AI platform on Amazon EKS, colorful style: one hue per role',
   'Luồng và nghiệp vụ': 'Flows and business', 'Kiến trúc & hạ tầng': 'Architecture & infra', 'Dữ liệu': 'Data', 'Thời gian và ngưỡng': 'Time and thresholds',
   'Trực giác & Ý tưởng': 'Intuition & Ideas',
   'swimlane theo vai': 'swimlane by role', 'state lồng nhau': 'nested states', 'system hai luồng': 'two-flow system',
@@ -1750,7 +1853,6 @@ const DICH = {
   'ER với chân quạ và PK/FK': 'ER with crow’s feet and PK/FK',
   'ẩn dụ cái xô token': 'the token-bucket metaphor',
   'layer lanes: tầng nào làm việc gì': 'layer lanes: who does what at each layer',
-  'thanh vượt ngưỡng nét đứt': 'bars against a dashed threshold',
   /* ý tưởng */
   'Không chỉ cho kỹ thuật': 'Not only for engineering',
   'Một ý còn thô, mới chỉ là vài dòng chữ, cũng có hình dạng riêng. Skill tìm câu "ý này thực chất nói rằng...", giữ đúng chữ của người viết, rồi vẽ đúng chỗ căng thẳng của ý đó. Mỗi đoạn trích được Opus và Sonnet vẽ một lần, không chỉnh tay - bấm tên model để đổi hình.':
@@ -1805,15 +1907,44 @@ const DICH = {
   'vấn đề đời sống - vòng thiếu tiền, bị lãi, càng thiếu, và chỗ chặn nó': 'life problem - short of money, charged interest, shorter still, and the break',
   'ý tưởng': 'idea', '- tủ đồ chung chỉ đáng làm cho đồ đắt mà ít dùng': '- a shared cabinet only pays for costly, rarely used tools',
   'ý tưởng - tủ đồ chung chỉ đáng làm cho đồ đắt mà ít dùng': 'idea - a shared cabinet only pays for costly, rarely used tools',
-  /* icon & component catalog */
-  '21 họ hình · 414 preset · 294 logo & 188 icon': '21 shape families · 414 presets · 294 logos & 188 icons',
-  'Phủ 22 lĩnh vực kỹ thuật bằng 21 họ hình vẽ tay không lẫn vai trò (DB 3 đĩa, RAM cache, bucket S3, queue hở hai đầu, Kafka pipe, K8s pod, GPU rack, lakehouse...), ghép sẵn 294 logo hãng offline và 188 icon vector tự đổi màu sáng/tối.':
-    'Covers 22 technical domains with 21 unmistakable hand-drawn shape families (3-disc SQL DB, RAM cache, S3 bucket, open-ended queue, Kafka pipe, K8s pod, GPU rack, lakehouse...), paired with 294 offline brand SVG logos and 188 theme-aware vector icons.',
-  '12 họ hình lõi': '12 core families', '8 họ hình mở rộng': '8 extended families',
-  '12 họ hình lõi (lĩnh vực 1–9): window, gateway/LB/WAF, service/stack, db (3 đĩa SQL/search/graph/vector), cache, bucket, queue, pipe, cloud, monitor và ai.':
-    '12 core families (domains 1–9): window, gateway/LB/WAF, service/stack, db (3-disc SQL/search/graph/vector), cache, bucket, queue, pipe, cloud, monitor, and ai.',
-  '8 họ hình mở rộng (lĩnh vực 10–17): rack/GPU, net (router/switch/VPN/NAT), EIP patterns, repo (Git/CI-CD/flag), lakehouse/BI, ledger/WAL, CNCF cluster và realtime bus.':
-    '8 extended families (domains 10–17): rack/GPU, net (router/switch/VPN/NAT), EIP patterns, repo (Git/CI-CD/flag), lakehouse/BI, ledger/WAL, CNCF cluster, and realtime bus.',
+  /* tham chiếu hình ảnh */
+  'Tham chiếu hình ảnh': 'Visual reference',
+  'Hình nào dưới đây cũng do chính code hiện tại vẽ ra, nên bạn thấy gì thì vẽ ra đúng như vậy. Trong repo có sẵn 21 họ hình, 414 preset qua 22 lĩnh vực, 294 logo và 188 icon, dùng được cả khi không có mạng. Bấm vào hình để xem cỡ gốc.':
+    'The current code draws these pictures, so they show what you will get. The repo holds 21 shape families, 414 presets in 22 domains, 294 logos and 188 icons, and all of them work offline. Click a picture to open it at full size.',
+  'Mẫu kiểu hatch': 'Templates in hatch',
+  'Mẫu kiểu colorful': 'Templates in colorful',
+  'Khối': 'Shapes',
+  'Mũi tên': 'Arrows',
+  'Màu theo vai trò': 'Colors by role',
+  'Icon và logo': 'Icons and logos',
+  'Client, tính toán, database': 'Clients, compute, databases',
+  'Messaging, bảo mật, AI': 'Messaging, security, AI',
+  'DevOps, dữ liệu': 'DevOps, data',
+  'Mười hai trong 58 mẫu, kèm tên file trong': 'Twelve of the 58 templates, with their file names in',
+  'Cũng mười hai mẫu đó: khối pastel, mỗi vai trò một màu.':
+    'The same twelve templates: pastel blocks, one hue per role.',
+  'Chữ trên mỗi hình là giá trị': 'The word on each shape is its',
+  '. Hàng cuối là ba kiểu tô nền, dùng được cho mọi khối có nền, ở mọi phong cách.':
+    '. The last row shows the three fill styles, for any filled shape in any style.',
+  'Chữ dưới mỗi hình là phần bạn ghi thêm vào mũi tên để có kiểu đó.':
+    'The words under each picture are what you add to the arrow to get it.',
+  'Vai trò của khối quyết định màu. Chữ nhỏ là tên màu để viết vào':
+    'The role of a shape picks its hue. The small word is the name to write in',
+  'khi bạn muốn tự chọn.': 'when you want to choose it yourself.',
+  'Icon là nét vẽ cùng màu với ô; thêm': 'An icon is a line drawing in the hue of its tile;',
+  'thì dùng logo thật. Icon cũng đứng riêng được, ví dụ': 'shows the real logo instead. An icon also works on its own, as in',
+  '; xem các bộ': '; see the sets for',
+  'database và công cụ': 'databases and tools',
+  'Client, mạng biên, tính toán, database và lưu trữ, cache.':
+    'Clients, edge and networking, compute, databases and storage, caching.',
+  'Messaging, bảo mật, giám sát, AI, phần cứng, topo mạng, mẫu tích hợp.':
+    'Messaging, security, observability, AI, hardware, network topology, integration patterns.',
+  'DevOps, nền tảng dữ liệu, sổ cái, điều phối, kênh truyền, AI agent, thiết bị biên.':
+    'DevOps, data platforms, ledgers, orchestration, channels, agentic AI, edge hardware.',
+  'Dịch vụ AWS, Google Cloud và Azure. Tên trong spec có thêm tiền tố, ví dụ':
+    'AWS, Google Cloud and Azure services. In a spec the name takes a prefix, as in',
+  'vẽ ra ô tương ứng;': 'draws the tile;',
+  'in cả 414 preset dạng chữ.': 'lists all 414 presets as text.',
   '8 phong cách, chọn bằng mắt': '8 styles, picked by eye',
   'vẽ cùng một hình theo bốn phong cách trên một ảnh.': 'draws the same figure in four styles on one picture.',
   ': vùng gạch chéo, icon có màu.': ': hatched zones, colored icons.',
@@ -1824,16 +1955,6 @@ const DICH = {
   'Đổi sắc thái thương hiệu bằng': 'Match your brand with',
   '(hoặc file JSON riêng), tự đảm bảo độ tương phản cả nền sáng lẫn nền tối mà không cần sửa spec.': '(or your own JSON file); contrast holds in light and dark without touching the spec.',
   'Bố cục tương đối, đầu nối & CLI DX': 'Relative layout, connectors & CLI DX',
-  'Database và công cụ': 'Databases and tools',
-  '39 dịch vụ AWS: tính toán, lưu trữ, CSDL, mạng, bảo mật. Luôn ghi tên sản phẩm làm nhãn dưới icon.':
-    '39 AWS services: compute, storage, databases, networking, security. The product name is always the icon’s label.',
-  '19 dịch vụ Azure: VM, App Service, SQL, Cosmos DB, Key Vault, Event Hubs. Luôn ghi tên sản phẩm làm nhãn dưới icon.':
-    '19 Azure services: VM, App Service, SQL, Cosmos DB, Key Vault, Event Hubs. The product name is always the label.',
-  '29 dịch vụ Google Cloud: Compute, GKE, BigQuery, Pub/Sub, Spanner. Luôn ghi tên sản phẩm làm nhãn dưới icon.':
-    '29 Google Cloud services: Compute, GKE, BigQuery, Pub/Sub, Spanner. The product name is always the label.',
-  'Logo PostgreSQL, MySQL, Cassandra, Elasticsearch, Redis, Neo4j, Kafka, Kubernetes, Terraform. Luôn ghi tên sản phẩm làm nhãn dưới icon.':
-    'Logos of PostgreSQL, MySQL, Cassandra, Elasticsearch, Redis, Neo4j, Kafka, Kubernetes, Terraform. The product name is always the label.',
-  '- xem đủ 414 preset bằng': '- list all 414 presets with ',
   /* so sánh */
   'Cùng một skill, bốn model, tám đề': 'One skill, four models, eight cases',
   'Cách khách quan nhất để đánh giá một skill vẽ hình: bốn model AI vẽ cùng tám đề, mỗi ô đúng một lần, không chỉnh tay. Bấm vào hình để xem cỡ gốc, bật chế độ tối để kiểm tra mọi hình đều sống được trong tối.':
@@ -1849,13 +1970,41 @@ const DICH = {
     '# 2. Build the Excalidraw bundle once with Node 20+ and install Playwright Chromium (offline rendering)',
   '# 3. Kiểm tra môi trường và chạy thử ngay một template mới (validate nhanh + render)':
     '# 3. Check environment and run a new template right away (fast validate + render)',
-  '✓ 31-cloud-vpc-zones: 113 phần tử · 950×700 · chữ nhỏ nhất 13px': '✓ 31-cloud-vpc-zones: 113 elements · 950×700 · smallest text 13px',
   '# 4. Codex CLI đọc cùng chuẩn SKILL.md - một bản dùng cho cả hai': '# 4. Codex CLI reads the same SKILL.md standard - one clone serves both',
   'Sau đó chỉ cần nói': 'After that just say ',
   '"vẽ hình cho đoạn này"': '"draw a figure for this passage"',
   'trong bất kỳ dự án nào - skill tự nhận việc. Codex CLI đọc cùng chuẩn SKILL.md, chỉ khác thư mục cài như trên. Tool khác (Antigravity, Cursor, Gemini CLI, Copilot): thêm vài dòng trỏ về SKILL.md trong file rules của tool đó. Quy trình đầy đủ sáu bước và bộ luật hình nằm trong':
     ' in any project - the skill picks up the job. Codex CLI reads the same SKILL.md standard from its own skills folder, as above. Other tools (Antigravity, Cursor, Gemini CLI, Copilot): point their rules file at SKILL.md with a few lines. The full six-step workflow and the drawing rules live in ',
   /* footer + thuộc tính */
+  'Live Studio khi đang chọn một ô: nhãn, 17 màu, kiểu tô nền, kích thước, và spec nằm cạnh hình':
+    'Live Studio with one tile selected: label, 17 colors, fill style, size, and the spec beside the figure',
+  'Một hệ thống nhỏ so với phiên bản kế tiếp: thêm một phần, bỏ một phần, sửa một phần, còn lại màu xám':
+    'A small system against its next version: one part added, one removed, one modified, the rest grey',
+  'Cũng hệ thống nhỏ đó, kể trong ba trang': 'The same small system told in three slides',
+  'Backend gọi xe: vùng gạch chéo, ô gạch đan với icon cùng màu':
+    'Ride hailing backend: hatched zones, cross-hatched tiles with icons in their own hue',
+  'Nền tảng AI trên Amazon EKS: khối pastel tô theo vai trò, có chú thích':
+    'AI platform on Amazon EKS: pastel blocks colored by role, with a legend',
+  'Mười hai mẫu có sẵn trong kiểu hatch, kèm tên file':
+    'Twelve ready templates in the hatch style, with their file names',
+  'Cũng mười hai mẫu đó trong kiểu colorful': 'The same twelve templates in the colorful style',
+  'Bốn mươi loại khối trong kiểu hatch và ba kiểu tô nền':
+    'Forty block types in the hatch style, and the three fill styles',
+  'Kiểu đường và nhãn, chín loại edgeKind, mười hai kiểu route, mười lăm đầu mũi tên, và các phần tử fanout, fanin, trunk, pair':
+    'Lines and labels, nine edge kinds, twelve routes, fifteen arrowheads, and the elements fanout, fanin, trunk and pair',
+  'Mười hai vai trò và màu của từng vai trò, dạng ô gạch và dạng khối pastel':
+    'Twelve roles with their hue, as hatched tiles and as pastel blocks',
+  'Mười hai sản phẩm với iconStyle vector và iconStyle brand':
+    'Twelve products with iconStyle vector and with iconStyle brand',
+  'Preset cho client, mạng biên, tính toán, database và lưu trữ, cache':
+    'Presets for clients, edge and networking, compute, databases and storage, caching',
+  'Preset cho messaging, bảo mật, giám sát, AI, phần cứng, topo mạng, mẫu tích hợp':
+    'Presets for messaging, security, observability, AI, hardware, network topology, integration patterns',
+  'Preset cho DevOps, nền tảng dữ liệu, sổ cái, điều phối, kênh truyền, AI agent, thiết bị biên':
+    'Presets for DevOps, data platforms, ledgers, orchestration, channels, agentic AI, edge hardware',
+  'Preset cho dịch vụ AWS, Google Cloud và Azure': 'Presets for AWS, Google Cloud and Azure services',
+  'Cùng một hệ thống theo bốn kiểu hatch, colorful, sketch và polished':
+    'The same system in the hatch, colorful, sketch and polished styles',
   'Vẽ hình cho tài liệu kỹ thuật, blog và câu trả lời phỏng vấn.': 'Figures for technical docs, blogs and interview answers.',
   'Mã nguồn mở · Excalidraw (MIT) · font Nunito, Patrick Hand, IBM Plex Mono ·':
     'Open source · Excalidraw (MIT) · fonts Nunito, Patrick Hand, IBM Plex Mono · ',
@@ -1867,15 +2016,11 @@ const DICH = {
   'Event mesh pipeline với fanout, fanin, pair và jumps': 'Event mesh pipeline with fanout, fanin, pair, and line jumps',
   'Sequence với thanh kích hoạt lồng nhau và lost timeout': 'Sequence with nested activation bars and lost timeout',
   'Sơ đồ phong cách clean 16:9 với bảng màu ocean': '16:9 clean-style diagram with ocean palette',
-  '12 họ hình kỹ thuật lõi': '12 core technical shape families',
-  '8 họ hình hạ tầng mở rộng': '8 extended infrastructure shape families',
-  'Ẩn dụ xô token': 'Token bucket metaphor', 'Thanh so ngưỡng': 'Threshold bars',
+  'Ẩn dụ xô token': 'Token bucket metaphor',
   'Pitch kinh doanh vẽ thành hình': 'Business pitch drawn as a figure',
   'Giảng dạy vẽ thành hình': 'Teaching example drawn as a figure',
   'Ghi chú lúc 2 giờ sáng vẽ thành hình': 'A 2 a.m. note drawn as a figure',
   'Quy trình nội bộ vẽ thành hình': 'An internal process drawn as a figure',
-  'Bộ icon AWS': 'AWS icon set', 'Bộ icon Azure': 'Azure icon set', 'Bộ icon GCP': 'GCP icon set',
-  'Bộ icon Database và công cụ': 'Database and tools icon set',
   'cạn connection pool': 'pool exhaustion',
 };
 
@@ -1991,17 +2136,10 @@ function apNgonNgu(moi) {
   dichAttr();
   if (typeof pgSyncLang === 'function') pgSyncLang();
   dungGallery();
-  /* hero: MVCC có bản EN, các hình còn lại giữ nguyên */
-  const mv = document.querySelector('#figswitch button[data-ten="MVCC Postgres"]');
-  if (mv) {
-    mv.dataset.svg = nn === 'en'
-      ? mv.dataset.svg.replace('mvcc-snapshot.svg', 'mvcc-snapshot-en.svg')
-      : mv.dataset.svg.replace('mvcc-snapshot-en.svg', 'mvcc-snapshot.svg');
-    if (mv.classList.contains('on')) veSvg(mv.dataset.svg, mv.dataset.ten);
-  }
+  veHero();
 }
 nnBtn.onclick = () => apNgonNgu(nn === 'en' ? 'vi' : 'en');
-if (nn === 'en') apNgonNgu('en');
+if (nn === 'en') apNgonNgu('en'); else veHero();
 </script>
 </body>
 </html>
