@@ -9,6 +9,7 @@ import build_reference_sheets as REF
 import pytest
 import ve
 import ve_components as VC
+import ve_connectors as VCONN
 import ve_core as VCORE
 import ve_importers as VIMP
 import ve_lint as VLINT
@@ -99,9 +100,28 @@ def test_a_reference_sheet_compiles_without_errors(name):
     assert not errors
 
 
-@pytest.mark.parametrize('readme', ('README.md', 'README.vi.md'))
-def test_both_readmes_show_every_reference_picture(readme):
+def test_the_arrow_sheet_shows_every_kind_route_head_and_connector():
+    drawn = REF.arrows()['elements']
+    spec_md = (ROOT / 'references' / 'spec.md').read_text(encoding='utf-8')
+    heads = re.search(r'\| `head` `tail` `both` \| (.*) \|', spec_md).group(1).replace('`both: true`', '')
+    used = {key: {e[key] for e in drawn if key in e} for key in ('edgeKind', 'route', 'head')}
+    assert used['edgeKind'] == set(VCONN.VALID_EDGE_KINDS) and used['route'] == set(VS.VALID_ROUTES)
+    assert used['head'] == set(re.findall(r'`([a-z-]+)`', heads)) - {'barGap'}
+    assert {'fanout', 'fanin', 'pair', 'trunk'} <= {e['t'] for e in drawn}
+
+
+@pytest.mark.parametrize('readme, other', [('README.md', 'vi'), ('README.vi.md', 'en')])
+def test_both_readmes_show_every_reference_picture(readme, other):
+    """A picture with words in one language is shown in the README of that language only."""
     text = (ROOT / readme).read_text(encoding='utf-8')
     pictures = {p.name for p in REF.OUT_DIR.glob('*.png')}
     assert pictures == {'styles.png', *(f'{n}-{t}.png' for n in REF.NAMES if n not in ('looks', 'styles') for t in ('light', 'dark'))}
-    assert set(re.findall(r'docs/images/reference/([\w-]+\.png)', text)) == pictures
+    shown = {p for p in pictures if f'-{other}-' not in p}
+    assert set(re.findall(r'docs/images/reference/([\w-]+\.png)', text)) == shown
+
+
+def test_the_figure_from_a_note_says_the_same_in_both_languages():
+    en, vi = (REF.from_note(lang)['elements'] for lang in ('en', 'vi'))
+    words = ('text', 'sub', 'title')
+    assert [{k: v for k, v in e.items() if k not in words} for e in en] == [{k: v for k, v in e.items() if k not in words} for e in vi]
+    assert [sorted(e) for e in en] == [sorted(e) for e in vi]
