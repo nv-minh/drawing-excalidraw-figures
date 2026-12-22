@@ -703,6 +703,8 @@ def _apply_v7_svg_fx(svg: str, ctx: RenderContext | None = None) -> str:
 _SVG_FLOAT_RE = re.compile(r'(-?\d+\.\d{3,})')
 _SVG_PATH_D_RE = re.compile(r'\bd="([^"]+)"')
 _SVG_INTERTAG_WS_RE = re.compile(r'>\s+<')
+# the hatching of a shape: an unfilled path of many strokes, written just before the outline
+_SVG_HATCH_RE = re.compile(r'(<path d=")((?:M[^"M]*){9,})("[^>]* fill="none" ?/><path\b)')
 
 
 def _minify_svg_safe(svg: str) -> str:
@@ -719,7 +721,8 @@ def _minify_svg_safe(svg: str) -> str:
     out = _SVG_PATH_D_RE.sub(_compact_path_d, svg)
     out = out.replace(' stroke-opacity="1"', '').replace(' fill-opacity="1"', '')
     out = _SVG_INTERTAG_WS_RE.sub('><', out)
-    return out
+    tenth = lambda n: f'{round(float(n[0]), 1) + 0:g}'
+    return _SVG_HATCH_RE.sub(lambda m: m[1] + re.sub(r'-?\d+\.\d+', tenth, m[2]) + m[3], out)
 
 
 def _inject_svg_max_width(svg: str, w: float) -> str:

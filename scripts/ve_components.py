@@ -2073,7 +2073,7 @@ def m_bus(e, ctx):
     return out
 
 
-# ───────────────────────── 17-Domain PRESETS Registry ─────────────────────────
+# ───────────────────────── 22-Domain PRESETS Registry ─────────────────────────
 # preset_key -> (target_macro, default_w, default_h, default_label, extra_props, domain_group)
 PRESETS = {
     # 1 · Clients & Entry Points

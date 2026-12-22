@@ -199,9 +199,10 @@ class TestHatchSurface:
         assert (under['fillStyle'], TOKEN_OF[under['backgroundColor'].lower()], under['strokeColor']) == ('solid', 'paper', 'transparent')
         assert under['groupIds'] and under['groupIds'] == b['groupIds'], 'moving the box in Excalidraw must move its paper'
 
-    @pytest.mark.parametrize('t', ('service', 'window', 'gateway', 'lb', 'db', 'cache', 'bucket', 'queue', 'pipe', 'bus', 'cloud',
+    @pytest.mark.parametrize('t', ('service', 'window', 'gateway', 'db', 'cache', 'bucket', 'queue', 'pipe', 'bus', 'cloud',
                                    'doc', 'monitor', 'ai', 'rack', 'net', 'eip', 'repo', 'lake', 'ledger', 'cluster', 'c4', 'k8s',
-                                   'card', 'actor'))
+                                   'card', 'actor', 'box', 'ellipse', 'diamond', 'hexagon', 'octagon', 'parallelogram', 'trapezoid',
+                                   'chevron', 'stadium', 'pill', 'cylinder', 'banner', 'sticky', 'stack', 'lb'))
     def test_every_shape_has_a_hatched_body(self, t):
         shape = {'t': t, 'id': 'a', 'x': 0, 'y': 0, 'w': 180, 'h': 90, 'text': 'A', 'color': 'l4', 'fill': 'l4'}
 
@@ -218,10 +219,23 @@ class TestHatchSurface:
         assert 'hachure' in body_fills()
         assert body_fills(fillStyle='solid') == {'solid'}
 
-    @pytest.mark.parametrize('t', ('ledger', 'actor'))
-    def test_equal_parts_of_one_shape_look_equal(self, t):
-        _, out, _ = compile_spec({'style': 'hatch', 'elements': [{'t': t, 'id': 'a', 'x': 0, 'y': 0, 'w': 180, 'h': 90}]})
+    @pytest.mark.parametrize('t', ('box', 'service', 'db', 'actor', 'card', 'cloud', 'cylinder', 'doc', 'pipe', 'node'))
+    @pytest.mark.parametrize('style', ('sketch', 'colorful'))
+    def test_a_fill_style_set_by_hand_counts_in_every_style(self, style, t):
+        shape = {'t': t, 'id': 'a', 'x': 0, 'y': 0, 'w': 130, 'h': 80, 'text': 'A', 'color': 'l4', 'fill': 'l4',
+                 **({'preset': 'kafka'} if t == 'node' else {})}
+        for asked in ('hachure', 'cross-hatch', 'solid'):
+            _, out, _ = compile_spec({'style': style, 'elements': [{**shape, 'fillStyle': asked}]})
+            assert asked in {e['fillStyle'] for e in out if fill(e)}, asked
+
+    @pytest.mark.parametrize(('t', 'w', 'h'), (('ledger', 180, 90), ('actor', 180, 90), ('actor', 60, 60)))
+    def test_equal_parts_of_one_shape_look_equal(self, t, w, h):
+        _, out, _ = compile_spec({'style': 'hatch', 'elements': [{'t': t, 'id': 'a', 'x': 0, 'y': 0, 'w': w, 'h': h}]})
         assert {e['fillStyle'] for e in out if fill(e)} == {'hachure'}
+
+    def test_a_cylinder_is_hatched_down_to_its_foot(self):
+        _, out, _ = compile_spec({'style': 'hatch', 'elements': [{'t': 'cylinder', 'id': 'a', 'x': 0, 'y': 0, 'w': 130, 'h': 90}]})
+        assert {e['id']: e['fillStyle'] for e in out if fill(e)} == {'a~gly~bot': 'hachure', 'a~body': 'hachure', 'a~gly~top': 'solid'}
 
     def test_label_of_every_shape_is_ink(self):
         _, out, _ = compile_spec({'style': 'hatch', 'elements': [
@@ -365,6 +379,38 @@ class TestTileIcons:
         assert empty == []
 
 
+class TestTileNamesAndTags:
+    def parts(self, **kw) -> dict[str, dict]:
+        """A tile between two others, compiled: every part by id, with its size."""
+        spec = {'style': 'hatch', 'elements': [
+            {'t': 'node', 'id': 'up', 'preset': 'redis', 'x': 0, 'y': 0, 'text': 'Up'},
+            {'t': 'node', 'id': 'n', 'preset': 'pod', 'x': 0, 'y': 240, 'text': 'Order Pods', 'sub': 'Go worker', **kw},
+            {'t': 'node', 'id': 'down', 'preset': 'redis', 'x': 0, 'y': 500, 'text': 'Down'},
+            {'t': 'arrow', 'id': 'in', 'from': 'up', 'to': 'n'},
+            {'t': 'arrow', 'id': 'out', 'from': 'n', 'to': 'down'}]}
+        _, out, raw = compile_spec(spec)
+        return {e['id']: e for e in VLINT._synth_conv(out, raw) if e.get('id')}
+
+    @staticmethod
+    def bottom(el: dict) -> float:
+        return el['y'] + el['height']
+
+    def test_the_name_goes_above_the_tile_when_asked(self):
+        p = self.parts(labelPos='above')
+        assert self.bottom(p['n~lab']) <= p['n~sub']['y'] and self.bottom(p['n~sub']) <= p['n~body']['y']
+
+    @pytest.mark.parametrize('side', ['above', 'below'])
+    @pytest.mark.parametrize('pos', ['tl', 'tr', 'top', 'bl', 'br', 'bottom'])
+    def test_a_tag_covers_neither_the_name_nor_an_arrow(self, pos, side):
+        p = self.parts(labelPos=side, tags=[{'text': 'v2.4.0', 'pos': pos}])
+        tag, name, sub = p['n~gly~tag0'], p['n~lab'], p['n~sub']
+        for text in (name, sub):
+            assert self.bottom(text) <= tag['y'] or self.bottom(tag) <= text['y']
+        into, away = p['in'], p['out']
+        assert into['y'] + into['points'][-1][1] <= min(tag['y'], name['y'], p['n~body']['y'])
+        assert away['y'] >= max(self.bottom(tag), self.bottom(sub), self.bottom(p['n~body']))
+
+
 class TestRoleLegend:
     def legend_text(self, spec: dict) -> list[str]:
         """Texts of the automatic legend (box labels are not text elements of their own at this stage)."""
@@ -377,6 +423,12 @@ class TestRoleLegend:
         spec = {'style': 'colorful', 'elements': [
             box('a', category='Thanh toán'), box('b', 200, category='Thanh toán'), box('c', 400, category='database')]}
         assert sorted(self.legend_text(spec)) == ['Database', 'Thanh toán']
+
+    def test_categories_that_share_a_hue_share_a_swatch(self):
+        same = [box('a', category='Billing', color='l4'), box('b', 200, category='Search', color='l4')]
+        spec = {'style': 'colorful', 'elements': [*same, box('c', 400, category='database')]}
+        assert sorted(self.legend_text(spec)) == ['Billing, Search', 'Database']
+        assert self.legend_text({'style': 'colorful', 'elements': same}) == [], 'one swatch explains nothing'
 
     def test_no_legend_for_one_category_or_when_the_author_drew_one(self):
         one = {'style': 'colorful', 'elements': [box('a', category='X'), box('b', 200, category='X')]}
@@ -430,3 +482,43 @@ class TestArrowLabelGap:
         path = re.search(r'<path d="([^"]+)"([^>]*)>', out)
         assert path[1] == 'M0 0h300v40h-300Z M100 8h80v24h-80Z' and 'fill-rule="evenodd"' in path[2]
         assert out.count('<path') == 1
+
+
+def test_hatch_strokes_are_written_to_a_tenth_of_a_unit_and_outlines_as_before():
+    strokes = 'M0.13 12.04 C3.59 7.98,5.79 6.97,10.63 -0.03 ' * 9
+    path = f'<path d="{strokes}" stroke="var(--l4)" stroke-width="1" fill="none" />'
+    hatch, outline = re.findall(r'd="([^"]*)"', VR._minify_svg_safe(f'<svg><g>{path}{path}</g></svg>'))
+    assert hatch.startswith('M0.1 12 C3.6 8,5.8 7,10.6 0 M0.1')
+    assert outline == strokes.strip()
+
+
+class TestCornerRouteLeavesTheShape:
+    """A style with smaller tiles moves shapes, so a side pinned for another style can face away from the corner."""
+
+    CARD = {'t': 'box', 'id': 'card', 'x': 300, 'y': 300, 'w': 300, 'h': 60}
+
+    def points(self, other, **arrow):
+        a, b = arrow.pop('ends', ('card', 'o'))
+        _, _, _, arrows, _ = VCORE.dung([self.CARD, {'t': 'box', 'id': 'o', 'w': 100, 'h': 60, **other},
+                                      {'t': 'arrow', 'from': a, 'to': b, **arrow}])
+        return [(round(x), round(y)) for x, y in arrows[0][2]]
+
+    def test_target_above_the_card_gets_a_straight_line_from_the_top(self):
+        pts = self.points({'x': 350, 'y': 100}, fromSide='right', toSide='bottom', route='hv')
+        assert pts == [(400, 294), (400, 166)]
+
+    def test_target_behind_the_card_is_left_from_the_other_side(self):
+        pts = self.points({'x': 100, 'y': 100}, fromSide='right', toSide='bottom', route='hv')
+        assert pts == [(294, 330), (150, 330), (150, 166)]
+
+    def test_the_target_end_turns_the_same_way(self):
+        pts = self.points({'x': 700, 'y': 320, 'h': 20}, ends=('o', 'card'), fromSide='left', toSide='top', route='hv')
+        assert pts == [(694, 330), (606, 330)]
+
+    def test_vertical_first_leg(self):
+        pts = self.points({'x': 700, 'y': 100}, fromSide='bottom', toSide='left', route='vh')
+        assert pts == [(450, 294), (450, 130), (694, 130)]
+
+    def test_a_side_that_faces_the_corner_stays_as_pinned(self):
+        pts = self.points({'x': 700, 'y': 100}, fromSide='right', toSide='bottom', route='hv')
+        assert pts == [(606, 330), (750, 330), (750, 166)]

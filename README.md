@@ -18,11 +18,11 @@ fig-dark.png     preview, dark theme
 
 - **Keeps editing smoothly & syncs back** - `.excalidraw` opens on excalidraw.com with composite components grouped (`groupIds`), reciprocal native arrow bindings (`startBinding`/`endBinding`), deterministic seeds, and `customData.veId` tags so dragging any node moves its parts and arrows together — and `--sync-layout` (or Live Studio v3 drag-to-move & corner resize) writes manual edits back into the JSON spec
 - **Two correct themes, 8 visual styles, surface depth, 13 WCAG palettes & semantic `colorMode`** - SVG colored by **15 WCAG AA accent tokens + intuitive/cloud aliases** (plus scoped `--standalone-svg` using `svg[data-ve-fig]`), `--style hatch` (hatched zones, colored icon tiles) and `--style colorful` (pastel blocks, one hue per role, automatic legend) next to `sketch | clean | blueprint | modern-saas | whiteboard | polished`, tokenized `--surface flat | gradient | glass | hatch`, true SVG silhouette `--elevation 0..3`, focal `glow`, `--font-preset auto | sketch | technical | editorial | mono-tech`, `--palette default | warm | slate | ocean | pastel | cloud-vivid | nord | catppuccin | tokyo-night | solarized | forest | okabe-ito | excalidraw | <custom.json>`, `--color-mode minimal | role | cloud | provider | tier`, `--canvas-bg plain | dot-grid | grid | blueprint`, `--variant silhouette | tile | card | badge | iso`, `header`/`footer`, `autoLegend`, `--target article | docs | slide | wide | og`, `--scale 2` HiDPI Retina PNGs, and repo-wide defaults via `ve.config.json` / `.verc.json` (`--config`)
-- **Auto-layout (`dag-auto`, `radial`, `grid`, `bento`), Orthogonal A* & Cubic S-Spline routing, compact `.ve` DSL & 102 element types** - author specs in JSON, YAML, or `.ve` DSL (`--emit-dsl`), omit coordinates with compound cluster-aware Sugiyama (`dag-auto`/`dag-lr`/`dag-tb`), concentric `radial`, balanced `grid`, or 12-column asymmetric `bento` (`colSpan`/`rowSpan`), route with Orthogonal A* (`route: "astar"`), smooth Cubic S-Splines (`route: "spline"`), or Metro Trunk-Bus (`t: "trunk"`), wire named interface `ports` (`api:gRPC -> orders:gRPC`) and field-level ER anchors (`orders.user_id -> users.id`), enrich cards with `metrics`, `statusDot`, `tech` pills, `ribbon`, and universal `replicas`, plus **34+ extended, geometric & systems primitives**: `cloudsvc`, `isoscene` (true 2.5D dimetric multi-tier cloud scenes), `context_window` (LLM token budget), `packet` (bit-level protocol dissector), `radar` (Tech Radar), `datastruct` (B+Tree/LSM/ring-buffer/linked-list/hash-table), `isostack`, `actor`, `comparison`, `hexagon`, `octagon`, `parallelogram`, `trapezoid`, `chevron`, `stadium`, `cylinder`, `banner`, `c4`, `k8s`, `cloudzone` (**26 hierarchical zones**), `uml`, `state`, `gantt`, `mindmap`, `bar`, `donut`, `matrix`, `funnel`, `trace`, `sankey`, and `wireframe`
+- **Auto-layout (`dag-auto`, `radial`, `grid`, `bento`), Orthogonal A* & Cubic S-Spline routing, compact `.ve` DSL & 102 element types** - author specs in JSON, YAML, or `.ve` DSL (`--emit-dsl`), omit coordinates with compound cluster-aware Sugiyama (`dag-auto`/`dag-lr`/`dag-tb`), concentric `radial`, balanced `grid`, or 12-column asymmetric `bento` (`colSpan`/`rowSpan`), route with Orthogonal A* (`route: "astar"`), smooth Cubic S-Splines (`route: "spline"`), or Metro Trunk-Bus (`t: "trunk"`), wire named interface `ports` (`api:gRPC -> orders:gRPC`) and field-level ER anchors (`orders.user_id -> users.id`), enrich cards with `metrics`, `statusDot`, `tech` pills, `ribbon`, and universal `replicas`, plus **extended, geometric & systems primitives**: `cloudsvc`, `isoscene` (true 2.5D dimetric multi-tier cloud scenes), `context_window` (LLM token budget), `packet` (bit-level protocol dissector), `radar` (Tech Radar), `datastruct` (B+Tree/LSM/ring-buffer/linked-list/hash-table), `isostack`, `actor`, `comparison`, `hexagon`, `octagon`, `parallelogram`, `trapezoid`, `chevron`, `stadium`, `cylinder`, `banner`, `c4`, `k8s`, `cloudzone` (**26 hierarchical zones**), `uml`, `state`, `gantt`, `mindmap`, `bar`, `donut`, `matrix`, `funnel`, `trace`, `sankey`, and `wireframe`
 - **21 semantic technical & cloud shape families, 414 presets & 294 offline brand logos** - AWS, GCP, and Azure services render with unmistakable **provider-native visual idioms** (**132 cloud presets**), alongside **14 bespoke AI/Agentic silhouettes** (`llm-core`, `ai-agent`, `vector-db`, `tensor`, `mcp-server`, `rag-chunker`, `eval-judge`, `gpu-cluster`, ...), **10 Hardware/Edge silhouettes** (`laptop`, `tablet`, `desktop`, `firewall-wall`, `satellite`, ...), databases, caches, queues, streams, LBs, racks, Cisco L2/L3 network symbols, EIP, DevOps, lakehouse/BI, blockchain/WAL, CNCF, and event buses — **414 one-line `node` presets across 22 domains** and typed sequence actors
 - **Repo Scanner, 13+1 Importers (9 Mermaid types), Batch Upgrade, Interactive Explorer, Pure-Python APNG/GIF & 5 MD Dialects** - scan any local repository into a Living Architecture Pack + `ARCHITECTURE.md` + multi-view offline HTML Explorer (`--scan <repo> --scan-html`), audit and upgrade repo diagrams with Groups A/B/C/D cost reports (`--upgrade-dir <repo>`), convert **13 formats** (9 Mermaid diagram types, Docker Compose, SQL DDL, Kubernetes YAML, GitHub Actions, Prisma, OpenAPI/Swagger, Terraform, OpenTelemetry/Jaeger traces, Excalidraw, Draw.io XML, Graphviz DOT, and DBML) directly into specs (`--from ...`), auto-repair geometric/layout warnings (`--fix` v2), visualize architectural changes across files, git refs, or PRs (`--diff` / `--diff-git` + GitHub Action [`action.yml`](docs/github-action.md)), keep Markdown docs synced across 5 dialects (`--sync-md --md-dialect github|obsidian|slidev|marp|docusaurus`), export single-file clickable Interactive HTML Explorers (`--interactive`), and build progressive HTML decks, native PowerPoint `.pptx` slides (`--steps --steps-pptx`), pure-Python APNG/GIF89a animations (`--steps-apng` / `--steps-gif`), or CSS-animated SVGs (`--animate flow|pulse|steps|packets`)
 - **Pixel Visual QA, Warm Daemon, Studio v3, Zero-Node Wheels & Warm Multimodal MCP v3** - audit rendered PNGs for edge clipping, whitespace balance, and real WCAG 2.1 contrast (`--audit-visual`), gate single-image (`--visual-diff`) or batch directory (`--visual-diff-dir`) visual regressions with CI Visual QA Gate, consume structured `Diagnostic` records + pure-stdlib `ve_metrics.py` telemetry, install `ve` & `ve-mcp` via `pipx` or Zero-Node prebuilt wheels (`.github/workflows/release.yml`, ready-made configs in [`configs/mcp/`](configs/mcp/README.md)), keep Chromium warm (`--daemon`), edit visually in Live Studio v3 (`--studio`), validate in <0.2s without Chromium via `--dry-run` / `--strict` + `assets/spec.schema.json`, or call `ve-mcp` over stdio JSON-RPC 2.0 (**10 tools** including daemon-backed `render_diagram` with `include_images` base64 PNG blocks, `get_template`, and `polish_and_render`, plus MCP Resources & Prompts)
-- **Fully offline after setup & interactive gallery** - engine, fonts, 194 brand SVG logos, and 188 vector icons live in the repo; try live style, palette, and theme switching in the [Interactive Gallery Playground](https://drawing-excalidraw-figures.vercel.app/#playground)
+- **Fully offline after setup & interactive gallery** - engine, fonts, 294 brand SVG logos, and 188 vector icons live in the repo; try live style, palette, and theme switching in the [Interactive Gallery Playground](https://drawing-excalidraw-figures.vercel.app/#playground)
 - **A gatekeeping tool** - blocks overflowing text, arrows through boxes, off-token colors, and schema typos (`did you mean?`) at render time, catches pixel-level clipping/contrast regressions with `--audit-visual` / `--visual-diff`, and auto-fixes most geometric collisions with `--fix`; the rest is your eye's call
 
 **Pick a look by eye.** `python3 scripts/ve.py fig.json --looks` puts the same figure in four styles on one picture; the agent sends it when you have not named a style, and asks at most three questions, each with suggestions, before it draws from a vague request:
@@ -148,8 +148,8 @@ A few utilities come with it (grouped by workflow; see the [Complete Feature Gui
 
 ```bash
 # Discover presets & offline assets
-python3 scripts/ve.py --presets                              # list 258 technical presets across 17 domains
-python3 scripts/ve.py --icons                                # list 194 offline brand SVG logos + 188 vector icons
+python3 scripts/ve.py --presets                              # list 414 technical presets across 22 domains
+python3 scripts/ve.py --icons                                # list 294 offline brand SVG logos + 188 vector icons
 
 # Authoring (.json / .yaml / .ve), validation & Auto-Fix v2
 python3 scripts/ve.py arch.ve --config ve.config.json --out /tmp/fig --open
@@ -161,7 +161,7 @@ python3 scripts/ve.py spec.json --fix --fix-in-place         # apply Auto-Fix v2
 # Warm Chromium daemon, Live Studio v3 & bi-directional layout sync
 python3 scripts/ve.py --daemon-start && python3 scripts/ve.py spec.json --daemon
 python3 scripts/ve.py spec.json --watch                      # keep Chromium warm & auto-rebuild on save
-python3 scripts/ve.py spec.json --studio --port 4321         # Live Preview Studio v3 (drag/resize, inspector, Auto-Fix)
+python3 scripts/ve.py spec.json --studio --port 4321         # Live Preview Studio v3 (drag, connect, inspector, Auto-Fix)
 python3 scripts/ve.py spec.json --sync-layout spec.excalidraw --in-place
 
 # Importers (13 formats + auto), Repo Scanner, Diff & Batch Upgrade
@@ -190,14 +190,14 @@ python3 scripts/ve.py spec.json --source post.md             # list numbers in t
 ve-mcp                                                       # Warm Multimodal MCP v3 server (10 tools, 5 resources, 3 prompts)
 ```
 
-Add `"$schema": "../assets/spec.schema.json"` to any spec for editor autocomplete and typo hints across all 258 presets, 194 brand logos, 188 icons, 20 shape families, zones, styles, and palettes. Programmatic Python callers can use `ve.RenderContext`, `ve.build_spec(spec, ctx=...)`, and `ve.render_spec(spec, out_dir, ctx=...)` without touching module globals.
+Add `"$schema": "../assets/spec.schema.json"` to any spec for editor autocomplete and typo hints across all 414 presets, 294 brand logos, 188 icons, 21 shape families, zones, styles, and palettes. Programmatic Python callers can use `ve.RenderContext`, `ve.build_spec(spec, ctx=...)`, and `ve.render_spec(spec, out_dir, ctx=...)` without touching module globals.
 
 A spec's `"caption"` (the step 1 sentence) is printed under its figure on the `--page` page and is translated with the labels.
 
-## 20 semantic technical shape families & 194 offline brand logos
+## 21 semantic technical shape families & 294 offline brand logos
 
 In technical and system-design figures, databases, caches, object buckets, queues, streams, load balancers, routers, CI/CD pipelines, lakehouses, and Kubernetes pods should never collapse into identical rectangles.
-Every component maps to one of **20 unmistakable hand-drawn shape families** (~65 visual silhouettes across **17 domains**) paired with **194 offline brand SVG logos** (`assets/tech-logos.json`) rendered on dark-mode-safe pills — plus typed `sequence` actors (`preset`/`kind`/`icon`) and `"iconStyle": "brand" | "vector" | "none"`.
+Every component maps to one of **21 unmistakable hand-drawn shape families** (~65 visual silhouettes across **22 domains**) paired with **294 offline brand SVG logos** (`assets/tech-logos.json`) rendered on dark-mode-safe pills — plus typed `sequence` actors (`preset`/`kind`/`icon`) and `"iconStyle": "brand" | "vector" | "none"`.
 
 <table>
 <tr>
@@ -206,7 +206,7 @@ Every component maps to one of **20 unmistakable hand-drawn shape families** (~6
 </tr>
 </table>
 
-Use `{"t": "node", "preset": "..."}` to emit the right shape, subtype mark, and brand logo in one line (`python3 scripts/ve.py --presets` lists all **258 presets**; full guide in [references/component-catalog.md](references/component-catalog.md)):
+Use `{"t": "node", "preset": "..."}` to emit the right shape, subtype mark, and brand logo in one line (`python3 scripts/ve.py --presets` lists all **414 presets**; full guide in [references/component-catalog.md](references/component-catalog.md)):
 
 ```json
 {"t":"node","preset":"nginx","id":"lb","x":0,"y":20}
@@ -215,9 +215,9 @@ Use `{"t": "node", "preset": "..."}` to emit the right shape, subtype mark, and 
 {"t":"node","preset":"postgres","id":"pg","x":360,"y":100,"text":"orders"}
 ```
 
-## Forty-five figure types with ready templates
+## 58 figure types with ready templates
 
-`examples/` holds **45 templates** across **83 element types**: request flow, anatomy, byte cells, timeline, threshold, before/after, two views, physical metaphor, failure branch, decision tree, sequence (including `alt`/`opt`/`loop` and `33-sequence-activations`), state machine, ER table, hash ring, code evidence, layer lanes, progressive series, layer stack, curve, icon, swimlane, composite state, ER crow's foot, system two flows, causal loop, 2x2 matrix, funnel, concept map, explained step-by-step flow, `31-cloud-vpc-zones` (VPC/subnet/DMZ auto-fit zones, boundaries, callout zoom), `32-event-mesh-pipeline` (`fanout`/`fanin`/`pair`/`double`/line jumps), `34-clean-slide-blueprint` (`clean` slide layout, relative placement, preset swimlane), plus **10 new Wave 1 golden templates** (`35-dag-microservices-k8s`..`44-dag-progressive-cloud-story`) covering 7 Auto-DAG cloud/RAG/C4/Saga/GitOps/storytelling blueprints, smart `code` line anchors (`<id>.line.<N>`, `lineNumbers`, `highlight`, `diff`), and the 5 new primitives (`matrix`, `funnel`, `trace`, `sankey`, `wireframe`).
+`examples/` holds **58 templates** across **102 element types**: request flow, anatomy, byte cells, timeline, threshold, before/after, two views, physical metaphor, failure branch, decision tree, sequence (including `alt`/`opt`/`loop` and `33-sequence-activations`), state machine, ER table, hash ring, code evidence, layer lanes, progressive series, layer stack, curve, icon, swimlane, composite state, ER crow's foot, system two flows, causal loop, 2x2 matrix, funnel, concept map, explained step-by-step flow, `31-cloud-vpc-zones` (VPC/subnet/DMZ auto-fit zones, boundaries, callout zoom), `32-event-mesh-pipeline` (`fanout`/`fanin`/`pair`/`double`/line jumps), `34-clean-slide-blueprint` (`clean` slide layout, relative placement, preset swimlane), `35`–`44` (auto-layout for cloud, RAG, C4, saga and GitOps, `code` line anchors, `trace`, `sankey`, `matrix`, `wireframe`), `45`–`50` (AWS, GCP, Azure, multi-cloud, isometric stack, shape sampler), `51`–`55` (metric cards, agentic RAG, packet and B+Tree, isometric VPC, bento and tech radar), and `56`–`57` (hatched zones with colored icons, pastel blocks by role).
 
 Each template is a runnable JSON spec with Vietnamese labels and a `"strategy"` field; `--extract-labels en` and `--lang en` render it in English without editing it.
 
@@ -244,6 +244,62 @@ Each template is a runnable JSON spec with Vietnamese labels and a `"strategy"` 
 </tr>
 </table>
 
+## Visual reference
+
+The current code draws these pictures (`python3 scripts/build_reference_sheets.py`), so they show what you will get. Click one to open it at full size.
+
+### Styles
+
+Set `"style"` in the spec or `--style <name>`. `hatch` and `colorful` bring their own palette, `excalidraw`; the others start from `default`. `--palette` changes it for any style.
+
+<p align="center"><a href="docs/images/reference/styles.png"><img src="docs/images/reference/styles.png" alt="One small system drawn in all eight styles: hatch, colorful, sketch, polished, clean, blueprint, modern-saas, whiteboard" width="900"></a></p>
+
+<table>
+<tr>
+<td width="50%" valign="top"><a href="docs/images/reference/hatch-light.png"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/images/reference/hatch-dark.png"><img src="docs/images/reference/hatch-light.png" alt="Ride hailing backend: hatched zones, cross-hatched tiles with icons in their own hue" width="430"></picture></a><br><b><code>hatch</code></b> - <a href="examples/56-ride-hailing-hatched.json">56-ride-hailing-hatched.json</a></td>
+<td width="50%" valign="top"><a href="docs/images/reference/colorful-light.png"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/images/reference/colorful-dark.png"><img src="docs/images/reference/colorful-light.png" alt="AI platform on Amazon EKS: pastel blocks colored by role, with a legend" width="430"></picture></a><br><b><code>colorful</code></b> - <a href="examples/57-eks-ai-platform-colorful.json">57-eks-ai-platform-colorful.json</a></td>
+</tr>
+</table>
+
+### Shapes
+
+The word on each shape is its `"t"`. `"fillStyle"` is `hachure`, `cross-hatch` or `solid`, on any filled shape and in any style.
+
+<p align="center"><a href="docs/images/reference/shapes-light.png"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/images/reference/shapes-dark.png"><img src="docs/images/reference/shapes-light.png" alt="Forty block types in the hatch style, and the three fill styles" width="900"></picture></a></p>
+
+### Colors by role
+
+In `hatch` and `colorful` the role of a shape picks its hue: a preset knows its role, any other shape takes `"category"`. The small word is the name to write in `"color"`, which wins over the role. `colorful` also draws the legend.
+
+<p align="center"><a href="docs/images/reference/roles-light.png"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/images/reference/roles-dark.png"><img src="docs/images/reference/roles-light.png" alt="Twelve roles with their hue, as hatched tiles and as pastel blocks" width="900"></picture></a></p>
+
+### Icons
+
+An icon is a line drawing in the hue of its tile. `"iconStyle": "brand"`, on one node or on the whole spec, shows the real logo; a logo that would vanish on the dark theme stays a drawing.
+
+<p align="center"><a href="docs/images/reference/icons-light.png"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/images/reference/icons-dark.png"><img src="docs/images/reference/icons-light.png" alt="Twelve products with iconStyle vector and with iconStyle brand" width="900"></picture></a></p>
+
+### Presets
+
+`{"t": "node", "preset": "<name>"}` draws the tile; cloud names take the prefix in the heading, as in `aws-lambda`. `python3 scripts/ve.py --presets` lists them as text.
+
+<details>
+<summary><b>All 414 presets by domain</b></summary>
+<br>
+
+<p align="center"><a href="docs/images/reference/presets-1-light.png"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/images/reference/presets-1-dark.png"><img src="docs/images/reference/presets-1-light.png" alt="Presets for clients, edge and networking, compute, databases and storage, caching" width="900"></picture></a></p>
+<p align="center"><a href="docs/images/reference/presets-2-light.png"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/images/reference/presets-2-dark.png"><img src="docs/images/reference/presets-2-light.png" alt="Presets for messaging, security, observability, AI, hardware, network topology, integration patterns" width="900"></picture></a></p>
+<p align="center"><a href="docs/images/reference/presets-3-light.png"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/images/reference/presets-3-dark.png"><img src="docs/images/reference/presets-3-light.png" alt="Presets for DevOps, data platforms, ledgers, orchestration, channels, agentic AI, edge hardware" width="900"></picture></a></p>
+<p align="center"><a href="docs/images/reference/presets-4-light.png"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/images/reference/presets-4-dark.png"><img src="docs/images/reference/presets-4-light.png" alt="Presets for AWS, Google Cloud and Azure services" width="900"></picture></a></p>
+
+</details>
+
+### Live Studio
+
+`python3 scripts/ve.py fig.json --studio` opens the figure in the browser. Select a shape to change its text, color, fill and size. Drag a dot on its edge onto another shape to connect the two, then type the label. The toolbar has undo and redo, all 13 import formats, and downloads as `.png`, `.svg`, `.excalidraw` or `.json`.
+
+<p align="center"><a href="docs/images/reference/studio-light.png"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/images/reference/studio-dark.png"><img src="docs/images/reference/studio-light.png" alt="Live Studio with one tile selected: label, 17 colors, fill style, size, and the spec beside the figure" width="900"></picture></a></p>
+
 ## Complete Feature Guide
 
 Every v5 capability below is implemented in pure Python 3.11+ stdlib on top of the local Excalidraw bundle, verified against live CLI flags and JSON Schema.
@@ -252,7 +308,7 @@ Every v5 capability below is implemented in pure Python 3.11+ stdlib on top of t
 
 | Format / Config | File Extensions | Key Capabilities |
 | --- | --- | --- |
-| **JSON + JSON Schema** | `.json` | Canonical declarative spec with editor autocomplete and typo hints via `"$schema": "../assets/spec.schema.json"` across all **83** element types, **258** presets, **194** brand logos, and **188** icons. |
+| **JSON + JSON Schema** | `.json` | Canonical declarative spec with editor autocomplete and typo hints via `"$schema": "../assets/spec.schema.json"` across all **102** element types, **414** presets, **294** brand logos, and **188** icons. |
 | **Native YAML** | `.yaml`, `.yml` | Pure-Python YAML loader (`ve_yaml.py`, zero PyYAML dependency) accepting the exact same schema as JSON. |
 | **Compact `.ve` Architecture DSL** | `.ve` | Concise 1:1 round-trip DSL (`ve_dsl.py`) with directives, nested `zone`/`frame` blocks, semantic presets, and semantic-token-only color checks; reverse-emit any spec with `--emit-dsl [PATH\|-]`. |
 | **Project Configuration** | `ve.config.json`, `.verc.json` | Auto-discovered upward to repo root (override via `--config PATH`, bypass via `--no-config`) to share repo-wide `style`, `palette`, `target`, `scale`, `standaloneSvg`, `transparent`, `frameless`, `mdDialect`, `auditVisual`, `strict`, `outDir`, `lang`, and `brand`. |
@@ -291,7 +347,7 @@ Repo-wide defaults in `ve.config.json` (or `.verc.json`):
 }
 ```
 
-### Layout Engines, Smart Routing & 83 Element Types
+### Layout Engines, Smart Routing & 102 Element Types
 
 **Layout modes (`"layout"` in spec):** omit coordinates and let `ve_autolayout.py` place nodes, zones, and edges cleanly; or mix with explicit coordinates (`manual`) and relative placement (`rightOf`, `below`, `leftOf`, `above`, `centerX`, `centerY`, `alignLeft`/`alignRight`/`alignTop`/`alignBottom`).
 
@@ -315,15 +371,15 @@ Repo-wide defaults in `ve.config.json` (or `.verc.json`):
 | **Port Spreading, Jumps & Edge Pills** | `autoSpread`, `jumps: true`, `step`, `protocol`, `pill` | Automatically fans out ports on shared box edges, draws bridge humps at crossings, and attaches circular step numbers or protocol chips. |
 | **Excalidraw v2 Bindings** | Automatic on `.excalidraw` export | Composite `groupIds`, reciprocal `startBinding`/`endBinding`/`boundElements`, deterministic seeds, and `customData.veId` tags so dragging on excalidraw.com stays intact. |
 
-**All 83 element types at a glance** (every type also accepts universal clickable `link` and hover `tooltip` metadata):
+**All 102 element types at a glance** (every type also accepts universal clickable `link` and hover `tooltip` metadata):
 
 | Category | Count | Element Types (`"t"`) |
 | --- | --- | --- |
-| **Core Shapes & Primitives** | 13 | `box`, `card`, `ellipse`, `diamond`, `person`, `doc`, `lb`, `text`, `icon`, `image`, `start`, `end`, `raw` |
-| **20 Semantic Technical Families + `node`** | 21 | `node` (**258** presets across 17 domains, **194** brand SVG logos, **188** icons), plus direct families: `window`, `gateway`, `service`, `stack`, `db`, `cache`, `bucket`, `queue`, `pipe`, `cloud`, `monitor`, `ai`, `rack`, `net`, `eip`, `repo`, `lake`, `ledger`, `cluster`, `bus` |
-| **Connectors & Macros** | 5 | `arrow`, `line`, `pair`, `fanout`, `fanin` |
-| **Containers, Zones & Layout** | 10 | `frame`, `cloudzone`, `k8s`, `c4`, `boundary`, `group`, `row`, `col`, `grid`, `anchor` |
-| **Smart `code`, Data & Quantitative** | 14 | `code` (`lineNumbers`, `startLine`, `highlight`, `diff`, line anchors `<id>.line.<N>`), `cells`, `table`, `entity`, `axis`, `span`, `plot`, `bar`, `donut`, `ring`, `matrix`, `funnel`, `trace`, `sankey` |
+| **Core Shapes & Primitives** | 23 | `box`, `card`, `ellipse`, `diamond`, `person`, `actor`, `doc`, `lb`, `text`, `icon`, `image`, `start`, `end`, `raw`, and geometric `hexagon`, `octagon`, `parallelogram`, `trapezoid`, `chevron`, `stadium`, `cylinder`, `banner`, `pill` |
+| **21 Semantic Technical Families + `node`** | 22 | `node` (**414** presets across 22 domains, **294** brand SVG logos, **188** icons), plus direct families: `window`, `gateway`, `service`, `stack`, `db`, `cache`, `bucket`, `queue`, `pipe`, `cloud`, `monitor`, `ai`, `rack`, `net`, `eip`, `repo`, `lake`, `ledger`, `cluster`, `bus`, and `cloudsvc` (AWS / GCP / Azure shapes) |
+| **Connectors & Macros** | 6 | `arrow`, `line`, `pair`, `fanout`, `fanin`, `trunk` |
+| **Containers, Zones & Layout** | 12 | `frame`, `cloudzone`, `k8s`, `c4`, `boundary`, `group`, `row`, `col`, `grid`, `anchor`, `isostack`, `isoscene` (2.5D planes) |
+| **Smart `code`, Data & Quantitative** | 19 | `code` (`lineNumbers`, `startLine`, `highlight`, `diff`, line anchors `<id>.line.<N>`), `cells`, `table`, `entity`, `axis`, `span`, `plot`, `bar`, `donut`, `ring`, `matrix`, `funnel`, `trace`, `sankey`, `packet`, `datastruct`, `context_window`, `radar`, `comparison` |
 | **Structured Diagrams & Extended Modeling** | 12 | `sequence` (typed actors + activations), `swimlane` (horizontal & vertical), `lanes`, `state` (composite), `uml` (3-compartment), `flow`, `steps`, `tree`, `gantt`, `mindmap`, `wireframe` (UI mockups + sub-anchors), `legend` |
 | **Annotations & Callouts** | 8 | `note`, `callout` (zoom cones), `badge`, `brace`, `sticky`, `bubble`, `check`, `cross` |
 
@@ -361,7 +417,7 @@ python3 scripts/ve.py legacy.excalidraw --from excalidraw --emit-dsl -   # rever
 | --- | --- | --- |
 | **Themes, 8 Styles & 13 WCAG Palettes** | `--style sketch\|clean\|blueprint\|modern-saas\|whiteboard\|polished\|hatch\|colorful`, `--palette <name>\|<file.json>`, `--standalone-svg` | Dual Light/Dark token SVGs & PNGs; `--standalone-svg` scopes variables under `svg[data-ve-fig]` with embedded `@media (prefers-color-scheme: dark)` so GitHub/Notion embeds never pollute `:root`. |
 | **Layout Targets & Print/Social Polish** | `--target article\|docs\|slide\|wide\|og`, `--scale 2`, `--transparent`, `--frameless`, `--svg-only`, `--page out.html\|out.pdf` | Responsive column budgets (`article` 666px, `docs` 1040px, `slide` 1180x680, `wide` 1200px, `og` `1200x630` social share card), Retina `@2x` PNGs, transparent RGBA PNGs, and multi-figure HTML/PDF pages. |
-| **Clickable SVG & Offline HTML Explorer** | `link` / `tooltip` on elements, `--interactive`, `--scan-html` | Injects safe `<a target="_blank" rel="noopener noreferrer">` links and `<title>` tooltips into SVG (`T.audit(svg) == []`), and exports a single-file offline HTML Explorer with pan/zoom, instant node search, Light/Dark + 5-palette switcher, hover cards, cross-view `--scan-html` tabs, and strict CSP. |
+| **Clickable SVG & Offline HTML Explorer** | `link` / `tooltip` on elements, `--interactive`, `--scan-html` | Injects safe `<a target="_blank" rel="noopener noreferrer">` links and `<title>` tooltips into SVG (`T.audit(svg) == []`), and exports a single-file offline HTML Explorer with pan/zoom, instant node search, Light/Dark + 13-palette switcher, hover cards, cross-view `--scan-html` tabs, and strict CSP. |
 | **Progressive Storytelling & PPTX Decks** | `--steps`, `--steps-dim`, `--steps-html` / `--no-steps-html`, `--steps-pptx`, `--pptx-theme light\|dark`, `--pptx-aspect 16:9\|4:3` | Reveals complex architectures frame by frame as an interactive HTML deck or zero-dependency ECMA-376 PowerPoint `.pptx` presentation. |
 | **Pure-Python APNG / GIF89a & CSS SVG** | `--steps-apng`, `--steps-gif`, `--anim-delay <ms>`, `--anim-theme light\|dark`, `--animate flow\|pulse\|steps` | Zero Pillow/ffmpeg stdlib W3C RGBA `.apng` and CompuServe `.gif` encoders (`ve_anim_export.py`), plus token-aware CSS-animated SVGs. |
 | **Markdown Auto-Sync (5 Dialects)** | `--sync-md <files>`, `--md-dialect github\|obsidian\|slidev\|marp\|docusaurus`, `--md-format png\|svg`, `--include-mermaid`, `--assets-dir`, `--collapse-source`, `--check` | Renders only changed fenced `excalidraw`/`ve` (and optional Mermaid) blocks into idempotent `<!-- ve:begin -->`/`<!-- ve:end -->` embeds: GitHub `<picture>`, Obsidian `![[...]]`, Slidev UnoCSS `<img>`, Marp `![w:900 center]`, or Docusaurus `<ThemedImage>`. |
@@ -382,7 +438,7 @@ python3 scripts/ve.py --sync-md docs/*.md --md-dialect docusaurus --assets-dir d
 | **Batch Repo Upgrade & Cost Auditor** | `--upgrade-dir <repo>`, `--upgrade-preview`, `--upgrade-fix`, `--max-preview`, `--out`, `--json` | Classifies every diagram in a repo into **Group A** (clean re-render, 0 AI tokens), **Group B** (deterministic autofixable warnings), **Group C** (manual-to-v5 upgrade candidates), and **Group D** (schema/compile errors), outputting JSON, Markdown, and CSP-hardened HTML reports with token/cost estimates. |
 | **Structured Lint, Telemetry & Auto-Fix v2** | `ve_lint.py`, `ve_metrics.py`, `--fix`, `--fix-in-place`, `--fix-aggressive`, `--fix-rounds`, `--dry-run`, `--strict` | Emits structured `Diagnostic` objects consumed deterministically by Auto-Fix v2, paired with pure-stdlib `ve_metrics.py` quality telemetry (`quality_score` 0-100, crossings, overlaps, aspect ratio). |
 | **Pixel Visual QA & CI Visual QA Gate** | `--audit-visual`, `--visual-diff`, `--visual-diff-dir`, `--visual-tol`, `--visual-max-diff`, `--visual-diff-threshold` | Pure-Python PNG pixel probe (`ve_visual_qa.py`) checking edge clipping, whitespace/margin balance, and real rendered WCAG 2.1 contrast (0-100 score); single-image and batch directory visual regression diffing wired into the `@1x`/`@2x` CI Visual QA Gate. |
-| **Warm Daemon, Studio v3 & Layout Sync** | `--daemon-start` / `--daemon`, `--watch`, `--studio --port 4321`, `--sync-layout <file.excalidraw> --in-place` | Warm Playwright Chromium daemon for sub-second renders; Live Preview Studio v3 with Light/Dark/Split view, drag-to-move & corner resize handles, Floating Quick Inspector, 1-click Auto-Fix, and template/import modal; bi-directional `--sync-layout` syncing Excalidraw drags back into spec JSON. |
+| **Warm Daemon, Studio v3 & Layout Sync** | `--daemon-start` / `--daemon`, `--watch`, `--studio --port 4321`, `--sync-layout <file.excalidraw> --in-place` | Warm Playwright Chromium daemon for sub-second renders; Live Preview Studio v3 with Light/Dark/Split view, drag to move, resize or connect shapes, an inspector for label, color and fill style, undo and redo, 1-click Auto-Fix, import from all 13 formats, and `.png` download; bi-directional `--sync-layout` syncing Excalidraw drags back into spec JSON. |
 | **Zero-Node Wheels & `pipx` Packaging** | `pyproject.toml`, `scripts/build_wheel_bundle.py`, `.github/workflows/release.yml` | Ships global `ve` and `ve-mcp` console scripts via `pipx` / `uv tool` / `pip`, with prebuilt Zero-Node wheel support so consumers need no local Node.js toolchain. |
 
 ```bash
@@ -401,21 +457,21 @@ Run `ve-mcp` (or `python3 scripts/mcp_server.py`) over stdio JSON-RPC 2.0 (auto-
 | Tool | Purpose |
 | --- | --- |
 | `validate_spec` | Strict schema validation, macro/auto-layout compilation, and pure-Python geometric lint (zero Chromium). |
-| `search_presets` | Search all **258** semantic presets, **194** offline brand SVG logos, **188** vector icons, and **20** shape families. |
+| `search_presets` | Search all **414** semantic presets, **294** offline brand SVG logos, **188** vector icons, and **21** shape families. |
 | `import_source` | Convert any of **13** source formats (`mermaid`, `compose`, `sql`, `k8s`, `gha`, `prisma`, `openapi`, `terraform`, `otel`, `excalidraw`, `drawio`, `dot`, `dbml`, or `auto`) into a validated spec JSON. |
 | `render_diagram` | Warm daemon-backed render (direct fallback) to `.excalidraw`, tokenized `.svg` (standalone/animated), Light/Dark PNGs, optional `include_images` base64 PNG blocks, `lang`/`labels`, and optional `audit_visual`. |
 | `autofix_spec` | Iteratively auto-repair geometric lint warnings (tight boxes, overlaps, collisions) without Chromium. |
 | `diff_diagrams` | Diff two specs or architecture sources into a color-coded diff spec, structured summary, and Markdown report. |
 | `scan_repository` | Pure-Python repository scanner producing a Living Architecture Pack (`overview`, `module-deps`, `erd`, `ci-cd`, `infra`, `api`) and `ARCHITECTURE.md`. |
 | `audit_visual` | Pure-Python pixel-level Visual QA (edge clipping, whitespace, margin balance, WCAG 2.1 contrast, 0-100 score) on a PNG or Light/Dark pair. |
-| `get_template` | Dynamically list or fetch any of the **45** built-in templates in `examples/*.json` by stem, filename, numeric prefix, or keyword. |
+| `get_template` | Dynamically list or fetch any of the **58** built-in templates in `examples/*.json` by stem, filename, numeric prefix, or keyword. |
 | `polish_and_render` | Single-shot self-healing pipeline: validate, iteratively autofix, warm-daemon render (`lang`/`labels`), Light/Dark Visual QA, and attach inline `include_images` PNG blocks. |
 
 **MCP Resources (5) & Prompts (3):**
 
 | Resource URI | MIME Type | Description |
 | --- | --- | --- |
-| `ve://templates` | `application/json` | Dynamic index of all **45** built-in templates in `examples/*.json`. |
+| `ve://templates` | `application/json` | Dynamic index of all **58** built-in templates in `examples/*.json`. |
 | `ve://templates/{stem}` | `application/json` | Full spec JSON for a built-in template (e.g. `ve://templates/31-cloud-vpc-zones`). |
 | `ve://strategies` | `text/markdown` | Guide to the 13 visual strategies and figure-selection patterns. |
 | `ve://schema` | `application/schema+json` | Authoritative JSON Schema (`assets/spec.schema.json`) for figure specs. |
@@ -479,11 +535,11 @@ pyproject.toml      PEP 621 package exposing `ve` and `ve-mcp` console scripts (
 ve_cli/             packaged CLI & MCP entry points (`ve_cli.cli`, `ve_cli.mcp`, zero-node bundle loader)
 configs/mcp/        ready-made MCP client configs (Claude Desktop, Cursor, Antigravity, VS Code)
 scripts/ve.py       CLI entrypoint & backward-compatible facade over modular packages:
-                    ve_core.py (RenderContext, build_spec, veId tagging, core macros), ve_components.py (20 families, 258 presets, 194 logos),
+                    ve_core.py (RenderContext, build_spec, veId tagging, core macros), ve_components.py (21 families, 414 presets, 294 logos),
                     ve_connectors.py + ve_routing.py (Orthogonal A* router, SegmentTracker, elbows, jumps, Excalidraw bindings), ve_layout.py (relative layout, zones, header-strip tags),
                     ve_lint.py (static & reading-path checks + structured Diagnostic), ve_metrics.py (canonical text metrics & diagram telemetry),
                     ve_render.py (render_spec, unified CLI incl. --config/--emit-dsl/--upgrade-dir/--interactive/--scan-html/--steps-apng/--steps-gif/--md-dialect, dual-page Playwright renderer),
-                    ve_schema.py (JSON Schema validator for 83 element types, radial/grid/astar/og/link/tooltip & 5 WCAG palettes), ve_autolayout.py (compound cluster-aware DAG, dag-auto, radial & grid layouts),
+                    ve_schema.py (JSON Schema validator for 102 element types, radial/grid/astar/og/link/tooltip & 13 WCAG palettes), ve_autolayout.py (compound cluster-aware DAG, dag-auto, radial & grid layouts),
                     ve_config.py (`ve.config.json`/`.verc.json`), ve_dsl.py (compact `.ve` DSL & YAML loader), ve_upgrade.py (`--upgrade-dir` batch assessment & reports),
                     ve_extended.py (extended primitives: c4/k8s/cloudzone/uml/state/gantt/mindmap/bar/donut/brace/sticky/bubble/matrix/funnel/trace/sankey/wireframe),
                     ve_importers.py + ve_importers_infra.py + ve_importers_diagrams.py (13+1 importers: 9 Mermaid types, Compose/SQL/K8s/GHA/Prisma/OpenAPI/Terraform/OTel/Excalidraw/Draw.io/DOT/DBML),
@@ -493,13 +549,13 @@ scripts/ve.py       CLI entrypoint & backward-compatible facade over modular pac
                     ve_explorer.py (clickable SVG & offline HTML Architecture Explorer), ve_anim_export.py (pure-stdlib W3C APNG & GIF89a encoders),
                     ve_pptx.py (pure-stdlib OOXML PowerPoint `.pptx` exporter), ve_scanner.py (Repo-to-Architecture Living Pack & Explorer scanner),
                     ve_pr_bot.py (PR Architecture Diff Bot & Docs Drift Gate CLI), ve_visual_qa.py (pixel Visual QA, single & batch dir diff),
-                    ve_studio.py (Live Preview Studio v3: drag/resize, inspector, Auto-Fix, import modal),
-                    build_wheel_bundle.py (Zero-Node wheel bundler & verifier), mcp_server.py (Warm Multimodal MCP v3: 10 tools incl. 14-format import_source, Resources, Prompts)
+                    ve_studio.py (Live Preview Studio v3: drag, resize, connect, inspector, undo/redo, Auto-Fix, import),
+                    build_wheel_bundle.py (Zero-Node wheel bundler & verifier), mcp_server.py (Warm Multimodal MCP v3: 10 tools incl. import_source, Resources, Prompts)
 engine/             real render engine (Excalidraw + Playwright Chromium + theme tokens + Iconify helper + wheel bundle resolver)
 .cache/             local Excalidraw bundles (`ve.bundle.js` slim + `exca.bundle.js`) built via `npm install && npm run bundle`
-assets/             spec.schema.json + tech-logos.json (194 brand SVG logos) + icons.json (188 vector icons) + Nunito, Patrick Hand, IBM Plex Mono fonts
-references/         figure-type rules, component catalog (17 domains / 20 families), spec syntax & CLI, visual language, review checklist
-examples/           45 template spec JSONs (all validated & golden-tested, incl. 7 Auto-DAG templates)
+assets/             spec.schema.json + tech-logos.json (294 brand SVG logos) + icons.json (188 vector icons) + Nunito, Patrick Hand, IBM Plex Mono fonts
+references/         figure-type rules, component catalog (22 domains / 21 families), spec syntax & CLI, visual language, review checklist
+examples/           58 template spec JSONs (all validated and rendered in the tests)
 evals/              evaluation briefs (including visual PNG graders)
 tests/              unit & integration tests (engine, theme, compiler, schema, refactor, P4, P5, P6, P7, P8) + Chromium golden/E2E suite
 docs/               landing page, Interactive Gallery Playground (`#playground`), four-model comparison, `github-action.md`, and `design-notes.md`
@@ -508,7 +564,7 @@ docs/               landing page, Interactive Gallery Playground (`#playground`)
 ## Tests
 
 Setup: `npm install && npm run bundle` and `pip install -r requirements.txt pytest` (the golden render additionally needs `playwright install chromium`).
-`python3 -m pytest` runs **1,568 tests** (1,554 fast unit/integration tests + 14 slow Chromium E2E suites): units for the color system (`engine/theme.py`), engine bundles/masks/icons (`engine/excalidraw.py`, `engine/icons.py`), spec compiler & token gate (`scripts/ve_core.py`), semantic shapes/presets/logos/typed sequence actors/lints (`scripts/ve_components.py`, `scripts/build_logos.py`), connectors/routing/auto-spread/edge-pills/Excalidraw bindings (`scripts/ve_connectors.py`), smart layout/zones/tags/sequence activations/swimlane presets (`scripts/ve_layout.py`), P1 hardening regressions, P2 JSON Schema/palettes/CLI DX (`scripts/ve_schema.py`), P3 `RenderContext`/`build_spec`/`render_spec` isolation & docs/gallery parity, P4 Auto-DAG layout, extended primitives, importers, Studio & MCP, P5 Auto-Fix, Warm Daemon, Markdown Auto-Sync, `pipx`/`ve`/`ve-mcp` packaging, 5 infra importers (`k8s`/`gha`/`prisma`/`openapi`/`terraform`), Architecture & Git Diff, Bi-Directional Layout Sync, Progressive Storytelling & SVG Animation, Interactive Gallery Playground (`tests/test_p5_*.py`), P6 `dag-auto` & label-aware gaps, header-strip tag polish & Auto-Fix v2, Repo-to-Architecture Scanner, GitHub Action PR Bot (`action.yml` / `ve_pr_bot.py`), native `.pptx` PowerPoint export, Live Studio v3, pixel Visual QA & regression diff, Zero-Node wheel distribution & CI release workflow, and unified CLI/MCP integration (`tests/test_p6_*.py`), P7 security & core layout hardening, Warm Multimodal MCP v3 (`10` tools, daemon-backed `render_diagram`, `include_images` base64 PNGs, Resources & Prompts), smart `code` line anchors, 5 new primitives (`matrix`/`funnel`/`trace`/`sankey`/`wireframe`), 10 golden templates (`35`..`44`), pure-stdlib `ve_metrics.py`, structured `Diagnostic` in `ve_lint.py`/`ve_autofix.py`, batch `--visual-diff-dir`, and CI Visual QA Gate (`tests/test_p7_*.py`), plus P8 Wave 2 project config (`ve_config.py`), compact `.ve` DSL & YAML loader (`ve_dsl.py`), `--upgrade-dir` assessment engine (`ve_upgrade.py`), 9-type Mermaid + 5 diagram/trace importers (`otel`/`excalidraw`/`drawio`/`dot`/`dbml`), Orthogonal A* router & compound cluster-aware DAG / `radial` / `grid` layouts (`ve_routing.py`, `ve_autolayout.py`), interactive SVG `link`/`tooltip` & offline HTML Explorer (`ve_explorer.py`), pure-Python APNG/GIF89a (`ve_anim_export.py`), `--target og`, 5 Markdown sync dialects, and full CLI/MCP integration (`tests/test_p8_*.py`), alongside Chromium golden & E2E suites rendering all **45 examples** (verifying `T.audit(svg) == []`, `.excalidraw` v2 schema, `customData.veId`, reciprocal `groupIds`/`boundElements`/`containerId` bindings, deterministic seeds, embedded SVG logos, and PNG dimensions) plus `--scale 2`, `--standalone-svg`, `--transparent` RGBA alpha, `--palette ocean`, `--svg-only`, `--json`, and `--from` importers.
+`python3 -m pytest` runs the fast unit and integration tests and the slow Chromium end-to-end tests: units for the color system (`engine/theme.py`), engine bundles/masks/icons (`engine/excalidraw.py`, `engine/icons.py`), spec compiler & token gate (`scripts/ve_core.py`), semantic shapes/presets/logos/typed sequence actors/lints (`scripts/ve_components.py`, `scripts/build_logos.py`), connectors/routing/auto-spread/edge-pills/Excalidraw bindings (`scripts/ve_connectors.py`), smart layout/zones/tags/sequence activations/swimlane presets (`scripts/ve_layout.py`), P1 hardening regressions, P2 JSON Schema/palettes/CLI DX (`scripts/ve_schema.py`), P3 `RenderContext`/`build_spec`/`render_spec` isolation & docs/gallery parity, P4 Auto-DAG layout, extended primitives, importers, Studio & MCP, P5 Auto-Fix, Warm Daemon, Markdown Auto-Sync, `pipx`/`ve`/`ve-mcp` packaging, 5 infra importers (`k8s`/`gha`/`prisma`/`openapi`/`terraform`), Architecture & Git Diff, Bi-Directional Layout Sync, Progressive Storytelling & SVG Animation, Interactive Gallery Playground (`tests/test_p5_*.py`), P6 `dag-auto` & label-aware gaps, header-strip tag polish & Auto-Fix v2, Repo-to-Architecture Scanner, GitHub Action PR Bot (`action.yml` / `ve_pr_bot.py`), native `.pptx` PowerPoint export, Live Studio v3, pixel Visual QA & regression diff, Zero-Node wheel distribution & CI release workflow, and unified CLI/MCP integration (`tests/test_p6_*.py`), P7 security & core layout hardening, Warm Multimodal MCP v3 (`10` tools, daemon-backed `render_diagram`, `include_images` base64 PNGs, Resources & Prompts), smart `code` line anchors, 5 new primitives (`matrix`/`funnel`/`trace`/`sankey`/`wireframe`), 10 golden templates (`35`..`44`), pure-stdlib `ve_metrics.py`, structured `Diagnostic` in `ve_lint.py`/`ve_autofix.py`, batch `--visual-diff-dir`, and CI Visual QA Gate (`tests/test_p7_*.py`), plus P8 Wave 2 project config (`ve_config.py`), compact `.ve` DSL & YAML loader (`ve_dsl.py`), `--upgrade-dir` assessment engine (`ve_upgrade.py`), 9-type Mermaid + 5 diagram/trace importers (`otel`/`excalidraw`/`drawio`/`dot`/`dbml`), Orthogonal A* router & compound cluster-aware DAG / `radial` / `grid` layouts (`ve_routing.py`, `ve_autolayout.py`), interactive SVG `link`/`tooltip` & offline HTML Explorer (`ve_explorer.py`), pure-Python APNG/GIF89a (`ve_anim_export.py`), `--target og`, 5 Markdown sync dialects, and full CLI/MCP integration (`tests/test_p8_*.py`), alongside Chromium golden & E2E suites rendering all **45 examples** (verifying `T.audit(svg) == []`, `.excalidraw` v2 schema, `customData.veId`, reciprocal `groupIds`/`boundElements`/`containerId` bindings, deterministic seeds, embedded SVG logos, and PNG dimensions) plus `--scale 2`, `--standalone-svg`, `--transparent` RGBA alpha, `--palette ocean`, `--svg-only`, `--json`, and `--from` importers.
 Skip the Chromium render (~10 seconds): `python3 -m pytest -m "not slow"`.
 GitHub Actions runs fast `unit-tests`, cached `golden-render`, and the `@1x`/`@2x` CI Visual QA Gate in `.github/workflows/tests.yml`.
 

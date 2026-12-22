@@ -1,4 +1,4 @@
-# Figure Types: All 45 Templates + Rare Types
+# Figure Types: All 58 Templates + Rare Types
 
 Copy the matching file from `examples/` and edit it. Extended specialized recipes (SPSC ownership, paged B-Trees, Flink slots, cursor walkers, watermarks, query-plan rewrites, saga compensation, Chandy-Lamport barriers, etc.) live in `docs/design-notes.md`.
 
@@ -91,7 +91,7 @@ Copy the matching file from `examples/` and edit it. Extended specialized recipe
 
 ### 20. Icons — `20-icon.json`
 **Use when** combining conceptual icons (`user`, `firewall`, `key`, `clock`, `mail`) or cloud service topologies with semantic shapes.
-- Bundled catalogs: **194 brand SVG logos** (`assets/tech-logos.json`), **188 hand-drawn vector icons** (`assets/icons.json`), and **258 technical presets across 17 domains** (`ve.py --presets`, `ve.py --icons`).
+- Bundled catalogs: **294 brand SVG logos** (`assets/tech-logos.json`), **188 hand-drawn vector icons** (`assets/icons.json`), and **414 technical presets across 22 domains** (`ve.py --presets`, `ve.py --icons`).
 - **Hybrid rule:** System components (DBs, caches, queues, streams, LBs, services, monitors, AI) MUST use semantic macros/`node` presets with embedded logo badges; reserve standalone `{"t":"icon"}` for human/conceptual symbols, `frame` corner markers, or AWS/Azure/GCP deployment grids (≤4–5 icon kinds per figure, always labelled below with service + role). Place Internet Gateways just outside the VPC `frame` border so hollow icons don't show the border inside.
 
 ---
@@ -207,6 +207,53 @@ Copy the matching file from `examples/` and edit it. Extended specialized recipe
 ### 44. Progressive Cloud Evolution Story — `44-dag-progressive-cloud-story.json`
 **Use when** walking readers or slides through an architecture evolving across 4 annotated stages (`--steps`, `--steps-html`, `--steps-pptx`).
 - Combines `layout: {"mode": "dag-auto"}` with top-level `steps` (`title`, `notes`, `show`, `highlight`) across `k8s`, `db`, `queue`, `node`, and `cloudzone` elements.
+
+---
+
+## Cloud Platforms, AI & Systems (45–55)
+
+### 45. AWS serverless pipeline — `45-aws-serverless-ecommerce.json`
+**Use when** an AWS system must show its services in AWS shapes inside Cloud / Region / VPC / Subnet boundaries.
+- Nested `cloudzone`s with `contains`, `colorMode: "cloud"`, `edgeKind` for the meaning of each line, `header`, `autoLegend: "bottom"`.
+
+### 46. GCP data and ML lakehouse — `46-gcp-data-ai-lakehouse.json`
+**Use when** events stream on Google Cloud into a warehouse that feeds model training and reports.
+- Same skeleton as 45 with GCP hexagons, `style: "clean"`, `palette: "nord"`.
+
+### 47. Azure landing zone — `47-azure-enterprise-landing-zone.json`
+**Use when** an Azure setup is about trust: identity and gateway first, then Subscription / Resource Group / VNet.
+- Same skeleton as 45 with Azure frames and `canvasBg: "grid"`.
+
+### 48. Multi-cloud failover — `48-multicloud-dr-active-active.json`
+**Use when** one system runs in two or three clouds and the point is replication and failover.
+- `colorMode: "provider"` gives each cloud one hue, `variant: "tile"` one size; replication and fallback differ by `edgeKind`; RPO / RTO go in `footer`.
+
+### 49. Isometric platform stack — `49-isometric-cloud-platform.json`
+**Use when** the layers of a platform and who uses each one matter more than every connection.
+- `isostack` draws the planes (≤4), `actor` the people, `node` with `variant: "iso"` the services beside them.
+
+### 50. Shape sampler — `50-cloud-visual-showcase.json`
+**Use when** you look for a shape: provider nodes as silhouette / card / badge, geometric shapes and a `comparison` table on one page. It explains nothing by itself, so do not copy its layout.
+
+### 51. Service cards with metrics — `51-polished-production-microservices.json`
+**Use when** services are read together with their numbers (p99, RPS) and stack.
+- `variant: "card"` with `metrics`, `tech`, `statusDot`, `ribbon`; `ports` name the interface an arrow uses (`api:gRPC`); `trunk` joins many services to one bus.
+
+### 52. AI agent and RAG platform — `52-ai-agentic-rag-platform.json`
+**Use when** an agent, its tools, retrieval and the token budget of the prompt belong in one picture.
+- AI presets (`ai-agent`, `llm-core`, `vector-db`, `mcp-server`), `glow` on the one focal node, `context_window` for the budget.
+
+### 53. Packet, index and field lineage — `53-systems-packet-and-btree.json`
+**Use when** bits, pages or columns matter: a protocol header, a B+Tree or LSM layout, foreign keys by field.
+- `packet` (bit ruler), `datastruct` (`btree`, `lsm-levels`), `entity` with arrows from `orders.user_id` to `users.id`.
+
+### 54. Isometric VPC — `54-isometric-cloudcraft-vpc.json`
+**Use when** a slide or landing page needs a 2.5D overview of edge, compute and data planes.
+- One `isoscene` holds planes, services and risers. Its text is small: pair it with a flat figure for the detail.
+
+### 55. Bento overview and tech radar — `55-platform-bento-and-tech-radar.json`
+**Use when** one page sums up a platform: cards of unequal size, plus adopt / trial / assess / hold.
+- `layout: {"mode": "bento", "cols": 12}` with `colSpan` / `rowSpan` per card; `radar` for the technology rings.
 
 ---
 

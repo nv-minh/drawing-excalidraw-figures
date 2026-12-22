@@ -22,7 +22,7 @@ Usage:
 
 Exposed MCP tools (10):
     validate_spec         Schema + macro compilation + static geometric lint (zero Chromium)
-    search_presets        Search 258 presets (+85 aliases), 194 brand logos, 188 icons, 20 families
+    search_presets        Search 414 presets (+177 aliases), 294 brand logos, 188 icons, 21 families
     import_source         Convert Mermaid, Compose, SQL, K8s, GHA, Prisma, OpenAPI, or Terraform to a spec
     render_diagram        Warm daemon-backed (with direct fallback) render (.excalidraw, .svg, PNGs, optional images & audit_visual)
     autofix_spec          Iteratively auto-repair geometric lint warnings without Chromium

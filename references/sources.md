@@ -15,7 +15,7 @@ Design rules were distilled from ~600 real Excalidraw scenes, 20 icon libraries,
 | `excalidraw/excalidraw-libraries` | 20 libraries | MIT | 188 vector icons bundled (`assets/icons.json`) |
 | `coleam00/excalidraw-diagram-skill`, `awesome-copilot` | 2 skills | Unspecified / MIT | Review tests & diagram-selection concepts |
 | `nv-minh/dev-ba-kit`, owner's 19 PlantUML samples | 19 samples + guides | MIT / Owner | Templates 21–25, fact-list/coverage workflow, size limits |
-| EIP (Hohpe & Woolf), C4 Model, AWS/GCP/CNCF conventions | Public standards | Public | Informed the 17-domain / 20-shape-family silhouette taxonomy |
+| EIP (Hohpe & Woolf), C4 Model, AWS/GCP/CNCF conventions | Public standards | Public | Informed the 22-domain / 20-shape-family silhouette taxonomy |
 
 ## Bundled Vector Icons (`assets/icons.json` — 188 icons)
 
@@ -32,9 +32,9 @@ Extracted from `excalidraw/excalidraw-libraries` under MIT (`assets/ICONS-LICENS
 | `gcp-` | `google-icons` | 29 |
 | `db-` / `tech-` | `microsoft-fabric`, `data-platform`, `technology-logos` | 10 |
 
-## Bundled Brand SVG Logos (`assets/tech-logos.json` — 194 logos, 77 aliases)
+## Bundled Brand SVG Logos (`assets/tech-logos.json` — 294 logos, 125 aliases for logos)
 
-Curated across all **17 technical domains** (~364 KB offline JSON, zero runtime npm dependencies). Rebuild via `python3 scripts/build_logos.py <path-to-node_modules>`.
+Curated across all **22 technical domains** (~364 KB offline JSON, zero runtime npm dependencies). Rebuild via `python3 scripts/build_logos.py <path-to-node_modules>`.
 
 | Source | License | Usage |
 |---|---|---|

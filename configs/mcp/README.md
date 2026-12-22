@@ -9,7 +9,7 @@ Zero-dependency stdio JSON-RPC 2.0 MCP v3 server for `drawing-excalidraw-figures
 | Tool | Purpose |
 | --- | --- |
 | `validate_spec` | Strict schema validation, macro/auto-layout compilation, and pure-Python geometric lint (zero Chromium). |
-| `search_presets` | Search all 258 semantic presets (+85 aliases), 194 offline brand SVG logos, 188 icons, and 20 shape families. |
+| `search_presets` | Search all 414 semantic presets (+177 aliases), 294 offline brand SVG logos, 188 icons, and 21 shape families. |
 | `import_source` | Convert Mermaid, Docker Compose, SQL DDL, Kubernetes YAML, GitHub Actions, Prisma, OpenAPI/Swagger, or Terraform HCL/JSON into a validated spec JSON. |
 | `render_diagram` | Warm daemon-backed (with direct fallback) render to `.excalidraw`, tokenized `.svg` (optionally animated), Light/Dark PNGs, optional inline multimodal PNG image blocks (`include_images`), and optional `audit_visual`. |
 | `autofix_spec` | Iteratively auto-repair geometric lint warnings (tight boxes, overlaps, collisions) without Chromium. |

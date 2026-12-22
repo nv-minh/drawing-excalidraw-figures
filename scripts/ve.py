@@ -23,7 +23,7 @@
     python3 scripts/ve.py <spec> --studio [--port 4321] [--style S] [--palette P] [--open]
     python3 scripts/ve.py --check            check Python, Node, bundle freshness, Playwright, Chromium
     python3 scripts/ve.py --icons            list the available brand logos and vector icons
-    python3 scripts/ve.py --presets          list the 17-domain technical presets for `t: "node"`
+    python3 scripts/ve.py --presets          list the 22-domain technical presets for `t: "node"`
     python3 scripts/ve.py a.json b.json --page out.html|out.pdf [--title T] [--caption C]
                                              every figure on one page, each under its spec's "caption"
     python3 scripts/ve.py a.json --extract-labels en   write a.en.labels.json (label -> translation)

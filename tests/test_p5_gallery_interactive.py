@@ -6,6 +6,8 @@ import re
 import sys
 import xml.etree.ElementTree as ET
 
+import pytest
+
 ROOT = pathlib.Path(__file__).resolve().parents[1]
 for _p in (str(ROOT / 'scripts'), str(ROOT / 'engine')):
     if _p not in sys.path:
@@ -13,6 +15,8 @@ for _p in (str(ROOT / 'scripts'), str(ROOT / 'engine')):
 
 import build_gallery_demos as BGD  # noqa: E402
 import theme as T  # noqa: E402
+import ve  # noqa: E402
+import ve_core as VCORE  # noqa: E402
 import ve_schema as VS  # noqa: E402
 
 DOCS_HTML = ROOT / 'docs' / 'index.html'
@@ -20,8 +24,8 @@ INTERACTIVE_DIR = ROOT / 'docs' / 'images' / 'interactive'
 HERO_DIR = ROOT / 'docs' / 'images' / 'hero'
 
 EXPECTED_DEMOS = tuple(d['slug'] for d in BGD.DEMOS)
-EXPECTED_STYLES = ('sketch', 'clean', 'blueprint')
-EXPECTED_PALETTES = ('default', 'warm', 'slate', 'ocean', 'pastel')
+EXPECTED_STYLES = tuple(ve.STYLE_PRESETS)
+EXPECTED_PALETTES = tuple(VS.PALETTES)
 EXPECTED_SVGS = [f'{slug}-{st}.svg' for slug in EXPECTED_DEMOS for st in EXPECTED_STYLES]
 
 
@@ -30,7 +34,7 @@ def _parse_css_vars(block: str) -> dict[str, str]:
 
 
 class TestInteractiveGallerySvgs:
-    def test_all_nine_svgs_exist_and_no_extra_files(self):
+    def test_every_demo_exists_in_every_style_and_nothing_else(self):
         assert INTERACTIVE_DIR.is_dir(), f'Missing directory: {INTERACTIVE_DIR}'
         on_disk = sorted(p.name for p in INTERACTIVE_DIR.iterdir() if p.is_file() and p.name != '.DS_Store')
         assert on_disk == sorted(EXPECTED_SVGS), f'Expected {sorted(EXPECTED_SVGS)}, found {on_disk}'
@@ -43,7 +47,7 @@ class TestInteractiveGallerySvgs:
             size = path.stat().st_size
             total_bytes += size
             assert size > 1000, f'{fname} unexpectedly tiny ({size} bytes)'
-            assert size < 150_000, f'{fname} exceeds 150 KB compact budget ({size} bytes)'
+            assert size < 165_000, f'{fname} exceeds 165 KB compact budget ({size} bytes)'
 
             root = ET.fromstring(svg)
             assert root.tag.endswith('svg'), f'{fname}: root element is {root.tag!r}, expected svg'
@@ -53,7 +57,7 @@ class TestInteractiveGallerySvgs:
             violations = T.audit(svg)
             assert not violations, f'{fname} failed engine.theme.audit(): {violations}'
 
-        assert total_bytes < 1_000_000, f'Total interactive SVG size {total_bytes:,} bytes exceeds 1 MB budget'
+        assert total_bytes < 2_500_000, f'Total interactive SVG size {total_bytes:,} bytes exceeds 2.5 MB budget'
 
     def test_styles_produce_distinct_geometry_and_expected_fonts(self):
         for slug in EXPECTED_DEMOS:
@@ -61,10 +65,12 @@ class TestInteractiveGallerySvgs:
                 st: (INTERACTIVE_DIR / f'{slug}-{st}.svg').read_text(encoding='utf-8')
                 for st in EXPECTED_STYLES
             }
-            assert len(set(by_style.values())) == 3, f'{slug}: sketch/clean/blueprint SVGs must differ'
+            assert len(set(by_style.values())) == len(EXPECTED_STYLES), f'{slug}: the SVGs of two styles are the same'
             assert 'Patrick Hand' in by_style['sketch'], f'{slug}-sketch should use Patrick Hand font'
             assert 'Patrick Hand' not in by_style['clean'], f'{slug}-clean should use Nunito, not Patrick Hand'
             assert 'Patrick Hand' not in by_style['blueprint'], f'{slug}-blueprint should use Nunito, not Patrick Hand'
+            hatching = {st: svg.count('stroke="var(--fill-') for st, svg in by_style.items()}
+            assert [st for st, n in hatching.items() if n] == ['hatch'], f'{slug}: only hatch draws fills as strokes, got {hatching}'
 
     def test_svg_element_ids_are_unique_and_do_not_collide_with_hero_svgs(self):
         hero_ids: set[str] = set()
@@ -82,7 +88,7 @@ class TestInteractiveGallerySvgs:
 
 
 class TestInteractivePlaygroundHtml:
-    def test_docs_html_references_all_nine_interactive_svgs(self):
+    def test_docs_html_references_every_interactive_svg(self):
         html = DOCS_HTML.read_text(encoding='utf-8')
         for fname in EXPECTED_SVGS:
             ref = f'images/interactive/{fname}'
@@ -103,6 +109,14 @@ class TestInteractivePlaygroundHtml:
             assert f'data-pg-palette="{pal}"' in html, f'Missing palette switcher button for {pal}'
         assert 'data-pg-theme="light"' in html
         assert 'data-pg-theme="dark"' in html
+
+    def test_the_page_allows_what_it_offers_and_gives_each_style_its_own_palette(self):
+        html = DOCS_HTML.read_text(encoding='utf-8')
+        for name, expected in (('PG_ALLOWED_STYLES', EXPECTED_STYLES), ('PG_ALLOWED_PALETTES', EXPECTED_PALETTES)):
+            assert set(re.findall(r'"([\w-]+)"', re.search(rf'{name} = new Set\(\[(.*?)\]\)', html).group(1))) == set(expected)
+        own = {s: VCORE.RenderContext.from_spec({'style': s, 'elements': []}).palette['name'] for s in EXPECTED_STYLES}
+        listed = re.search(r'const PG_STYLE_PALETTE = \{(.*?)\};', html).group(1)
+        assert dict(re.findall(r'"([\w-]+)": "([\w-]+)"', listed)) == {s: p for s, p in own.items() if p != 'default'}
 
     def test_playground_accessibility_sanitization_and_i18n_hooks(self):
         html = DOCS_HTML.read_text(encoding='utf-8')
@@ -146,11 +160,11 @@ class TestPaletteCssParity:
             assert dark_vars[k] == expected_base[k][1]
         assert not mismatches, '\n'.join(mismatches)
 
-    def test_all_four_palettes_in_docs_html_match_ve_schema_palettes_exact(self):
+    def test_every_palette_in_docs_html_matches_ve_schema_exactly(self):
         html = DOCS_HTML.read_text(encoding='utf-8')
         mismatches = []
 
-        for pal_name in ('warm', 'slate', 'ocean', 'pastel'):
+        for pal_name in (n for n, p in VS.PALETTES.items() if p['tokens']):
             pal = VS.PALETTES[pal_name]
             expected_items = {**pal['tokens'], **pal['fills']}
 
@@ -206,3 +220,40 @@ class TestBuildGalleryDemosUnit:
     def test_compact_svg_strips_empty_metadata_and_mask(self):
         raw = '  <svg><metadata></metadata><mask></mask><g/></svg>  \n'
         assert BGD.compact_svg(raw) == '<svg><g/></svg>'
+        assert BGD.compact_svg('<svg><metadata /><mask /><g data-ve-id="a" id="b"/></svg>') == '<svg><g id="b"/></svg>'
+
+
+@pytest.mark.slow
+def test_e2e_every_style_shows_on_its_own_palette_and_a_chosen_palette_stays():
+    import functools
+    import http.server
+    import threading
+
+    from playwright.sync_api import sync_playwright
+
+    quiet = type('Quiet', (http.server.SimpleHTTPRequestHandler,), {'log_message': lambda *a: None})
+    with http.server.ThreadingHTTPServer(('127.0.0.1', 0), functools.partial(quiet, directory=str(ROOT / 'docs'))) as srv:
+        threading.Thread(target=srv.serve_forever, daemon=True).start()
+        with sync_playwright() as p:
+            browser = ve._vr._launch(p)
+            page = browser.new_page()
+            page.set_default_timeout(8000)
+            broken = []
+            page.on('pageerror', lambda e: broken.append(str(e)))
+            page.goto(f'http://127.0.0.1:{srv.server_port}/index.html')
+
+            def shown() -> tuple[str, str]:
+                return page.evaluate('() => [document.getElementById("pg-stage").dataset.palette, document.getElementById("pg-cmd").textContent]')
+
+            for style in EXPECTED_STYLES:
+                page.click(f'[data-pg-style="{style}"]')
+                page.wait_for_function('s => !!document.querySelector(`#pg-canvas svg [id^="pg-cloud-vpc-${s}-"]`)', arg=style)
+                own = VCORE.RenderContext.from_spec({'style': style, 'elements': []}).palette['name']
+                palette, command = shown()
+                assert palette == own and f'--style {style}' in command and '--palette' not in command
+            page.click('[data-pg-palette="nord"]')
+            page.click('[data-pg-style="sketch"]')
+            assert shown()[0] == 'nord' and '--palette nord' in shown()[1]
+            assert not broken
+            browser.close()
+        srv.shutdown()
