@@ -1469,6 +1469,8 @@ def _map_arrow_labels(cur_eval: _EvalReport) -> dict[str, tuple[int, tuple]]:
             continue
         el_id = str(sp.get('_el_id', ''))
         by_el_id[el_id] = (eidx, la)
+        if sp.get('_halo'):
+            by_el_id[sp['_halo'][0]] = (eidx, la)
         if el_id.startswith('_arrow') and el_id[6:].isdigit():
             by_idx_num[int(el_id[6:])] = (eidx, la)
 

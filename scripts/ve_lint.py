@@ -898,11 +898,16 @@ def soat(
                 )
     # 2b · label longer than the arrow carrying it, or overlapping its own arrowhead
     _HEAD_LONG = {'arrow', 'triangle', 'triangle_outline', 'diamond', 'diamond_outline'}
+    tren_nen = {sp['_halo'][0]: (by.get(sp['_el_id'], {}), sp['_halo'][1]) for *_, sp in lint_arrows if sp.get('_halo')}
     for e in conv:
-        if e['type'] == 'text' and e.get('containerId') and by.get(e['containerId'], {}).get('type') == 'arrow':
-            ar = by[e['containerId']]
+        o_chua = by.get(e.get('containerId'), {})
+        ar, duong = tren_nen.get(o_chua.get('id'), (o_chua, None))
+        span = VCONN.line_in_box(duong, o_chua, inset=5) if duong else None         # words on a background: they hide this stretch
+        if e['type'] == 'text' and ar.get('type') == 'arrow' and (span or not duong):
             pts_a = ar.get('points') or []
-            if len(pts_a) >= 2:
+            if span:
+                dai, doc = VCONN.path_length(duong), span[1] - span[0]
+            elif len(pts_a) >= 2:
                 segs_a = [(pts_a[k], pts_a[k + 1], math.hypot(pts_a[k + 1][0] - pts_a[k][0], pts_a[k + 1][1] - pts_a[k][1]))
                           for k in range(len(pts_a) - 1)]
                 dai = sum(sg[2] for sg in segs_a)
@@ -924,8 +929,10 @@ def soat(
             a_from = ameta[0] if ameta else None
             b_to = ameta[1] if ameta else None
             shown = ' '.join(e['text'].split())[:24]
+            truoc, sau = (span[0], dai - span[1]) if span else ((dai - doc) / 2, (dai - doc) / 2)
             room = 10 * math.ceil((doc + (42 if co_dau else 14) - dai) / 10)
-            ways = f"move the two shapes {room} further apart, shorten the label, or let --fix float it beside the line"
+            ways = ((f"move the two shapes {room} further apart, shorten the label" if room > 0 else "slide it back with labelAt")
+                    + ", or let --fix float it beside the line")
             if doc > dai - 14:
                 _add_warn(
                     'ARROW_TOO_SHORT',
@@ -945,7 +952,7 @@ def soat(
                         'too_short': True,
                     },
                 )
-            elif co_dau and (dai - doc) / 2 < 21:
+            elif (ar.get('endArrowhead') in _HEAD_LONG and sau < 21) or (ar.get('startArrowhead') in _HEAD_LONG and truoc < 21):
                 _add_warn(
                     'LABEL_COLLISION',
                     f"label “{shown}” ({doc:.0f} along a {dai:.0f}-long arrow) overlaps its own arrowhead: {ways}",
