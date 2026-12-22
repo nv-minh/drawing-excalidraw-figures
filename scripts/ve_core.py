@@ -71,11 +71,24 @@ STYLE_PRESETS = {
     'modern-saas': {'rough': 0, 'sharp': False, 'elbow_radius': 12, 'hand_font': False, 'default_shadow': 'soft', 'default_canvas_bg': 'dot-grid', 'default_surface': 'flat',     'default_elevation': 0, 'default_font_preset': 'auto',      'default_label_style': 'plain'},
     'whiteboard':  {'rough': 2, 'sharp': False, 'elbow_radius': 0,  'hand_font': True,  'default_shadow': False,  'default_canvas_bg': 'plain',    'default_surface': 'flat',     'default_elevation': 0, 'default_font_preset': 'auto',      'default_label_style': 'plain'},
     'polished':    {'rough': 0, 'sharp': False, 'elbow_radius': 12, 'hand_font': False, 'default_shadow': False,  'default_canvas_bg': 'dot-grid', 'default_surface': 'gradient', 'default_elevation': 1, 'default_font_preset': 'technical', 'default_label_style': 'auto-halo'},
+    # Two looks after Excalidraw's own libraries: hatched blocks with coloured icon tiles, and solid pastel blocks.
+    'hatch':       {'rough': 1, 'sharp': False, 'elbow_radius': 10, 'hand_font': True,  'default_shadow': False,  'default_canvas_bg': 'plain',    'default_surface': 'hatch',    'default_elevation': 0, 'default_font_preset': 'auto',      'default_label_style': 'plain',
+                    'default_palette': 'excalidraw', 'default_color_mode': 'role', 'default_variant': 'tile', 'default_icon_style': 'vector'},
+    'colorful':    {'rough': 1, 'sharp': False, 'elbow_radius': 10, 'hand_font': True,  'default_shadow': False,  'default_canvas_bg': 'plain',    'default_surface': 'flat',     'default_elevation': 0, 'default_font_preset': 'auto',      'default_label_style': 'plain',
+                    'default_palette': 'excalidraw', 'default_color_mode': 'role', 'default_auto_legend': True},
 }
 STYLES = tuple(STYLE_PRESETS.keys())
+# RenderContext fields a style may bring: (key in STYLE_PRESETS, value of every style that does not say)
+_STYLE_BRINGS = {
+    'palette': ('default_palette', 'default'),
+    'color_mode': ('default_color_mode', 'minimal'),
+    'variant': ('default_variant', 'silhouette'),
+    'icon_style': ('default_icon_style', 'brand'),
+    'auto_legend': ('default_auto_legend', False),
+}
 VALID_CANVAS_BGS: tuple[str, ...] = ('plain', 'dot-grid', 'grid', 'blueprint')
 VALID_VARIANTS: tuple[str, ...] = VCLD.VALID_VARIANTS
-VALID_SURFACES: tuple[str, ...] = ('flat', 'gradient', 'glass')
+VALID_SURFACES: tuple[str, ...] = ('flat', 'gradient', 'glass', 'hatch')
 VALID_FONT_PRESETS: tuple[str, ...] = ('auto', 'sketch', 'technical', 'editorial', 'mono-tech')
 _FONT_WEIGHT_MAP: dict[str, str] = {
     'normal': '400', 'regular': '400', '400': '400',
@@ -138,7 +151,7 @@ ACCENT = {
     'l3', 'l4', 'l6', 'l7', 'err', 'warn', 'node', 'heap', 'hot',
     'orange', 'cyan', 'emerald', 'indigo', 'magenta', 'gold',
 }
-VALID_COLOR_MODES = ('minimal', 'cloud', 'provider', 'tier')
+VALID_COLOR_MODES = ('minimal', 'cloud', 'provider', 'tier', 'role')
 
 
 def resolve_color_token(v):
@@ -193,6 +206,16 @@ def default_palette() -> dict:
     return {'name': 'default', 'tokens': {}, 'fills': {}}
 
 
+def _style_brings(style: str, name: str, base: RenderContext | None = None):
+    """What `style` gives the context field `name`, unless `base` holds a value its own style did not bring."""
+    key, plain = _STYLE_BRINGS[name]
+    if base is not None:
+        cur = getattr(base, name)
+        if (cur.get('name') if isinstance(cur, dict) else cur) != STYLE_PRESETS[base.style].get(key, plain):
+            return copy.deepcopy(cur)
+    return STYLE_PRESETS.get(style, {}).get(key, plain)
+
+
 @dataclass
 class RenderContext:
     """Isolated configuration for compiling, linting, and rendering a diagram.
@@ -205,7 +228,7 @@ class RenderContext:
     cot: int | None = None
     max_w: int | None = None
     max_h: int | None = None
-    icon_style: str = 'brand'
+    icon_style: str | None = None
     elbow_radius: int | None = None
     auto_route: bool = False
     auto_spread: bool = True
@@ -213,14 +236,14 @@ class RenderContext:
     transparent_png: bool = False
     frameless_png: bool = False
     standalone_svg: bool = False
-    palette: dict | str = field(default_factory=default_palette)
-    color_mode: str = 'minimal'
+    palette: dict | str | None = None
+    color_mode: str | None = None
     canvas_bg: str | None = None
-    variant: str = 'silhouette'
+    variant: str | None = None
     surface: str | None = None
     elevation: int | None = None
     font_preset: str | None = None
-    auto_legend: bool | str = False
+    auto_legend: bool | str | None = None
     header: dict | str | None = None
     footer: dict | str | None = None
     scale: float = 1.0
@@ -237,6 +260,9 @@ class RenderContext:
             chet(f"style '{self.style}' is not valid. Use: {' '.join(STYLES)}")
         if self.target not in TARGETS:
             chet(f"target '{self.target}' is not valid. Use: {' '.join(TARGETS)}")
+        for name in _STYLE_BRINGS:
+            if getattr(self, name) is None:
+                setattr(self, name, _style_brings(self.style, name))
         if self.icon_style not in ('brand', 'vector', 'none'):
             chet(f"iconStyle '{self.icon_style}' is not valid. Use: brand vector none")
         if self.color_mode not in VALID_COLOR_MODES:
@@ -275,8 +301,6 @@ class RenderContext:
             self.elbow_radius = STYLE_PRESETS[self.style]['elbow_radius']
         if isinstance(self.palette, str):
             self.palette = VS.load_palette(self.palette, chet)
-        elif self.palette is None:
-            self.palette = default_palette()
         elif isinstance(self.palette, dict):
             self.palette = VS._normalize_custom_palette(self.palette, str(self.palette.get('name', 'inline')), chet)
         else:
@@ -322,6 +346,9 @@ class RenderContext:
             data['elevation'] = None
         if 'style' in overrides and 'font_preset' not in overrides:
             data['font_preset'] = None
+        if 'style' in overrides:
+            for name in _STYLE_BRINGS:
+                data[name] = _style_brings(overrides['style'], name, self)
         if 'target' in overrides:
             for k in ('cot', 'max_w', 'max_h'):
                 if k not in overrides:
@@ -332,6 +359,9 @@ class RenderContext:
     def apply_style(self, name: str, *, update_elbow: bool = True) -> RenderContext:
         if name not in STYLE_PRESETS:
             chet(f"style '{name}' is not valid. Use: {' '.join(STYLES)}")
+        for f in _STYLE_BRINGS:
+            brought = _style_brings(name, f, self)
+            setattr(self, f, VS.load_palette(brought, chet) if f == 'palette' and isinstance(brought, str) else brought)
         self.style = name
         if update_elbow:
             self.elbow_radius = STYLE_PRESETS[name]['elbow_radius']
@@ -439,12 +469,12 @@ class RenderContext:
                   base_ctx: RenderContext | None = None,
                   root_dir: pathlib.Path | str | None = None) -> RenderContext:
         co = cli_flags or {}
-        ic_style = spec.get('iconStyle', base_ctx.icon_style if base_ctx else 'brand')
-        if ic_style not in ('brand', 'vector', 'none'):
-            chet(f"iconStyle '{ic_style}' is not valid. Use: brand vector none")
         st = co.get('--style') or spec.get('style') or (base_ctx.style if base_ctx else 'sketch')
         if st not in STYLES:
             chet(f"style '{st}' is not valid. Use: {' '.join(STYLES)}")
+        ic_style = spec['iconStyle'] if 'iconStyle' in spec else _style_brings(st, 'icon_style', base_ctx)
+        if ic_style not in ('brand', 'vector', 'none'):
+            chet(f"iconStyle '{ic_style}' is not valid. Use: brand vector none")
         tgt = co.get('--target') or spec.get('target') or (base_ctx.target if base_ctx else 'article')
         if tgt not in TARGETS:
             chet(f"target '{tgt}' is not valid. Use: {' '.join(TARGETS)}")
@@ -477,10 +507,8 @@ class RenderContext:
                     if rel.is_file():
                         pv = str(rel)
             pal = VS.load_palette(pv, chet)
-        elif base_ctx is not None:
-            pal = copy.deepcopy(base_ctx.palette)
         else:
-            pal = default_palette()
+            pal = _style_brings(st, 'palette', base_ctx)
         cot_val = cli_col if cli_col is not None else (
             base_ctx.cot if (base_ctx is not None and 'target' not in spec and not co.get('--target')) else tcfg['col']
         )
@@ -499,7 +527,7 @@ class RenderContext:
         eff_lalign = spec['layoutAlign'] if 'layoutAlign' in spec else (
             inh_align if inh_align is not None else (base_ctx.layout_align if base_ctx else None)
         )
-        eff_cm = co.get('--color-mode') or spec.get('colorMode') or (base_ctx.color_mode if base_ctx else 'minimal')
+        eff_cm = co.get('--color-mode') or spec.get('colorMode') or _style_brings(st, 'color_mode', base_ctx)
         if eff_cm not in VALID_COLOR_MODES:
             chet(f"colorMode '{eff_cm}' is not valid. Use: {' '.join(VALID_COLOR_MODES)}")
         eff_cbg = co.get('--canvas-bg') or spec.get('canvasBg')
@@ -510,7 +538,7 @@ class RenderContext:
                 eff_cbg = STYLE_PRESETS[st].get('default_canvas_bg', 'plain')
         if eff_cbg not in VALID_CANVAS_BGS:
             chet(f"canvasBg '{eff_cbg}' is not valid. Use: {' '.join(VALID_CANVAS_BGS)}")
-        eff_var = co.get('--variant') or spec.get('variant') or (base_ctx.variant if base_ctx else 'silhouette')
+        eff_var = co.get('--variant') or spec.get('variant') or _style_brings(st, 'variant', base_ctx)
         if eff_var not in VALID_VARIANTS:
             chet(f"variant '{eff_var}' is not valid. Use: {' '.join(VALID_VARIANTS)}")
         eff_surf = co.get('--surface') or spec.get('surface')
@@ -544,7 +572,7 @@ class RenderContext:
                 eff_fp = STYLE_PRESETS[st].get('default_font_preset', 'auto')
         if eff_fp not in VALID_FONT_PRESETS:
             chet(f"fontPreset '{eff_fp}' is not valid. Use: {' '.join(VALID_FONT_PRESETS)}")
-        eff_aleg = spec['autoLegend'] if 'autoLegend' in spec else (base_ctx.auto_legend if base_ctx else False)
+        eff_aleg = spec['autoLegend'] if 'autoLegend' in spec else _style_brings(st, 'auto_legend', base_ctx)
         eff_hdr = spec['header'] if 'header' in spec else (copy.deepcopy(base_ctx.header) if base_ctx else None)
         eff_ftr = spec['footer'] if 'footer' in spec else (copy.deepcopy(base_ctx.footer) if base_ctx else None)
         return cls(
@@ -907,6 +935,8 @@ def _mau_nhan(e, mac_dinh='soft'):
     """Label color for a macro whose label sits in a ghost box over the macro's own fill (db, pipe,
     cloud, doc). The ghost box has no background, so the TINT_TEXT_FAILS pass never sees the tint:
     an l4 `db` filled l4 kept l4 text at 2.58:1 in dark ."""
+    if e.get('textColor'):
+        return resolve_color_token(e['textColor'])
     c = resolve_color_token(e.get('color', 'ink'))
     f = resolve_color_token(e.get('fill', mac_dinh))
     if f and e.get('fillStyle', 'solid') == 'solid' and c in MAU and \
@@ -2050,6 +2080,7 @@ def _vc_ctx(ctx: RenderContext | None = None):
     return {
         'icon_style': active.icon_style,
         'variant': active.variant,
+        'surface': active.surface,
         'mau': mau,
         'nen': nen,
         'nap_icon': lambda: _nap_icon(ctx=active),
@@ -2451,7 +2482,7 @@ def m_card(e):
     h = e.get('h') or ((34 + (str(body).count('\n') + 1) * s * 1.35 + 14) if e.get('title')
                        else ((str(body).count('\n') + 1) * s * lh + 20))
     out = [{'t': 'box', 'id': e.get('id'), 'x': e['x'], 'y': e['y'], 'w': w, 'h': h, 'color': c,
-            'fill': e.get('fill'), 'weight': 1, 'dashed': e.get('dashed')}]
+            'fill': e.get('fill'), 'weight': 1, 'dashed': e.get('dashed'), '_body': True}]
     if not e.get('_hang'):
         out[0]['panel'] = e.get('title') or str(body).split('\n')[0][:24]
     yy = e['y'] + (8 if e.get('title') else 10)
@@ -2690,7 +2721,8 @@ def m_icon(e):
                                           c, e.get('fill', 'soft'), mau, nen, keep_text=bool(e.get('keepText')))
         out = [{'t': 'raw', 'elements': raw}, {'t': 'anchor', 'id': pid, 'x': e['x'], 'y': e['y'], 'w': w, 'h': h}]
     else:
-        res = VC._giai_icon(name, e.get('iconStyle', active.icon_style), nap_fn, _engine_icons())
+        res = (VC._giai_icon(name, e.get('iconStyle', active.icon_style), nap_fn, _engine_icons())
+               or VC._giai_icon(name, 'brand', nap_fn, _engine_icons()))
         if not res:
             chet(f"icon '{e['name']}' does not exist. Run `ve.py --icons` to list icons.")
         if res['mode'] == 'brand':
@@ -2944,13 +2976,30 @@ def _kiem_goc(e, i):
             chet(f"{_ten(e, i)}: needs `points`" + ('' if e['t'] == 'line' else ", or both `from` and `to`"))
 
 
+def _with_sub_line(e, left=0):
+    """A plain shape whose `sub` is a smaller grey line under the label, the two centered together, `left` units in."""
+    size = e.get('size', 20)
+    sub_size = max(12, size - 4)
+    label_h, sub_h = (round((str(txt).count('\n') + 1) * s * 1.35) for txt, s in ((e['text'], size), (e['sub'], sub_size)))
+    x, w, top, end = e['x'] + 4 + left, e['w'] - 8 - left, e['y'] + 2, e['y'] + e['h'] - 2
+    start = e['y'] + (e['h'] - label_h - sub_h) / 2
+    room = 2 * (end - start - label_h) - sub_h          # ghost boxes reach the border, so overlong text is still reported
+    return [{k: v for k, v in e.items() if k not in ('text', 'sub', 'subColor')},
+            _khung({'x': x, 'y': top, 'w': w, 'h': 2 * (start - top) + label_h, 'text': e['text'], 'size': size,
+                    'color': e.get('textColor') or _mau_nhan(e, None)}),
+            _khung({'x': x, 'y': end - room, 'w': w, 'h': room, 'text': e['sub'], 'size': sub_size,
+                    'color': e.get('subColor', 'muted')})]
+
+
 def _box_co_icon(e):
     """Expand a plain `box` carrying `icon`/`logo` into the box + corner/inline icon badge."""
     base = {k: v for k, v in e.items() if k not in ('icon', 'logo', 'iconStyle', 'iconPos', 'iconSize')}
     pid = e.get('id') or f"box@{e['x']},{e['y']}"
     d = min(28, max(22, round(e['h'] * 0.44)))
     out = []
-    if e.get('iconPos') == 'left' and e.get('text'):
+    if e.get('text') and e.get('sub'):
+        out.extend(_with_sub_line(base, d + 8 if e.get('iconPos') == 'left' else 0))
+    elif e.get('iconPos') == 'left' and e.get('text'):
         txt = base.pop('text')
         out.append(base)
         out.append(_khung({'x': e['x'] + d + 12, 'y': e['y'] + 2, 'w': max(e['w'] - d - 16, e['w'] * 0.6),
@@ -3437,6 +3486,32 @@ def _is_primary_fx_candidate(el: dict) -> bool:
     return True
 
 
+def _short_side(e: dict) -> float:
+    if 'points' in e:
+        xs, ys = zip(*e['points'], strict=True)
+        return min(max(xs) - min(xs), max(ys) - min(ys))
+    return min(e.get('w') or 0, e.get('h') or 0)
+
+
+def _hatch_parts(e: dict, kids: list[dict], body_idxs: list[int]) -> list[int]:
+    """Which of the parts `kids` that shape `e` expanded to carry its hatching."""
+    if '~gly~' in str(e.get('id')):                             # a detail inside a macro: only if it is drawn hatched anyway
+        return [i for i, c in enumerate(kids) if c.get('fillStyle') == 'hachure']
+    marked = [i for i, c in enumerate(kids) if c.get('_body')]
+    return marked or body_idxs or ([0] if e.get('t') in _ZONE_TYPES else [])        # `contains` leaves a zone no body
+
+
+def _hatched(c: dict, *, zone: bool) -> dict:
+    """A filled shape of surface `hatch`: hachure unless the author chose a fill style, and paper under it (see `dung`)."""
+    fill = resolve_color_token(c.get('fill')) if c.get('fill') else None
+    if f'fill-{fill}' not in NEN or c.get('fillStyle') == 'solid':
+        return c
+    if 'fillStyle' not in c and not zone and (c.get('chart') or _short_side(c) < HACH_HEP):
+        return c
+    look = {'sharp': True} if zone and c.get('t') == 'box' else {}
+    return {**look, 'fillStyle': 'hachure', '_hatch': True, **c}
+
+
 def _tag_v7_fx(kids: list[dict], e_work: dict, active: RenderContext) -> list[dict]:
     """Attach `_ve_elev`, `_ve_surf`, `_ve_glow`, `_ve_fw`, `_ve_tab` onto compiled children."""
     t = str(e_work.get('t') or '')
@@ -3507,6 +3582,12 @@ def _tag_v7_fx(kids: list[dict], e_work: dict, active: RenderContext) -> list[di
                 upd['_ve_surf'] = None
             if upd:
                 kids[idx] = {**c, **upd}
+
+    if eff_surf == 'hatch' and (t in _ZONE_TYPES or not is_container or explicit_surf):
+        asked = {k: e_work[k] for k in ('fillStyle', 'weight') if e_work.get(k)}
+        for idx in _hatch_parts(e_work, kids, body_idxs):       # leave out what a macro writes by default
+            part = {k: v for k, v in kids[idx].items() if (k, v) not in (('fillStyle', 'solid'), ('weight', 1))}
+            kids[idx] = _hatched({**part, **asked}, zone=is_container)
 
     if explicit_fw or fp in ('technical', 'editorial', 'mono-tech'):
         for idx, c in enumerate(kids):
@@ -3734,7 +3815,7 @@ def _infer_element_cloud_meta(e: dict) -> tuple[str, str]:
 
 def _apply_color_mode_defaults(e: dict, mode: str) -> dict:
     """Apply automatic semantic `color` + `fill` when `colorMode` != 'minimal' and element has no explicit color/fill."""
-    if mode == 'minimal' or not isinstance(e, dict):
+    if mode in ('minimal', 'role') or not isinstance(e, dict):
         return e
     t = e.get('t')
     if t not in _COLOR_MODE_TYPES:
@@ -3835,6 +3916,133 @@ def _iter_spec_dicts(items):
             yield from _iter_spec_dicts(item['elements'])
 
 
+# ── colorMode `role`: one hue per category, one hue per zone ──
+# Hues for categories and zones the tables above do not name, most distinct first.
+ROLE_HUES = ('l4', 'orange', 'node', 'l6', 'hot', 'cyan', 'gold', 'magenta', 'l3', 'err', 'indigo', 'emerald')
+# The cloud table gives cache and security one red, database and analytics one indigo; here every category reads apart.
+_ROLE_CATEGORY_COLORS = {**_CLOUD_CATEGORY_COLORS, 'cache': 'hot', 'analytics': 'node'}
+_ROLE_SHAPES = _COLOR_MODE_TYPES | {
+    'box', 'ellipse', 'diamond', 'card', 'hexagon', 'octagon', 'parallelogram', 'trapezoid', 'chevron',
+    'stadium', 'pill', 'cylinder',
+}
+_ZONE_TYPES = ('frame', 'cloudzone', 'boundary')
+
+
+def role_category(e: dict) -> tuple[str, str | None] | None:
+    """What an element's hue stands for: `(label, usual hue of that category or None)`; None without a category."""
+    raw = str(e.get('category') or '').strip()
+    if not raw:
+        if e.get('t') not in _COLOR_MODE_TYPES:
+            return None
+        raw = _infer_element_cloud_meta(e)[1]
+    key = raw.lower()
+    return _CAT_LEGEND_LABELS.get(key, raw), _ROLE_CATEGORY_COLORS.get(key)
+
+
+def role_hues(els: list[dict]) -> dict[str, tuple[str, str]]:
+    """`{category: (label, hue)}` in order of appearance: the author's hue, else the usual one, else the next unused one.
+
+    A red or amber set by hand on one member marks that member, not its whole category.
+    """
+    label: dict[str, str] = {}
+    usual: dict[str, str | None] = {}
+    members: dict[str, list[str | None]] = {}
+    for e in els:
+        cat = role_category(e) if e.get('t') in _ROLE_SHAPES else None
+        if cat:
+            key = cat[0].casefold()
+            label.setdefault(key, cat[0])
+            usual.setdefault(key, cat[1])
+            members.setdefault(key, []).append(resolve_color_token(e['color']) if e.get('color') else None)
+    hues: dict[str, str] = {}
+    for key, own in members.items():
+        own = [c for c in own if c and (None not in own or c not in ('err', 'warn'))]
+        if own:
+            hues[key] = own[0]
+    for key, hue in usual.items():
+        if hue and key not in hues and hue not in hues.values():
+            hues[key] = hue
+    unused = [h for h in ROLE_HUES if h not in hues.values()]
+    for key in label:
+        if key not in hues:
+            hues[key] = unused.pop(0) if unused else ROLE_HUES[len(hues) % len(ROLE_HUES)]
+    return {key: (label[key], hues[key]) for key in label}
+
+
+def _apply_role_colors(els: list, *, hatch: bool) -> list:
+    """Give shapes, zones and arrows the colours of colorMode `role`. Every key the author wrote wins."""
+    flat = [e for e in _iter_spec_dicts(els) if not e.get('_dim_base')]
+    hues = role_hues(flat)
+    taken = {hue for _, hue in hues.values()}
+    pool = sorted(ROLE_HUES, key=lambda h: h in taken)
+    zones = [e for e in flat if e.get('t') in _ZONE_TYPES and all(isinstance(e.get(k), (int, float)) for k in 'xywh')]
+    preset = {id(z): VLAY.ZONE_STYLES.get(VLAY.resolve_cloud_zone(z) or '', {}) for z in zones}
+    zone_hue: dict[int, str] = {}
+    fresh = 0
+    for z in zones:
+        own = z.get('color') or preset[id(z)].get('color')
+        if not own:
+            own = pool[fresh % len(pool)]
+            fresh += 1
+        zone_hue[id(z)] = own
+
+    def holds(z: dict, px: float, py: float) -> bool:
+        return z['x'] <= px <= z['x'] + z['w'] and z['y'] <= py <= z['y'] + z['h']
+
+    def around(px: float, py: float) -> str | None:
+        inside = [z for z in zones if holds(z, px, py)]
+        return zone_hue[id(min(inside, key=lambda z: z['w'] * z['h']))] if inside else None
+
+    def is_leaf(z: dict) -> bool:
+        return not any(o is not z and o['w'] * o['h'] < z['w'] * z['h']
+                       and holds(z, o['x'] + o['w'] / 2, o['y'] + o['h'] / 2) for o in zones)
+
+    def paint(e, spot=None):
+        if not isinstance(e, dict) or e.get('_dim_base'):
+            return e
+        t = e.get('t')
+        x, y = e.get('x'), e.get('y')
+        if spot is None and isinstance(x, (int, float)) and isinstance(y, (int, float)):
+            spot = (x + (e.get('w') or 2) / 2, y + (e.get('h') or 2) / 2)
+        if t in ('group', 'row', 'col') and isinstance(e.get('elements'), list):
+            return {**e, 'elements': [paint(c, spot) for c in e['elements']]}
+        if id(e) in zone_hue:
+            look = {}
+            if not preset[id(e)].get('color'):
+                look['color'] = zone_hue[id(e)]
+                if e.get('fill') and not hatch:             # a filled zone is a pale panel, an empty one a dashed outline
+                    look['opacity'] = 35
+                elif not hatch:
+                    look.update(dashed=True, sharp=e.get('dashed', True))
+            if hatch:
+                look['fill'] = zone_hue[id(e)] if is_leaf(e) else None
+            return {**look, **e}
+        if t in ('arrow', 'fanout', 'fanin', 'trunk'):
+            return e if any(k in e for k in ('color', 'edgeKind', 'traffic')) else {'color': 'l2', **e}
+        if t not in _ROLE_SHAPES or '~' in str(e.get('id', '')) or any(
+                e.get(k) for k in ('ghost', 'panel', 'chart', 'under', '_no_accent')):
+            return e
+        cat = role_category(e)
+        own = e.get('color') or (e.get('fill') if resolve_color_token(e.get('fill')) in ACCENT else None)
+        hue = own or (hues[cat[0].casefold()][1] if cat else (spot and around(*spot)) or 'l4')
+        look = {'color': hue, 'textColor': 'ink'}
+        if t != 'person' and (resolve_color_token(hue) in ACCENT or resolve_color_token(hue) == 'l2'):
+            look['fill'] = hue
+        return {**look, **e}
+
+    return [paint(e) for e in els]
+
+
+def _role_legend_items(els: list) -> list[tuple[dict, tuple]]:
+    """`(legend item, dedupe key)` per category in use; empty when a legend would explain nothing."""
+    flat = list(_iter_spec_dicts(els))
+    hues = role_hues(flat)
+    if len(hues) < 2 or any(e.get('t') == 'legend' for e in flat):
+        return []
+    return [({'kind': 'box', 'color': hue, 'fill': hue if hue in ACCENT else 'soft', 'text': label}, ('c', key))
+            for key, (label, hue) in hues.items()]
+
+
 def _build_header_els(header_cfg, bbox: tuple[float, float, float, float]) -> list[dict]:
     """Build a publication-grade title banner cleanly above `bbox`."""
     cfg = {'title': header_cfg} if isinstance(header_cfg, str) else (dict(header_cfg) if isinstance(header_cfg, dict) else {})
@@ -3900,13 +4108,21 @@ def _build_auto_legend_els(raw_els: list, expanded_els: list, pos, color_mode: s
     items: list[dict] = []
     seen_keys: set[tuple] = set()
 
+    max_items = len(ROLE_HUES) if color_mode == 'role' else 8
+
     def _add(item: dict, key: tuple):
-        if key not in seen_keys and len(items) < 8:
+        if key not in seen_keys and len(items) < max_items:
             seen_keys.add(key)
             items.append(item)
 
     # 1. Semantic categories / providers from spec elements when colorMode != 'minimal'
-    if color_mode != 'minimal':
+    if color_mode == 'role':
+        roles = _role_legend_items(raw_els)
+        if not roles:
+            return []
+        for item, key in roles:
+            _add(item, key)
+    elif color_mode != 'minimal':
         for e in _iter_spec_dicts(raw_els):
             t = e.get('t')
             if t not in _COLOR_MODE_TYPES:
@@ -4044,6 +4260,9 @@ def bung(els, *, ctx: RenderContext | None = None):
             if lcfg is not None:
                 els = VAUTO.apply_dag_layout(els, lcfg, bung, SHAPES, chet)
         els = VLAY.resolve_layout(els, bung, SHAPES, chet)
+        authored = els
+        if is_top and active.color_mode == 'role':
+            els = _apply_role_colors(els, hatch=active.surface == 'hatch')
         out = []
         for i, e in enumerate(els):
             is_dim_base = isinstance(e, dict) and bool(e.get('_dim_base'))
@@ -4152,10 +4371,11 @@ def bung(els, *, ctx: RenderContext | None = None):
                     if t in SHAPES else None
                 )
                 has_decor = any(e_work.get(k) for k in ('ribbon', 'statusDot', 'ports')) or (e_work.get('replicas') not in (None, False, 1, '1'))
-                if (has_tags or has_decor or sh_el is not None) and t in SHAPES:
+                has_sub = t in SHAPES and bool(e_work.get('text') and e_work.get('sub'))
+                if (has_tags or has_decor or has_sub or sh_el is not None) and t in SHAPES:
                     bb_s = (float(e_work['x']), float(e_work['y']), float(e_work['w']), float(e_work['h']))
                     e_clean = {k: v for k, v in e_work.items() if k not in ('tag', 'tags', 'ribbon', 'statusDot', 'ports', 'replicas', 'shadow', 'link', 'tooltip', '_ve_link', '_ve_tooltip')}
-                    kids = ([sh_el] if sh_el is not None else []) + [e_clean]
+                    kids = ([sh_el] if sh_el is not None else []) + (_with_sub_line(e_clean) if has_sub else [e_clean])
                     rep_u, rep_o = _build_replicas_els(e_work, bb_s, kids)
                     if rep_u:
                         kids = rep_u + kids + rep_o
@@ -4201,7 +4421,7 @@ def bung(els, *, ctx: RenderContext | None = None):
                 if active.header:
                     out = _build_header_els(active.header, base_bbox) + out
                 if active.auto_legend:
-                    aleg_els = _build_auto_legend_els(els, out, active.auto_legend, active.color_mode, base_bbox)
+                    aleg_els = _build_auto_legend_els(authored, out, active.auto_legend, active.color_mode, base_bbox)
                     if aleg_els:
                         out.extend(aleg_els)
                 if active.footer:
@@ -4323,6 +4543,40 @@ HEAD = {'arrow': 'arrow', 'triangle': 'triangle', 'dot': 'circle', 'bar': 'bar',
         'cross': None}
 
 HACH_HEP = 30        # a hachure shape whose short side is under this many units counts as narrow
+
+
+def _paper_under(o: dict) -> dict:
+    """Opaque paper with the outline of hatched shape `o`, so whatever lies below does not show between its lines."""
+    u = {k: v for k, v in o.items() if k not in ('label', 'customData', 'link')}
+    u.update(id=f"{o['id']}~hach~paper", strokeColor='transparent', backgroundColor=MAU['paper'], fillStyle='solid',
+             strokeStyle='solid', roughness=0, opacity=100)
+    return u
+
+
+def _tag_text_on_hatch(out: list[dict], hatched: set[str]) -> None:
+    """Mark every text that lies directly on a hatched shape: the SVG gives it a paper outline, so no line cuts a letter."""
+    filled: list[tuple[str, float, float, float, float]] = []
+
+    def on_hatch(px: float, py: float) -> bool:
+        return next((b[0] for b in reversed(filled) if b[1] <= px <= b[3] and b[2] <= py <= b[4]), None) in hatched
+
+    for o in out:
+        kind = o['type']
+        lies_on_hatch = False
+        if kind in ('rectangle', 'ellipse', 'diamond'):
+            if o.get('backgroundColor') not in (None, 'transparent'):
+                filled.append((o['id'], o['x'], o['y'], o['x'] + o['width'], o['y'] + o['height']))
+            lies_on_hatch = bool(o.get('label')) and on_hatch(o['x'] + o['width'] / 2, o['y'] + o['height'] / 2)
+        elif kind == 'text':
+            w, h = rong_chu(o['text'], o['fontSize']), cao_chu(o['text'], o['fontSize'])
+            x = o['x'] - {'center': w / 2, 'right': w}.get(o.get('textAlign'), 0)
+            lies_on_hatch = on_hatch(x + w / 2, o['y'] + h / 2)
+        elif kind == 'arrow' and o.get('label'):
+            mx, my, _ = VCONN.point_along([(o['x'] + p[0], o['y'] + p[1]) for p in o['points']], .5,
+                                          curved=bool(o.get('roundness')))
+            lies_on_hatch = on_hatch(mx, my)
+        if lies_on_hatch:
+            o['customData'] = {**(o.get('customData') or {}), 'veHalo': True}
 
 
 def _hachure_ro(e, o):
@@ -4476,6 +4730,7 @@ def dung(spec_els, *, ctx: RenderContext | None = None):
         than_auto = _obstacles(hinh, els)
         seg_tracker = VCONN.SegmentTracker()
         out, raw, lint_arrows, arrow_draw_meta = [], [], [], []
+        hatched: set[str] = set()
         duoi = [e for e in els if e.get('under')]
         default_rough = active.default_rough
         default_sharp = active.default_sharp
@@ -4513,8 +4768,15 @@ def dung(spec_els, *, ctx: RenderContext | None = None):
                     o['label'] = {'text': str(e['text']), 'fontSize': e.get('size', 20),
                                   'strokeColor': mau(e['textColor']) if e.get('textColor') else c,
                                   'textAlign': e.get('align', 'center'), 'verticalAlign': e.get('valign', 'middle')}
+                if e.get('_hatch'):
+                    hatched.add(o['id'])
+                    grps = grps or [f"grp_{o['id']}"]
+                    o['groupIds'] = grps
+                    out.append(_attach_ve_meta(_paper_under(o), ve_id, link=el_link, tooltip=el_tooltip))
+                    if e['_hatch'] == 'tile':
+                        o.update(backgroundColor=c, strokeColor='transparent')
                 if o['fillStyle'] in ('hachure', 'cross-hatch') and e.get('fill') and not e.get('ghost'):
-                    u = _hachure_ro(e, o)
+                    u = _hachure_ro(e, o) if e.get('_hatch') != 'tile' else None
                     if u:
                         if grps:
                             u['groupIds'] = grps
@@ -4580,6 +4842,10 @@ def dung(spec_els, *, ctx: RenderContext | None = None):
                     o['points'].append([0, 0])
                     o['backgroundColor'] = nen(e.get('fill'))
                     o['fillStyle'] = e.get('fillStyle', 'solid')
+                    if e.get('_hatch'):
+                        grps = grps or [f"grp_{o['id']}"]
+                        o['groupIds'] = grps
+                        out.append(_attach_ve_meta(_paper_under(o), ve_id, link=el_link, tooltip=el_tooltip))
                 deco_els, suppress_label = [], False
                 tu_do = any(k in e for k in ('labelAt', 'labelDx', 'labelDy'))
                 if t == 'arrow':
@@ -4781,6 +5047,8 @@ def dung(spec_els, *, ctx: RenderContext | None = None):
                 k_tint = TINT_TEXT_FAILS.get((str(o.get('backgroundColor', '')).lower(), str(lab.get('strokeColor', '')).lower()))
                 if k_tint:
                     lab['strokeColor'] = MAU['ink']
+        if hatched:
+            _tag_text_on_hatch(out, hatched)
         _assign_primary_roles(out, raw)
         return out, raw, hinh, lint_arrows, els
     finally:

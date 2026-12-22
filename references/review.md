@@ -75,7 +75,7 @@ Stop when: (1) the image retells the Step 1 sentence without a caption and has z
 | Generic boxes + arrows for a mechanism | Switch figure type (`SKILL.md` Step 3) |
 | DB/cache/queue/LB/S3 look identical | Use `{"t":"node","preset":"..."}` or semantic macros (`ve.py --presets`) |
 | Tiny text (`< 12px`) or >1 screen tall | Stack vertically, drop noise, split into 2 figures, or use `--target` |
-| Every box filled / color noise | Strip all fills, keep max 3 semantic accents |
+| Every box filled / color noise | `minimal`: strip all fills, keep max 3 semantic accents. `hatch`/`colorful`: give every block a `category` so one hue means one thing |
 | Unclear delta in series | Use `extends` (`l4` new, base auto-dimmed `muted`) |
 | Distorted diamond / ellipse | Set `w` and `h` to `~2 ×` text dimensions |
 | Arrow label clips boxes/head | Widen gap, shorten label, float with `labelDy`/`labelDx`, or use `pill`/`note` |

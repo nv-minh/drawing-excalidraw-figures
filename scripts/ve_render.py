@@ -297,6 +297,7 @@ _JS_RENDER_BODY = """const F = window.__FF.Nunito, M = window.__FF.Cascadia;
           } else {
             if (cd.veFw) visual[i].setAttribute('data-ve-fw', String(cd.veFw));
             if (cd.veTab) visual[i].setAttribute('data-ve-tab', '1');
+            if (cd.veHalo) visual[i].setAttribute('data-ve-halo', '1');
           }
         }
       }
@@ -423,22 +424,28 @@ def embed_standalone_tokens(svg, pal=None, *, ctx: RenderContext | None = None):
     return re.sub(r'(<svg\b[^>]*>)', _inject, svg, count=1)
 
 
-_MASK_RE = re.compile(r'<mask id="[^"]*">.*?</mask>', re.S)
+_MASK_RE = re.compile(r'(<mask id="[^"]*">).*?</mask>', re.S)
 _RECT_RE = re.compile(r'<rect\b([^>]*)>(?:</rect>)?')
 
 
 def mask_rects_to_paths(svg):
-    """Convert <rect> inside <mask> to <path> with vertical padding on label holes."""
-    def rect_to_path(m):
-        a = dict(re.findall(r'([\w-]+)="([^"]*)"', m.group(1)))
-        x, y = float(a.get('x', 0)), float(a.get('y', 0))
-        w, h = float(a.get('width', 0)), float(a.get('height', 0))
-        if a.get('fill') == 'var(--pre-bg)':
-            y -= 2
-            h += 4
-        extra = ''.join(f' {k}="{a[k]}"' for k in ('fill', 'opacity') if k in a)
-        return f'<path d="M{x:g} {y:g}h{w:g}v{h:g}h{-w:g}Z"{extra}></path>'
-    return _MASK_RE.sub(lambda m: _RECT_RE.sub(rect_to_path, m.group(0)), svg)
+    """Redraw the rects of each arrow mask as one even-odd path: the visible area minus vertically padded label holes.
+
+    A hole painted `--pre-bg` is not black: a tenth of the arrow still showed behind its label.
+    """
+    def rects_to_path(m):
+        area, holes = [], []
+        for attrs in _RECT_RE.findall(m.group(0)):
+            a = dict(re.findall(r'([\w-]+)="([^"]*)"', attrs))
+            x, y, w, h = (float(a.get(k, 0)) for k in ('x', 'y', 'width', 'height'))
+            if a.get('fill') == 'var(--pre-bg)':
+                holes.append(f'M{x:g} {y - 2:g}h{w:g}v{h + 4:g}h{-w:g}Z')
+            else:
+                area.append(f'M{x:g} {y:g}h{w:g}v{h:g}h{-w:g}Z')
+        if not area:
+            return m.group(0)
+        return f'{m.group(1)}<path d="{" ".join(area + holes)}" fill-rule="evenodd" fill="var(--pre-fg)"></path></mask>'
+    return _MASK_RE.sub(rects_to_path, svg)
 
 
 _TEXT_G_RE = re.compile(r'<g((?: [\w-]+="[^"]*")*?) transform="translate\(([-\d.e]+) ([-\d.e]+)\) rotate\(0 [^)]*\)"'
@@ -561,10 +568,10 @@ _SAFE_TOK_RE = re.compile(r'^[a-z0-9-]+$')
 
 
 def _apply_v7_svg_fx(svg: str, ctx: RenderContext | None = None) -> str:
-    """Apply tokenized v7 SVG elevation `<filter>`, surface `<linearGradient>`/`glass`, glow, and font-weight."""
+    """Apply tokenized v7 SVG elevation `<filter>`, surface `<linearGradient>`/`glass`, glow, text halo, and font-weight."""
     fp = (ctx.font_preset if ctx is not None else 'auto') or 'auto'
     has_attrs = any(
-        k in svg for k in ('data-ve-elev=', 'data-ve-surf=', 'data-ve-glow=', 'data-ve-fw=', 'data-ve-tab=')
+        k in svg for k in ('data-ve-elev=', 'data-ve-surf=', 'data-ve-glow=', 'data-ve-fw=', 'data-ve-tab=', 'data-ve-halo=')
     )
     if not has_attrs and fp not in ('editorial', 'mono-tech'):
         return svg
@@ -595,6 +602,7 @@ def _apply_v7_svg_fx(svg: str, ctx: RenderContext | None = None) -> str:
         glow = el.attrib.pop('data-ve-glow', None)
         fw = el.attrib.pop('data-ve-fw', None)
         tab = el.attrib.pop('data-ve-tab', None)
+        halo = el.attrib.pop('data-ve-halo', None)
 
         if glow and _SAFE_TOK_RE.match(glow):
             used_glows.add(glow)
@@ -621,6 +629,11 @@ def _apply_v7_svg_fx(svg: str, ctx: RenderContext | None = None) -> str:
                 if matched:
                     used_grads.add(tok)
 
+        if halo:
+            for sub in el.iter():
+                if _local(sub) == 'text':
+                    sub.attrib.update({'stroke': 'var(--paper)', 'stroke-width': '5', 'stroke-linejoin': 'round',
+                                       'paint-order': 'stroke'})
         if fw:
             for sub in el.iter():
                 if _local(sub) == 'text':

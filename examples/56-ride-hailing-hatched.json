@@ -1,0 +1,33 @@
+{
+  "$schema": "../assets/spec.schema.json",
+  "strategy": "architecture",
+  "style": "hatch",
+  "target": "docs",
+  "caption": "Ride-hailing platform: riders request over HTTP, drivers stream telemetry, and everything after a trip is created goes through the event bus",
+  "elements": [
+    {"t": "frame", "id": "ingestion", "x": 420, "y": 184, "w": 480, "h": 204, "title": "Location Ingestion\nDriver telemetry & geospatial indexing", "color": "l4"},
+    {"t": "frame", "id": "routing", "x": 420, "y": 436, "w": 480, "h": 204, "title": "Routing & Maps\nETA estimation & routing provider", "color": "node"},
+
+    {"t": "node", "id": "rider", "preset": "mobile", "x": 43, "y": 10, "text": "Rider App", "sub": "iOS / Android client"},
+    {"t": "node", "id": "driver", "preset": "mobile", "x": 43, "y": 252, "text": "Driver App", "sub": "iOS / Android client"},
+    {"t": "node", "id": "api", "preset": "gateway", "x": 628, "y": 10, "text": "API Gateway", "sub": "Envoy / HTTP REST"},
+    {"t": "node", "id": "socket", "preset": "websocket", "x": 470, "y": 252, "text": "WebSocket Gateway", "sub": "Netty connection pool"},
+    {"t": "node", "id": "location", "preset": "aws-ecs", "x": 786, "y": 252, "text": "Location Service", "sub": "Go ingestion worker"},
+    {"t": "box", "id": "trip", "x": 0, "y": 486, "w": 150, "h": 100, "text": "Trip Lifecycle\n& Matching", "size": 17, "sub": "State machine, pricing"},
+    {"t": "node", "id": "eta", "preset": "aws-lambda", "x": 470, "y": 504, "text": "ETA Service", "sub": "Travel time matrix"},
+    {"t": "node", "id": "maps", "preset": "external", "x": 786, "y": 504, "text": "Maps Provider", "sub": "Google Maps / Mapbox"},
+    {"t": "node", "id": "bus", "preset": "kafka", "x": 240, "y": 690, "text": "Event Bus", "sub": "Apache Kafka"},
+    {"t": "node", "id": "notify", "preset": "aws-sns", "x": 470, "y": 690, "text": "Notification Service", "sub": "FCM / APNs / SMS"},
+    {"t": "box", "id": "billing", "x": 427, "y": 820, "w": 150, "h": 100, "text": "Billing &\nSettlement", "size": 17, "sub": "Capture, receipts"},
+
+    {"t": "arrow", "from": "rider", "to": "api", "text": "POST /trips/request"},
+    {"t": "arrow", "points": [[660, 131], [660, 156], [378, 156], [378, 506], [156, 506]], "corner": 10, "jump": true, "text": "Create pending trip", "labelAt": 0.66, "labelDx": -72},
+    {"t": "arrow", "from": "driver", "to": "socket", "text": "Telemetry stream", "dashed": true},
+    {"t": "arrow", "from": "socket", "to": "location", "text": "Forward coordinates"},
+    {"t": "arrow", "from": "trip", "to": "eta", "fromSide": "right", "fromAt": 0.5, "toSide": "left", "text": "Query route ETA"},
+    {"t": "arrow", "from": "eta", "to": "maps", "text": "Routing API"},
+    {"t": "arrow", "from": "trip", "to": "bus", "fromSide": "right", "fromAt": 0.8, "toSide": "top", "route": "hv", "dashed": true},
+    {"t": "arrow", "from": "bus", "to": "notify", "dashed": true},
+    {"t": "arrow", "from": "bus", "to": "billing", "fromSide": "bottom", "toSide": "left", "route": "vh", "both": true, "dashed": true}
+  ]
+}

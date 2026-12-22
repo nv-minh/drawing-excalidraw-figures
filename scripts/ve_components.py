@@ -52,6 +52,21 @@ VECTOR_FALLBACK = {
     'database': 'database', 'sql': 'database', 'mongodb': 'database', 'clickhouse': 'database',
     'prometheus': 'bar-chart', 'grafana': 'bar-chart', 'datadog': 'bar-chart',
     'jaeger': 'network', 'opentelemetry': 'network', 'istio': 'network',
+    'databricks': 'azure-databricks', 'aws-stepfunctions': 'aws-step-functions',
+    'azure-appinsights': 'azure-application-insights', 'azure-blob': 'azure-blob-storage',
+    'azure-entraid': 'azure-active-directory', 'azure-eventhubs': 'azure-event-hubs',
+    'azure-keyvault': 'azure-key-vault', 'azure-postgres': 'azure-database-for-postgres',
+    'azure-redis': 'azure-cache-for-redis', 'azure-synapse': 'azure-synapse-analytics',
+    'azure-vm': 'azure-virtual-machine', 'gcp-appengine': 'gcp-app-engine',
+    'gcp-artifactregistry': 'gcp-artifact-registry', 'gcp-bigtable': 'gcp-cloud-bigtable',
+    'gcp-cloudarmor': 'gcp-cloud-armor', 'gcp-cloudbuild': 'gcp-cloud-build',
+    'gcp-cloudcdn': 'gcp-cloud-cdn', 'gcp-clouddns': 'gcp-cloud-dns',
+    'gcp-cloudlb': 'gcp-cloud-load-balancing', 'gcp-cloudnat': 'gcp-cloud-nat',
+    'gcp-cloudsql': 'gcp-cloud-sql', 'gcp-gce': 'gcp-compute-engine', 'gcp-iam': 'gcp-cloud-iam',
+    'gcp-kms': 'gcp-cloud-kms', 'gcp-logging': 'gcp-cloud-logging',
+    'gcp-memorystore': 'gcp-cloud-memorystore', 'gcp-monitoring': 'gcp-cloud-monitoring',
+    'gcp-secretmanager': 'gcp-secret-manager', 'gcp-spanner': 'gcp-cloud-spanner',
+    'gcp-vertexai': 'gcp-vertex-ai',
 }
 
 # Light background hexes in Excalidraw vector libraries that act as interior cutouts
@@ -121,6 +136,42 @@ def _giai_icon(name, style='brand', nap_vector=None, engine_icons=None):
             if vk and vk in vdb:
                 return {'mode': 'vector', 'key': vk, 'elements': vdb[vk]['elements']}
     return None
+
+
+_FRAMED_ICONS = ('aws-', 'arch-github', 'arch-slack', 'arch-docker', 'arch-vpc', 'arch-private-subnet', 'arch-public-subnet')
+
+
+def _icon_extent(els):
+    """`(x0, y0, x1, y1)` around vector-icon strokes."""
+    xs, ys = [], []
+    for o in els:
+        pts = o.get('points') or [(0, 0), (abs(o.get('width', 0)), abs(o.get('height', 0)))]
+        xs += [o['x'] + p[0] for p in pts]
+        ys += [o['y'] + p[1] for p in pts]
+    return min(xs), min(ys), max(xs), max(ys)
+
+
+def unframed_icon(res):
+    """Strokes of a vector icon without the square some sets draw around it: a tile already has its own."""
+    els = [o for o in res['elements'] if o.get('type') != 'text'
+           and not (o.get('strokeColor') == 'transparent' and o.get('backgroundColor') == 'transparent')]
+    if not res['key'].startswith(_FRAMED_ICONS) or len(els) < 2:
+        return els
+    x0, y0, x1, y1 = _icon_extent(els)
+    frame = max((o for o in els if o['type'] == 'rectangle'), default=None,
+                key=lambda o: abs(o['width'] * o['height']))
+    if frame and abs(frame['width']) > .8 * (x1 - x0) and abs(frame['height']) > .8 * (y1 - y0):
+        els.remove(frame)
+    return els
+
+
+def logo_vanishes(logo):
+    """True for a brand logo drawn in near-black, except perhaps for a small accent: the dark theme swallows it."""
+    import ve_core as _vc
+    svg = base64.b64decode(logo['dataURL'].split(',', 1)[1]).decode('utf-8', 'replace')
+    inks = ['#' + (h if len(h) == 6 else ''.join(c * 2 for c in h))
+            for h in re.findall(r'#([0-9a-fA-F]{6}|[0-9a-fA-F]{3})\b', svg)]
+    return logo['key'] in ('grpc', 'intel') or all(_vc._tuong_phan(h, '#121212') < 1.6 for h in inks)
 
 
 def _scale_vector_icon(ic_els, x, y, box_w, box_h, color, fill, mau_fn, nen_fn, keep_text=False, dimmed=False):
@@ -211,7 +262,7 @@ def _badge_icon(pid, name, cx, cy, d, color, style, mau_fn, nen_fn, nap_vector, 
     """
     if not name or style == 'none':
         return []
-    res = _giai_icon(name, style, nap_vector, engine_icons)
+    res = _giai_icon(name, style, nap_vector, engine_icons) or _giai_icon(name, 'brand', nap_vector, engine_icons)
     if res is None:
         # Suggest closest logo or vector icon name
         pool = list(_nap_logos().get('icons', {}).keys()) + list(_nap_logos().get('aliases', {}).keys())
@@ -601,7 +652,7 @@ def m_queue(e, ctx):
     out = [
         # Soft background channel band (ghost border) + open-ended top/bottom horizontal rails (EIP standard)
         {'t': 'box', 'id': f'{pid}~gly~bg', 'x': x, 'y': y, 'w': w, 'h': h, 'ghost': True, 'fill': f,
-         'fillStyle': e.get('fillStyle', 'solid')},
+         'fillStyle': e.get('fillStyle', 'solid'), '_body': True},
         {'t': 'line', 'id': f'{pid}~gly~top', 'points': [[x, y], [x + w, y]], 'color': c, 'weight': wt, 'dashed': dashed},
         {'t': 'line', 'id': f'{pid}~gly~bot', 'points': [[x, y + h], [x + w, y + h]], 'color': c, 'weight': wt, 'dashed': dashed},
         # Subtle short end brackets so entry/exit stay visibly open without closing into a plain box
@@ -1853,7 +1904,7 @@ def m_ledger(e, ctx):
         for k in range(3):
             bx = x + k * (bw + gap)
             out.append({'t': 'box', 'id': f'{pid}~gly~bk{k}', 'x': bx, 'y': by, 'w': bw, 'h': bh,
-                        'color': c, 'fill': _safe_fill(c, 'l4') if k == 2 else f,
+                        'color': c, 'fill': _safe_fill(c, 'l4') if k == 2 else f, '_body': True,
                         'fillStyle': e.get('fillStyle', 'solid'), 'sharp': True, 'weight': wt, 'dashed': dashed})
             # Hash indicator lines inside each block
             out.append({'t': 'line', 'id': f'{pid}~gly~bh{k}a',
@@ -2461,6 +2512,7 @@ def m_node(e, ctx):
             default_icon=defaults.get('icon'),
             provider=prov,
             glyph=glyph,
+            family=(target_t, defaults.get('kind')),
         )
     out = dict(defaults)
     out.update({k: v for k, v in e.items() if k not in ('t', 'preset')})
@@ -2577,11 +2629,12 @@ _TECH_ACTOR_RE = re.compile(
 _SKIP_SEMANTIC_STRATS = {'concept', 'knowledge-summary', 'note', 'life-problem', 'idea', 'decision', 'data-model'}
 
 
-def lint_semantic_shapes(spec_raw, expanded_goc, strat=None):
+def lint_semantic_shapes(spec_raw, expanded_goc, strat=None, plain_boxes=False):
     """Detect technical components drawn as plain generic boxes or untyped DBs/sequence actors.
 
     Runs on raw top-level/nested spec elements BEFORE macro expansion so it sees the author's
     actual chosen `t` (`box`, `db`, `sequence`, etc.) without false positives on internal macro boxes.
+    `plain_boxes` says that boxes are the chosen look (style `colorful`), so none is reported.
     """
     if strat in _SKIP_SEMANTIC_STRATS:
         return []
@@ -2609,7 +2662,7 @@ def lint_semantic_shapes(spec_raw, expanded_goc, strat=None):
     check_roles = strat in ('architecture', 'interaction') or (strat is None and not has_lanes)
     for e in items:
         t = e.get('t')
-        if t == 'box' and not e.get('ghost') and not e.get('icon') and not e.get('logo'):
+        if t == 'box' and not plain_boxes and not e.get('ghost') and not e.get('icon') and not e.get('logo'):
             txt = str(e.get('text') or '').strip()
             if not txt or len(txt) > 64:
                 continue
@@ -2641,7 +2694,7 @@ def lint_semantic_shapes(spec_raw, expanded_goc, strat=None):
                                 f"so technical roles are visually distinct")
 
     # 2 · Architecture figure with 4+ plain boxes and zero specialized system shapes/icons
-    if strat == 'architecture':
+    if strat == 'architecture' and not plain_boxes:
         boxes = [e for e in items if e.get('t') == 'box' and not e.get('ghost')]
         arrows = [e for e in items if e.get('t') in ('arrow', 'fanout', 'fanin', 'pair')]
         spec_shapes = [e for e in items if e.get('t') in (

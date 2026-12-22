@@ -13,8 +13,8 @@ import ve_lint as VLINT
 import ve_schema as VS
 
 NEW_TOKENS = ('orange', 'cyan', 'emerald', 'indigo', 'magenta', 'gold')
-NEW_PALETTES = ('cloud-vivid', 'nord', 'catppuccin', 'tokyo-night', 'solarized', 'forest', 'okabe-ito')
-ALL_12_PALETTES = ('default', 'warm', 'slate', 'ocean', 'pastel', *NEW_PALETTES)
+NEW_PALETTES = ('cloud-vivid', 'nord', 'catppuccin', 'tokyo-night', 'solarized', 'forest', 'okabe-ito', 'excalidraw')
+ALL_PALETTES = ('default', 'warm', 'slate', 'ocean', 'pastel', *NEW_PALETTES)
 
 
 def _rgb(hex_c: str) -> tuple[int, int, int]:
@@ -122,8 +122,8 @@ class TestExpandedTokensAndContrast:
 
 
 class TestTwelvePalettesAndWCAG:
-    def test_all_12_palettes_registered(self):
-        assert tuple(VS.PALETTES.keys()) == ALL_12_PALETTES
+    def test_all_palettes_registered(self):
+        assert tuple(VS.PALETTES.keys()) == ALL_PALETTES
 
     @pytest.mark.parametrize('pname', NEW_PALETTES)
     def test_new_palettes_pass_wcag_aa_light_and_dark(self, pname):

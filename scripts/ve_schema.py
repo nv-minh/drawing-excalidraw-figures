@@ -502,6 +502,52 @@ PALETTES: dict[str, dict[str, dict[str, tuple[str, str]]]] = {
             'fill-gold':    ('#F7F0C4', '#473B0A'),
         },
     },
+    # Excalidraw's own Open Color swatches on white paper; strokes are one step darker where the original is under 4.5:1
+    'excalidraw': {
+        'tokens': {
+            'paper': ('#FFFFFF', '#121212'),
+            'card':  ('#FFFFFF', '#1B1C1F'),
+            'bg':    ('#F8F9FA', '#0B0B0C'),
+            'ink':   ('#1E1E1E', '#E9ECEF'),
+            'muted': ('#5C6370', '#A5ADB8'),
+            'line':  ('#CED4DA', '#3B4048'),
+            'fill-soft': ('#F1F3F5', '#1F2226'),
+            'l2':      ('#495057', '#ADB5BD'),   # gray
+            'l3':      ('#087F5B', '#38D9A9'),   # teal
+            'l4':      ('#1971C2', '#74C0FC'),   # blue
+            'l6':      ('#6741D9', '#B197FC'),   # violet
+            'l7':      ('#5F3DC4', '#9775FA'),   # deep violet
+            'err':     ('#E03131', '#FF8787'),   # red
+            'warn':    ('#A15C00', '#FFD43B'),   # amber
+            'node':    ('#28823A', '#69DB7C'),   # green
+            'heap':    ('#8A4B1A', '#E8A86B'),   # brown
+            'hot':     ('#C2255C', '#FAA2C1'),   # pink
+            'orange':  ('#CF4A0E', '#FFA94D'),   # orange
+            'cyan':    ('#0B7285', '#66D9E8'),   # cyan
+            'emerald': ('#4A7C0C', '#A9E34B'),   # lime
+            'indigo':  ('#3B5BDB', '#91A7FF'),   # indigo
+            'magenta': ('#9C36B5', '#E599F7'),   # grape
+            'gold':    ('#9A6700', '#FFE066'),   # yellow
+        },
+        'fills': {
+            'fill-l2':      ('#E9ECEF', '#2B3035'),
+            'fill-l3':      ('#96F2D7', '#0B3D2E'),
+            'fill-l4':      ('#A5D8FF', '#123A5C'),
+            'fill-l6':      ('#D0BFFF', '#33246B'),
+            'fill-l7':      ('#E5DBFF', '#2B1F57'),
+            'fill-err':     ('#FFC9C9', '#5C1A1A'),
+            'fill-warn':    ('#FFEC99', '#4D3800'),
+            'fill-node':    ('#B2F2BB', '#17401F'),
+            'fill-heap':    ('#F0DCC8', '#43270F'),
+            'fill-hot':     ('#FCC2D7', '#551430'),
+            'fill-orange':  ('#FFD8A8', '#56260A'),
+            'fill-cyan':    ('#99E9F2', '#0B3B44'),
+            'fill-emerald': ('#D8F5A2', '#2C3F0B'),
+            'fill-indigo':  ('#BAC8FF', '#1F2C66'),
+            'fill-magenta': ('#EEBEFA', '#481A54'),
+            'fill-gold':    ('#FFF3BF', '#4D3C00'),
+        },
+    },
 }
 
 
@@ -657,7 +703,7 @@ COMMON_KEYS = frozenset({
     'color', 'fill', 'fillStyle', 'textColor', 'weight', 'dashed', 'dotted', 'rough', 'opacity', 'sharp',
     'under', 'ghost', 'panel', 'chart', 'text', 'sub', 'size', 'align', 'valign',
     'icon', 'logo', 'iconStyle', 'iconPos', 'iconSize', 'tag', 'tags', 'labelPos', 'step',
-    'shadow', 'variant', 'subColor',
+    'shadow', 'variant', 'subColor', 'category',
     'surface', 'elevation', 'glow', 'ribbon', 'fontWeight',
     'statusDot', 'badgePos', 'metrics', 'tech', 'ports', 'replicas', 'colSpan', 'rowSpan',
     'link', 'tooltip',
@@ -808,10 +854,10 @@ VALID_FILL_STYLES = ('solid', 'hachure', 'cross-hatch')
 VALID_ALIGNS = ('left', 'center', 'right')
 VALID_VALIGNS = ('top', 'middle', 'bottom')
 VALID_ICON_STYLES = ('brand', 'vector', 'none')
-VALID_COLOR_MODES = ('minimal', 'cloud', 'provider', 'tier')
+VALID_COLOR_MODES = ('minimal', 'cloud', 'provider', 'tier', 'role')
 VALID_CANVAS_BGS = ('plain', 'dot-grid', 'grid', 'blueprint')
 VALID_VARIANTS = ('silhouette', 'tile', 'card', 'badge', 'iso')
-VALID_SURFACES = ('flat', 'gradient', 'glass')
+VALID_SURFACES = ('flat', 'gradient', 'glass', 'hatch')
 VALID_FONT_PRESETS = ('auto', 'sketch', 'technical', 'editorial', 'mono-tech')
 VALID_FONT_WEIGHTS = ('normal', 'regular', 'medium', 'semibold', 'bold', '400', '500', '600', '700')
 VALID_STATUS_DOTS = ('healthy', 'ok', 'up', 'active', 'degraded', 'warn', 'warning', 'slow', 'down', 'error', 'critical', 'failed', 'beta', 'preview', 'new', 'deprecated', 'idle', 'paused')
