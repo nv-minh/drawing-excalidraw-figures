@@ -1,5 +1,6 @@
 """Fast regression tests for docs, references, examples (45 templates), gallery, and CI."""
 import json
+import math
 import pathlib
 import re
 import subprocess
@@ -133,6 +134,35 @@ class TestExamplesSuite:
             found = VAF._evaluate_spec(spec, ctx=None, base_dir=path.parent).diagnostics
             on_border += [f'{path.stem}: {d.message}' for d in found if 'border of shape' in d.message]
         assert not on_border, '\n'.join(on_border)
+
+    def test_no_label_hides_the_edge_of_a_shape_when_a_template_is_drawn_in_polished(self):
+        """`polished` puts a soft background behind every arrow label: in a narrow gap it covers the edges of the shapes on both sides."""
+        hidden = []
+        for path in EXAMPLES:
+            built = ve.build_spec({**json.loads(path.read_text(encoding='utf-8')), 'style': 'polished'}, base_dir=path.parent)
+            joined = {k for start, end, *_ in built['lint_arrows'] for k in (start, end)}
+            shapes = {k: built['hinh'][k] for k in joined - {None, *(arrow['_el_id'] for *_, arrow in built['lint_arrows'])}}
+            for o in built['skeleton']:
+                if not str(o.get('id')).endswith('~gly~pl') or o['strokeColor'] != 'transparent':
+                    continue
+                for name, q in shapes.items():
+                    left, top = o['x'] - q['x'], o['y'] - q['y']                # how far the background starts inside the shape
+                    right, bottom = q['w'] - left - o['width'], q['h'] - top - o['height']
+                    reach = min(left + o['width'], right + o['width'], top + o['height'], bottom + o['height'])
+                    if reach > 1 and min(left, top, right, bottom) < 0:         # 1: half the width of the line around a shape
+                        hidden.append(f"{path.stem}: {o['label']['text']!r} covers the edge of {name!r} by {reach:.1f}")
+        assert not hidden, '\n'.join(hidden)
+
+    def test_no_arrow_of_a_template_has_a_tiny_kink(self):
+        """Between two shapes that are only nearly in line the arrow turns twice just before its end, which crushes the arrowhead."""
+        kinks = []
+        for path in EXAMPLES:
+            spec = json.loads(path.read_text(encoding='utf-8'))
+            for style in (spec.get('style', 'sketch'), 'hatch'):                # tiles have their own size, so other shapes are in line
+                for start, end, pts, *_ in ve.build_spec({**spec, 'style': style}, base_dir=path.parent)['lint_arrows']:
+                    if 2 < len(pts) < 8 and min(map(math.dist, pts, pts[1:])) < 8:
+                        kinks.append(f'{path.stem} in {style}: {start} -> {end}')
+        assert not kinks, '\n'.join(kinks)
 
 
 class TestGalleryAndImages:
