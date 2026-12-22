@@ -7,7 +7,7 @@ Covers:
   - `engine/icons.py`: `parse()`, `malformed()`, `_pack()`, `data_url()`, `closest()`,
     `suggest()`, and `mermaid_node_ids()`.
   - Bundled offline icon & brand logo pipeline (`assets/icons.json` = 188 icons,
-    `assets/tech-logos.json` = 194 brand logos + 77 aliases), normalization, 3-tier
+    `assets/tech-logos.json` = 294 brand logos + 125 aliases), normalization, 3-tier
     `_giai_icon()` resolution, SVG/vector geometry helpers, and unknown-icon fallback.
 """
 from __future__ import annotations

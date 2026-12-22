@@ -69,7 +69,7 @@ Two kinds at once (e.g., incident caused by vulnerability): draw the primary que
 ### `architecture`
 - **Question:** which parts exist, and which path does a request/event take?
 - **Set:** 1 overview (`25`, `31`, `32`, `34`) + optional zoom (`callout` or second figure).
-- **Mandatory:** ≤7 clusters; active path in `hot` or numbered `step`s, off-path `muted`; every tech component uses its semantic shape + logo (`node` `preset` or 20 family macros); show real payload/key examples (`aZ3k9Qx → https://...`), never bare `k → v`.
+- **Mandatory:** ≤7 clusters; active path in `hot` or numbered `step`s, off-path `muted`; every tech component uses its semantic shape + logo (`node` `preset` or a family macro); show real payload/key examples (`aZ3k9Qx → https://...`), never bare `k → v`.
 - **Pitfall:** drawing every service the company owns instead of only what serves the claim.
 
 ### `mechanism`

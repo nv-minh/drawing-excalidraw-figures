@@ -3315,9 +3315,9 @@ def m_cylinder(e: dict, ctx: dict) -> list[dict]:
     ey = min(h * float(e.get('capRatio', 0.24)), 28.0)
     out = [
         {'t': 'ellipse', 'id': f'{pid}~gly~bot', 'x': x, 'y': round(y + h - ey, 2), 'w': w, 'h': round(ey, 2),
-         'color': c, 'fill': fill, 'weight': wt, '_no_accent': True},
+         'color': c, 'fill': fill, 'weight': wt, '_no_accent': True, '_body': True},
         {'t': 'box', 'id': f'{pid}~body', 'x': x, 'y': round(y + ey * 0.5, 2), 'w': w, 'h': round(h - ey, 2),
-         'ghost': True, 'fill': fill, '_no_accent': True},
+         'ghost': True, 'fill': fill, '_no_accent': True, '_body': True},
         {'t': 'line', 'id': f'{pid}~gly~l', 'points': [[x, round(y + ey * 0.5, 2)], [x, round(y + h - ey * 0.5, 2)]],
          'color': c, 'weight': wt, '_no_accent': True},
         {'t': 'line', 'id': f'{pid}~gly~r', 'points': [[x + w, round(y + ey * 0.5, 2)], [x + w, round(y + h - ey * 0.5, 2)]],

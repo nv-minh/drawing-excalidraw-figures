@@ -257,7 +257,7 @@ footer .wrap{display:flex;gap:18px;flex-wrap:wrap;justify-content:space-between}
 #lb figcaption{position:fixed;bottom:18px;left:0;right:0;text-align:center;color:#fff;
   font:17px var(--hand);text-shadow:0 1px 6px rgba(0,0,0,.5)}
 
-/* interactive playground: 3 styles x 5 palettes x light/dark */
+/* interactive playground: styles x palettes x light/dark */
 .pg-stage[data-stage-theme="light"]{--paper:#EDF0F4; --card:#FFFFFF; --ink:#111A2B; --muted:#5C6B82; --line:#C9D4E3; --fill-soft:#F2F6FB; --l2:#64748B; --l3:#008F79; --l4:#1E5AE8; --l6:#8F74BE; --l7:#4D3399; --err:#D6294B; --warn:#E8930C; --node:#14621C; --heap:#96470C; --hot:#BE1D72; --orange:#B83D00; --cyan:#006B8F; --emerald:#0B7A4B; --indigo:#2F3FA8; --magenta:#9D24A8; --gold:#826000; --fill-l2:#D4D8DF; --fill-l3:#A0F2E3; --fill-l4:#C0D1F9; --fill-l6:#E7D5FF; --fill-l7:#EDDAFF; --fill-err:#F4C3CD; --fill-warn:#F9E1BB; --fill-node:#C5EDBF; --fill-heap:#F5E3C6; --fill-hot:#F9D8EA; --fill-orange:#FDE2CC; --fill-cyan:#CCF0FA; --fill-emerald:#CCF2E1; --fill-indigo:#DCE1FC; --fill-magenta:#F4D6F8; --fill-gold:#FDF0C2; --pre-bg:#111A2B; --pre-fg:#DCE6F5; --bg:#E8EDF4; --grid:#D5DEEA; --lit-dark:#24272D; --lit-light:#F4EFE4; --code-bg:#F2F6FB; --code-fg:#0C3A9E; --code-line:#E1E9F3; --line-strong:#AEBBCC;}
 .pg-stage[data-stage-theme="dark"]{--paper:#0D1219; --card:#141C26; --ink:#E8EEF7; --muted:#93A3BA; --line:#2A3746; --fill-soft:#1B2532; --l2:#8B9AB0; --l3:#64D3C2; --l4:#5B8DFF; --l6:#B49ADD; --l7:#7C5FFF; --err:#FF6B85; --warn:#F0A93A; --node:#479A46; --heap:#D99456; --hot:#F27BC4; --orange:#FF914D; --cyan:#42C8F0; --emerald:#4AD998; --indigo:#889BFF; --magenta:#DF78EB; --gold:#F2C94C; --fill-l2:#4A5462; --fill-l3:#00433A; --fill-l4:#324E8A; --fill-l6:#45375B; --fill-l7:#3F325C; --fill-err:#843C4C; --fill-warn:#7D5C27; --fill-node:#1E411D; --fill-heap:#4A3418; --fill-hot:#4A1D38; --fill-orange:#592B0E; --fill-cyan:#0E3D4D; --fill-emerald:#123F2B; --fill-indigo:#222B66; --fill-magenta:#4D1A54; --fill-gold:#4D3A08; --pre-bg:#080D14; --pre-fg:#C9D8EE; --bg:#0A1526; --grid:#13223A; --lit-dark:#24272D; --lit-light:#F4EFE4; --code-bg:#1B2532; --code-fg:#9DC0FF; --code-line:#2A3746; --line-strong:#3A4655;}
 /* Palettes synced 1:1 with scripts/ve_schema.py::PALETTES */
@@ -464,8 +464,8 @@ footer .wrap{display:flex;gap:18px;flex-wrap:wrap;justify-content:space-between}
 
 <section class="pg-sec" id="playground">
   <div class="wrap">
-    <h2>Thử trực tiếp: 3 phong cách × 5 bảng màu</h2>
-    <p class="lead">Cùng một spec JSON — đổi phong cách vẽ (<code>sketch</code>, <code>clean</code>, <code>blueprint</code>), bảng màu WCAG và nền sáng/tối ngay tức thì. Tất cả 10 tổ hợp màu chạy thuần CSS trên cùng một SVG.</p>
+    <h2>Thử trực tiếp: 8 phong cách × 13 bảng màu</h2>
+    <p class="lead">Cùng một spec JSON, đổi phong cách vẽ, bảng màu WCAG và nền sáng/tối ngay tức thì. <code>hatch</code> và <code>colorful</code> mang theo bảng màu riêng; bảng màu bạn tự chọn thì giữ nguyên khi đổi phong cách.</p>
     <div class="pg-box">
       <div class="pg-top">
         <div class="pg-tabs" id="pg-demos" role="tablist" aria-label="Chọn sơ đồ mẫu">
@@ -483,8 +483,13 @@ footer .wrap{display:flex;gap:18px;flex-wrap:wrap;justify-content:space-between}
           <span class="pg-lbl">Phong cách</span>
           <div class="pg-pills">
             <button type="button" class="on" data-pg-style="sketch" aria-pressed="true"><b>Sketch</b><small>vẽ tay</small></button>
+            <button type="button" data-pg-style="hatch" aria-pressed="false"><b>Hatch</b><small>nền gạch chéo</small></button>
+            <button type="button" data-pg-style="colorful" aria-pressed="false"><b>Colorful</b><small>mỗi vai một màu</small></button>
             <button type="button" data-pg-style="clean" aria-pressed="false"><b>Clean</b><small>góc bo</small></button>
             <button type="button" data-pg-style="blueprint" aria-pressed="false"><b>Blueprint</b><small>góc vuông</small></button>
+            <button type="button" data-pg-style="modern-saas" aria-pressed="false"><b>Modern SaaS</b><small>đổ bóng</small></button>
+            <button type="button" data-pg-style="whiteboard" aria-pressed="false"><b>Whiteboard</b><small>bảng trắng</small></button>
+            <button type="button" data-pg-style="polished" aria-pressed="false"><b>Polished</b><small>thẻ chuyển màu</small></button>
           </div>
         </div>
         <div class="pg-group" id="pg-palettes" role="group" aria-label="Chọn bảng màu">
@@ -518,7 +523,7 @@ footer .wrap{display:flex;gap:18px;flex-wrap:wrap;justify-content:space-between}
       </div>
       <div class="pg-foot">
         <div class="pg-cli">
-          <code id="pg-cmd"><span class="k">python3</span> scripts/ve.py examples/31-cloud-vpc-zones.json <span class="s">--style</span> sketch <span class="s">--palette</span> default</code>
+          <code id="pg-cmd"><span class="k">python3</span> scripts/ve.py examples/31-cloud-vpc-zones.json <span class="s">--style</span> sketch</code>
           <button type="button" id="pg-copy">Chép lệnh</button>
         </div>
       </div>
@@ -549,10 +554,10 @@ Events     → <span class="k">preset: kafka</span> (3 partition)</pre>
       </div>
       <div class="buoc" style="--i:2">
         <div class="chu">
-          <h3>Chọn đúng loại hình (45 mẫu)</h3>
-          <p>Không bao giờ bắt đầu từ trang trắng: chọn 1 trong 45 template chạy sẵn từ sequence, swimlane, Cloud VPC tới vòng nhân quả và sửa chữ.</p>
+          <h3>Chọn đúng loại hình (58 mẫu)</h3>
+          <p>Không bao giờ bắt đầu từ trang trắng: chọn 1 trong 58 template chạy sẵn từ sequence, swimlane, Cloud VPC tới vòng nhân quả và sửa chữ.</p>
         </div>
-        <pre><span class="c">// 45 template trong examples/</span>
+        <pre><span class="c">// 58 template trong examples/</span>
 <span class="s">31-cloud-vpc-zones.json</span>   <span class="c">VPC &amp; subnet</span>
 <span class="s">32-event-mesh-pipeline.json</span> <span class="c">fanout/fanin</span>
 <span class="s">33-sequence-activations.json</span> <span class="c">activation bar</span></pre>
@@ -639,8 +644,8 @@ Events     → <span class="k">preset: kafka</span> (3 partition)</pre>
 
 <section id="loai-hinh" style="padding-top:20px">
   <div class="wrap">
-    <h2>Ba mươi lăm loại hình, template sẵn</h2>
-    <p class="lead" style="font-size:16.5px;color:var(--muted);max-width:70ch;margin:4px 0 0">Mỗi loại một template JSON chạy được — gồm cả 4 mẫu kiến trúc hiện đại (Cloud VPC, Event Mesh, Sequence Activations, Clean Slide) — chép ra, sửa chữ, là có hình.</p>
+    <h2>58 template chạy được ngay</h2>
+    <p class="lead" style="font-size:16.5px;color:var(--muted);max-width:70ch;margin:4px 0 0">Mỗi loại hình có template JSON riêng, từ sequence và swimlane tới Cloud VPC, AI agent và hình gạch chéo nhiều màu: chép ra, sửa chữ, là có hình.</p>
     <div class="nhom">
       <div>
         <h3>Luồng và nghiệp vụ</h3>
@@ -648,7 +653,7 @@ Events     → <span class="k">preset: kafka</span> (3 partition)</pre>
       </div>
       <div>
         <h3>Kiến trúc &amp; hạ tầng</h3>
-        <ul><li>cloud VPC &amp; zones</li><li>event mesh fanout/fanin</li><li>system hai luồng</li><li>clean slide / blueprint</li><li>layer stack &amp; lanes</li><li>20 họ hình · 258 preset</li></ul>
+        <ul><li>cloud VPC &amp; zones</li><li>event mesh fanout/fanin</li><li>system hai luồng</li><li>clean slide / blueprint</li><li>layer stack &amp; lanes</li><li>21 họ hình · 414 preset</li></ul>
       </div>
       <div>
         <h3>Dữ liệu</h3>
@@ -716,8 +721,8 @@ Events     → <span class="k">preset: kafka</span> (3 partition)</pre>
 
 <section id="icon" style="padding-top:20px">
   <div class="wrap">
-    <h2>20 họ hình · 258 preset · 194 logo &amp; 188 icon</h2>
-    <p class="lead" style="font-size:16.5px;color:var(--muted);max-width:74ch;margin:4px 0 0">Phủ 17 lĩnh vực kỹ thuật bằng 20 họ hình vẽ tay không lẫn vai trò (DB 3 đĩa, RAM cache, bucket S3, queue hở hai đầu, Kafka pipe, K8s pod, GPU rack, lakehouse...), ghép sẵn 194 logo hãng offline và 188 icon vector tự đổi màu sáng/tối.</p>
+    <h2>21 họ hình · 414 preset · 294 logo &amp; 188 icon</h2>
+    <p class="lead" style="font-size:16.5px;color:var(--muted);max-width:74ch;margin:4px 0 0">Phủ 22 lĩnh vực kỹ thuật bằng 21 họ hình vẽ tay không lẫn vai trò (DB 3 đĩa, RAM cache, bucket S3, queue hở hai đầu, Kafka pipe, K8s pod, GPU rack, lakehouse...), ghép sẵn 294 logo hãng offline và 188 icon vector tự đổi màu sáng/tối.</p>
     <div class="iconlib">
       <div class="figswitch" id="icontabs"><button data-tab="core12" class="on">12 họ hình lõi</button><button data-tab="ext8">8 họ hình mở rộng</button><button data-tab="aws">AWS</button><button data-tab="azure">Azure</button><button data-tab="gcp">GCP</button><button data-tab="db">Database và công cụ</button></div>
       <div class="tab on" id="tab-core12"><img data-base="images/components/core-12" src="images/components/core-12-light.png" alt="12 họ hình kỹ thuật lõi" loading="lazy"><p>12 họ hình lõi (lĩnh vực 1–9): window, gateway/LB/WAF, service/stack, db (3 đĩa SQL/search/graph/vector), cache, bucket, queue, pipe, cloud, monitor và ai.</p></div>
@@ -726,11 +731,11 @@ Events     → <span class="k">preset: kafka</span> (3 partition)</pre>
       <div class="tab" id="tab-azure"><img data-base="images/icons/icons-azure" src="images/icons/icons-azure-light.png" alt="Bộ icon Azure" loading="lazy"><p>19 dịch vụ Azure: VM, App Service, SQL, Cosmos DB, Key Vault, Event Hubs. Luôn ghi tên sản phẩm làm nhãn dưới icon.</p></div>
       <div class="tab" id="tab-gcp"><img data-base="images/icons/icons-gcp" src="images/icons/icons-gcp-light.png" alt="Bộ icon GCP" loading="lazy"><p>29 dịch vụ Google Cloud: Compute, GKE, BigQuery, Pub/Sub, Spanner. Luôn ghi tên sản phẩm làm nhãn dưới icon.</p></div>
       <div class="tab" id="tab-db"><img data-base="images/icons/icons-db" src="images/icons/icons-db-light.png" alt="Bộ icon Database và công cụ" loading="lazy"><p>Logo PostgreSQL, MySQL, Cassandra, Elasticsearch, Redis, Neo4j, Kafka, Kubernetes, Terraform. Luôn ghi tên sản phẩm làm nhãn dưới icon.</p></div>
-      <p style="font:15px var(--mono,monospace);color:var(--muted);margin-top:14px;overflow-wrap:anywhere"><code>{"t":"node","preset":"postgres","id":"pg","text":"Orders DB"}</code> - xem đủ 258 preset bằng <code>python3 scripts/ve.py --presets</code></p>
+      <p style="font:15px var(--mono,monospace);color:var(--muted);margin-top:14px;overflow-wrap:anywhere"><code>{"t":"node","preset":"postgres","id":"pg","text":"Orders DB"}</code> - xem đủ 414 preset bằng <code>python3 scripts/ve.py --presets</code></p>
     </div>
     <div class="cot3">
-      <div><b>3 phong cách (sketch · clean · blueprint)</b><span>Mặc định vẽ tay Patrick Hand; chuyển sang <code>--style clean</code> (Nunito sắc nét, góc bo 10px) cho slide/RFC hoặc <code>--style blueprint</code> cho sơ đồ kỹ thuật góc vuông.</span></div>
-      <div><b>5 bảng màu WCAG (default · warm · slate · ocean · pastel)</b><span>Đổi sắc thái thương hiệu bằng <code>--palette</code> (hoặc file JSON riêng), tự đảm bảo độ tương phản cả nền sáng lẫn nền tối mà không cần sửa spec.</span></div>
+      <div><b>8 phong cách, chọn bằng mắt</b><span><code>--looks</code> vẽ cùng một hình theo bốn phong cách trên một ảnh. <code>hatch</code>: vùng gạch chéo, icon có màu. <code>colorful</code>: khối pastel, mỗi vai trò một màu. <code>clean</code> hợp slide/RFC, <code>blueprint</code> hợp sơ đồ góc vuông.</span></div>
+      <div><b>13 bảng màu WCAG</b><span>Đổi sắc thái thương hiệu bằng <code>--palette</code> (hoặc file JSON riêng), tự đảm bảo độ tương phản cả nền sáng lẫn nền tối mà không cần sửa spec.</span></div>
       <div><b>Bố cục tương đối, đầu nối &amp; CLI DX</b><span><code>rightOf</code>/<code>below</code>, auto-fit <code>frame</code> zone, <code>fanout</code>/<code>fanin</code>/<code>pair</code>/<code>jumps</code>, <code>--dry-run --strict</code> dưới 0.2s, <code>--watch</code>, <code>--scale 2</code> và <code>assets/spec.schema.json</code>.</span></div>
     </div>
   </div>
@@ -863,7 +868,7 @@ document.getElementById('figswitch').addEventListener('click', e => {
 });
 veSvg('images/hero/sequence-cache-aside.svg', 'cache-aside');
 
-/* ── interactive playground: 3 styles x 5 palettes x light/dark ── */
+/* ── interactive playground: styles x palettes x light/dark ── */
 const PG_DEMOS = {
   "cloud-vpc": {
     spec: "examples/31-cloud-vpc-zones.json",
@@ -872,9 +877,14 @@ const PG_DEMOS = {
     descVi: "VPC đa tầng với auto-fit zone, Trust Boundary và callout chi tiết.",
     descEn: "Multi-zone VPC with auto-fit zones, Trust Boundary, and zoom callout.",
     svgs: {
-      sketch: "images/interactive/cloud-vpc-sketch.svg",
-      clean: "images/interactive/cloud-vpc-clean.svg",
-      blueprint: "images/interactive/cloud-vpc-blueprint.svg"
+      "sketch": "images/interactive/cloud-vpc-sketch.svg",
+      "clean": "images/interactive/cloud-vpc-clean.svg",
+      "blueprint": "images/interactive/cloud-vpc-blueprint.svg",
+      "modern-saas": "images/interactive/cloud-vpc-modern-saas.svg",
+      "whiteboard": "images/interactive/cloud-vpc-whiteboard.svg",
+      "polished": "images/interactive/cloud-vpc-polished.svg",
+      "hatch": "images/interactive/cloud-vpc-hatch.svg",
+      "colorful": "images/interactive/cloud-vpc-colorful.svg"
     }
   },
   "sequence": {
@@ -884,9 +894,14 @@ const PG_DEMOS = {
     descVi: "Thanh kích hoạt lồng nhau, vòng lặp retry, lỗi timeout và nhánh alt/opt.",
     descEn: "Nested activation bars, retry loop, lost timeout, and alt/opt fragments.",
     svgs: {
-      sketch: "images/interactive/sequence-sketch.svg",
-      clean: "images/interactive/sequence-clean.svg",
-      blueprint: "images/interactive/sequence-blueprint.svg"
+      "sketch": "images/interactive/sequence-sketch.svg",
+      "clean": "images/interactive/sequence-clean.svg",
+      "blueprint": "images/interactive/sequence-blueprint.svg",
+      "modern-saas": "images/interactive/sequence-modern-saas.svg",
+      "whiteboard": "images/interactive/sequence-whiteboard.svg",
+      "polished": "images/interactive/sequence-polished.svg",
+      "hatch": "images/interactive/sequence-hatch.svg",
+      "colorful": "images/interactive/sequence-colorful.svg"
     }
   },
   "canary-slide": {
@@ -896,18 +911,24 @@ const PG_DEMOS = {
     descVi: "Quy trình CI/CD Canary trên K8s với badge từng chặng, KPI card và rollback.",
     descEn: "16:9 K8s Canary rollout pipeline with stage badges, KPI card, and auto-rollback.",
     svgs: {
-      sketch: "images/interactive/canary-slide-sketch.svg",
-      clean: "images/interactive/canary-slide-clean.svg",
-      blueprint: "images/interactive/canary-slide-blueprint.svg"
+      "sketch": "images/interactive/canary-slide-sketch.svg",
+      "clean": "images/interactive/canary-slide-clean.svg",
+      "blueprint": "images/interactive/canary-slide-blueprint.svg",
+      "modern-saas": "images/interactive/canary-slide-modern-saas.svg",
+      "whiteboard": "images/interactive/canary-slide-whiteboard.svg",
+      "polished": "images/interactive/canary-slide-polished.svg",
+      "hatch": "images/interactive/canary-slide-hatch.svg",
+      "colorful": "images/interactive/canary-slide-colorful.svg"
     }
   }
 };
-const PG_ALLOWED_STYLES = new Set(["sketch", "clean", "blueprint"]);
+const PG_ALLOWED_STYLES = new Set(["sketch", "clean", "blueprint", "modern-saas", "whiteboard", "polished", "hatch", "colorful"]);
+const PG_STYLE_PALETTE = {"hatch": "excalidraw", "colorful": "excalidraw"};
 const PG_ALLOWED_PALETTES = new Set(["default", "warm", "slate", "ocean", "pastel", "cloud-vivid", "nord", "catppuccin", "tokyo-night", "solarized", "forest", "okabe-ito", "excalidraw"]);
 const pgState = {
   demo: "cloud-vpc",
   style: "sketch",
-  palette: "default",
+  palette: "",   // the one the visitor chose; empty: the style brings its own
   theme: dark ? "dark" : "light",
   fileFallback: false,
   reqSeq: 0
@@ -921,19 +942,21 @@ const pgCmd = document.getElementById("pg-cmd");
 const pgCopyBtn = document.getElementById("pg-copy");
 const pgFileNote = document.getElementById("pg-file-note");
 
+const pgPalette = () => pgState.palette || PG_STYLE_PALETTE[pgState.style] || "default";
+
 function pgPlainCommand() {
   const d = PG_DEMOS[pgState.demo];
-  return "python3 scripts/ve.py " + d.spec + " --style " + pgState.style + " --palette " + pgState.palette;
+  return "python3 scripts/ve.py " + d.spec + " --style " + pgState.style + (pgState.palette ? " --palette " + pgState.palette : "");
 }
 
 function pgRenderMeta() {
   const d = PG_DEMOS[pgState.demo];
   pgDesc.textContent = nn === "en" ? d.descEn : d.descVi;
-  pgBadge.textContent = pgState.style + " · " + pgState.palette + " · " + pgState.theme;
+  pgBadge.textContent = pgState.style + " · " + pgPalette() + " · " + pgState.theme;
   pgCmd.innerHTML =
     '<span class="k">python3</span> scripts/ve.py ' + d.spec +
     ' <span class="s">--style</span> ' + pgState.style +
-    ' <span class="s">--palette</span> ' + pgState.palette;
+    (pgState.palette ? ' <span class="s">--palette</span> ' + pgState.palette : "");
   if (pgState.fileFallback) {
     pgFileNote.hidden = false;
     pgFileNote.textContent = nn === "en"
@@ -946,7 +969,7 @@ function pgRenderMeta() {
 }
 
 function pgApplyCssState() {
-  pgStage.dataset.palette = pgState.palette;
+  pgStage.dataset.palette = pgPalette();
   pgStage.dataset.stageTheme = pgState.theme;
   document.querySelectorAll("#pg-demos button").forEach(b => {
     const on = b.dataset.pgDemo === pgState.demo;
@@ -960,7 +983,7 @@ function pgApplyCssState() {
     b.setAttribute("aria-pressed", on ? "true" : "false");
   });
   document.querySelectorAll("#pg-palettes button").forEach(b => {
-    const on = b.dataset.pgPalette === pgState.palette;
+    const on = b.dataset.pgPalette === pgPalette();
     b.classList.toggle("on", on);
     b.setAttribute("aria-pressed", on ? "true" : "false");
   });
@@ -1462,7 +1485,7 @@ document.getElementById("pg-styles").addEventListener("click", e => {
 document.getElementById("pg-palettes").addEventListener("click", e => {
   const b = e.target.closest("button[data-pg-palette]");
   if (!b || !PG_ALLOWED_PALETTES.has(b.dataset.pgPalette)) return;
-  pgState.palette = b.dataset.pgPalette;
+  pgState.palette = pgState.palette === b.dataset.pgPalette ? "" : b.dataset.pgPalette;   // a second click lets go of it
   pgApplyCssState();
 });
 document.getElementById("pg-theme-sw").addEventListener("click", e => {
@@ -1614,9 +1637,10 @@ const DICH = {
   'Thử trực tiếp': 'Playground',
   'Cách hoạt động': 'How it works', 'Cơ chế': 'Internals', 'Loại hình': 'Figure types',
   /* interactive playground */
-  'Thử trực tiếp: 3 phong cách × 5 bảng màu': 'Live Playground: 3 Styles × 5 Palettes',
-  'Cùng một spec JSON — đổi phong cách vẽ (': 'One JSON spec — switch rendering style (',
-  '), bảng màu WCAG và nền sáng/tối ngay tức thì. Tất cả 10 tổ hợp màu chạy thuần CSS trên cùng một SVG.': '), WCAG palette, and light/dark mode instantaneously. All 10 color combinations run in pure CSS on the exact same inline SVG.',
+  'Thử trực tiếp: 8 phong cách × 13 bảng màu': 'Live Playground: 8 Styles × 13 Palettes',
+  'Cùng một spec JSON, đổi phong cách vẽ, bảng màu WCAG và nền sáng/tối ngay tức thì.': 'One JSON spec: switch style, WCAG palette, and light/dark mode instantly.',
+  'và': 'and',
+  'mang theo bảng màu riêng; bảng màu bạn tự chọn thì giữ nguyên khi đổi phong cách.': 'bring their own palette; a palette you pick stays when you change style.',
   'Chọn sơ đồ mẫu': 'Select sample diagram',
   'Chế độ sáng tối của khung xem trước': 'Preview stage light or dark mode',
   'Sáng': 'Light',
@@ -1626,6 +1650,11 @@ const DICH = {
   'vẽ tay': 'hand-drawn',
   'góc bo': 'rounded',
   'góc vuông': 'sharp 90°',
+  'nền gạch chéo': 'hatched fills',
+  'mỗi vai một màu': 'one hue per role',
+  'đổ bóng': 'soft shadow',
+  'bảng trắng': 'marker lines',
+  'thẻ chuyển màu': 'gradient cards',
   'Chọn bảng màu': 'Select color palette',
   'Bảng màu': 'Palette',
   'Khung xem trước sơ đồ tương tác': 'Interactive diagram preview stage',
@@ -1665,16 +1694,17 @@ const DICH = {
   'Gắn từng thành phần kỹ thuật vào đúng họ hình/preset, chép nguyên số liệu thật từ nguồn và ghi ra các tiền đề nền người đọc cần biết trước.':
     'Map each technical component to its shape family/preset, copy real numbers from the source, and note normal-case premises the reader needs first.',
   '// sự thật + ánh xạ vai trò hình học': '// facts + semantic shape mapping',
-  'Chọn đúng loại hình (45 mẫu)': 'Pick the figure type (45 templates)',
-  'Không bao giờ bắt đầu từ trang trắng: chọn 1 trong 45 template chạy sẵn từ sequence, swimlane, Cloud VPC tới vòng nhân quả và sửa chữ.':
+  'Chọn đúng loại hình (58 mẫu)': 'Pick the figure type (58 templates)',
+  'Không bao giờ bắt đầu từ trang trắng: chọn 1 trong 58 template chạy sẵn từ sequence, swimlane, Cloud VPC tới vòng nhân quả và sửa chữ.':
     'Never start from a blank canvas: copy 1 of 45 runnable templates — from sequence, swimlane, and Cloud VPC to causal loops — and edit.',
-  '// 45 template trong examples/': '// 45 templates in examples/',
+  '// 58 template trong examples/': '// 58 templates in examples/',
   'Ghi spec JSON ngắn': 'Write a short JSON spec',
   'Bố cục tương đối (': 'Relative layout (',
   '), đầu nối thông minh (': '), smart connectors (',
   '), màu theo token và autocomplete từ': '), token colors, and autocomplete from ',
   '// preset + định vị tương đối + auto-fit zone': '// preset + relative layout + auto-fit zone',
   'Kiểm nhanh & render một lệnh': 'Dry-run & render in one command',
+  'dưới 0.2s,': 'in under 0.2s,',
   'soát schema & hình học dưới 0.2s trước khi Chromium render 4 file (hỗ trợ':
     ' validates schema & geometry in <0.2s before Chromium renders 4 files (supports ',
   'Soi hai theme & nhờ mắt lạ kiểm': 'Check both themes & fresh eyes',
@@ -1700,14 +1730,14 @@ const DICH = {
   '✗ lỗi cứng dừng ngay; • nhắc nhẹ để bạn tự quyết. Cái đo được bằng máy thì máy gác - hình có đọc được hay không là việc của mắt.':
     '✗ hard errors stop the run; • soft reminders are your call. What a machine can measure, the machine gates - whether the figure reads is your eye’s job.',
   /* loại hình */
-  'Ba mươi lăm loại hình, template sẵn': 'Thirty-five figure types, ready templates',
-  'Mỗi loại một template JSON chạy được — gồm cả 4 mẫu kiến trúc hiện đại (Cloud VPC, Event Mesh, Sequence Activations, Clean Slide) — chép ra, sửa chữ, là có hình.':
-    'Each type ships a runnable JSON template — including 4 modern architecture templates (Cloud VPC, Event Mesh, Sequence Activations, Clean Slide) — copy, edit, done.',
+  '58 template chạy được ngay': '58 templates, ready to run',
+  'Mỗi loại hình có template JSON riêng, từ sequence và swimlane tới Cloud VPC, AI agent và hình gạch chéo nhiều màu: chép ra, sửa chữ, là có hình.':
+    'Each figure type has its own JSON template, from sequences and swimlanes to cloud VPCs, AI agents and hatched multi-color figures: copy, edit, done.',
   'Luồng và nghiệp vụ': 'Flows and business', 'Kiến trúc & hạ tầng': 'Architecture & infra', 'Dữ liệu': 'Data', 'Thời gian và ngưỡng': 'Time and thresholds',
   'Trực giác & Ý tưởng': 'Intuition & Ideas',
   'swimlane theo vai': 'swimlane by role', 'state lồng nhau': 'nested states', 'system hai luồng': 'two-flow system',
   'bảng có hàng thật': 'tables with real rows', 'entity + cột': 'entity + columns', 'dải ô byte': 'byte-cell strip',
-  'anatomy lồng khung': 'anatomy in frames', 'ẩn dụ vật lý': 'physical metaphor', '20 họ hình · 258 preset': '20 shape families · 258 presets',
+  'anatomy lồng khung': 'anatomy in frames', 'ẩn dụ vật lý': 'physical metaphor', '21 họ hình · 414 preset': '21 shape families · 414 presets',
   'vòng nhân quả': 'causal loop', 'ma trận 2x2': '2x2 matrix', 'phễu': 'funnel',
   'flow giải thích từng bước': 'explained step-by-step flow',
   'cloud VPC đa tầng: nested zone, trust boundary & callout': 'multi-zone cloud VPC: nested zones, trust boundary & callout',
@@ -1776,16 +1806,23 @@ const DICH = {
   'ý tưởng': 'idea', '- tủ đồ chung chỉ đáng làm cho đồ đắt mà ít dùng': '- a shared cabinet only pays for costly, rarely used tools',
   'ý tưởng - tủ đồ chung chỉ đáng làm cho đồ đắt mà ít dùng': 'idea - a shared cabinet only pays for costly, rarely used tools',
   /* icon & component catalog */
-  '20 họ hình · 258 preset · 194 logo & 188 icon': '20 shape families · 258 presets · 194 logos & 188 icons',
-  'Phủ 17 lĩnh vực kỹ thuật bằng 20 họ hình vẽ tay không lẫn vai trò (DB 3 đĩa, RAM cache, bucket S3, queue hở hai đầu, Kafka pipe, K8s pod, GPU rack, lakehouse...), ghép sẵn 194 logo hãng offline và 188 icon vector tự đổi màu sáng/tối.':
-    'Covers 17 technical domains with 20 unmistakable hand-drawn shape families (3-disc SQL DB, RAM cache, S3 bucket, open-ended queue, Kafka pipe, K8s pod, GPU rack, lakehouse...), paired with 194 offline brand SVG logos and 188 theme-aware vector icons.',
+  '21 họ hình · 414 preset · 294 logo & 188 icon': '21 shape families · 414 presets · 294 logos & 188 icons',
+  'Phủ 22 lĩnh vực kỹ thuật bằng 21 họ hình vẽ tay không lẫn vai trò (DB 3 đĩa, RAM cache, bucket S3, queue hở hai đầu, Kafka pipe, K8s pod, GPU rack, lakehouse...), ghép sẵn 294 logo hãng offline và 188 icon vector tự đổi màu sáng/tối.':
+    'Covers 22 technical domains with 21 unmistakable hand-drawn shape families (3-disc SQL DB, RAM cache, S3 bucket, open-ended queue, Kafka pipe, K8s pod, GPU rack, lakehouse...), paired with 294 offline brand SVG logos and 188 theme-aware vector icons.',
   '12 họ hình lõi': '12 core families', '8 họ hình mở rộng': '8 extended families',
   '12 họ hình lõi (lĩnh vực 1–9): window, gateway/LB/WAF, service/stack, db (3 đĩa SQL/search/graph/vector), cache, bucket, queue, pipe, cloud, monitor và ai.':
     '12 core families (domains 1–9): window, gateway/LB/WAF, service/stack, db (3-disc SQL/search/graph/vector), cache, bucket, queue, pipe, cloud, monitor, and ai.',
   '8 họ hình mở rộng (lĩnh vực 10–17): rack/GPU, net (router/switch/VPN/NAT), EIP patterns, repo (Git/CI-CD/flag), lakehouse/BI, ledger/WAL, CNCF cluster và realtime bus.':
     '8 extended families (domains 10–17): rack/GPU, net (router/switch/VPN/NAT), EIP patterns, repo (Git/CI-CD/flag), lakehouse/BI, ledger/WAL, CNCF cluster, and realtime bus.',
-  '3 phong cách (sketch · clean · blueprint)': '3 styles (sketch · clean · blueprint)',
-  '5 bảng màu WCAG (default · warm · slate · ocean · pastel)': '5 WCAG palettes (default · warm · slate · ocean · pastel)',
+  '8 phong cách, chọn bằng mắt': '8 styles, picked by eye',
+  'vẽ cùng một hình theo bốn phong cách trên một ảnh.': 'draws the same figure in four styles on one picture.',
+  ': vùng gạch chéo, icon có màu.': ': hatched zones, colored icons.',
+  ': khối pastel, mỗi vai trò một màu.': ': pastel blocks, one hue per role.',
+  'hợp slide/RFC,': 'suits slides and RFCs,',
+  'hợp sơ đồ góc vuông.': 'suits right-angled schematics.',
+  '13 bảng màu WCAG': '13 WCAG palettes',
+  'Đổi sắc thái thương hiệu bằng': 'Match your brand with',
+  '(hoặc file JSON riêng), tự đảm bảo độ tương phản cả nền sáng lẫn nền tối mà không cần sửa spec.': '(or your own JSON file); contrast holds in light and dark without touching the spec.',
   'Bố cục tương đối, đầu nối & CLI DX': 'Relative layout, connectors & CLI DX',
   'Database và công cụ': 'Databases and tools',
   '39 dịch vụ AWS: tính toán, lưu trữ, CSDL, mạng, bảo mật. Luôn ghi tên sản phẩm làm nhãn dưới icon.':
@@ -1796,7 +1833,7 @@ const DICH = {
     '29 Google Cloud services: Compute, GKE, BigQuery, Pub/Sub, Spanner. The product name is always the label.',
   'Logo PostgreSQL, MySQL, Cassandra, Elasticsearch, Redis, Neo4j, Kafka, Kubernetes, Terraform. Luôn ghi tên sản phẩm làm nhãn dưới icon.':
     'Logos of PostgreSQL, MySQL, Cassandra, Elasticsearch, Redis, Neo4j, Kafka, Kubernetes, Terraform. The product name is always the label.',
-  '- xem đủ 258 preset bằng': '- list all 258 presets with ',
+  '- xem đủ 414 preset bằng': '- list all 414 presets with ',
   /* so sánh */
   'Cùng một skill, bốn model, tám đề': 'One skill, four models, eight cases',
   'Cách khách quan nhất để đánh giá một skill vẽ hình: bốn model AI vẽ cùng tám đề, mỗi ô đúng một lần, không chỉnh tay. Bấm vào hình để xem cỡ gốc, bật chế độ tối để kiểm tra mọi hình đều sống được trong tối.':

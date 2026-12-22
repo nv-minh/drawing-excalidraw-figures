@@ -2,7 +2,7 @@
 
 Pure Python 3.11+ stdlib only (zero external dependencies).
 Every emitted stroke/shape uses canonical theme tokens (via `ve_core.mau`/`nen`),
-so `T.audit(svg)` always returns `[]` across all 12 palettes and Light/Dark modes.
+so `T.audit(svg)` always returns `[]` across all 13 palettes and Light/Dark modes.
 
 Three unmistakable provider visual idioms (distinguishable even without text or logos):
   - **AWS** (`provider="aws"`): Iconic service silhouettes (bucket + bail handle for S3,
@@ -1220,15 +1220,33 @@ def _hatch_tile(e: dict, ctx: dict, *, pid: str, label: str, icon: str | None, g
     if style != 'none':
         out += _tile_icon(pid, icon, x + w / 2, y + h / 2, min(w, h), c, style, ctx,
                           glyph=glyph, family=family, own_icon=own_icon)
-    size, below = e.get('size', 16), 7
+    size, pad, names = e.get('size', 16), 7, []
     for part, txt, sz, col in (('lab', label, size, e.get('textColor', 'ink')),
                                ('sub', e.get('sub'), max(12, size - 3), e.get('subColor', 'muted'))):
         if txt:
-            out.append({'t': 'text', 'id': f'{pid}~{part}', 'x': round(x + w / 2, 2), 'y': round(y + h + below, 2),
-                        'align': 'center', 'text': str(txt), 'size': sz, 'color': col})
-            below += round((str(txt).count('\n') + 1) * sz * 1.35) + 2
-    anc['padB'] = below if below > 7 else 0
-    return out
+            names.append({'t': 'text', 'id': f'{pid}~{part}', 'x': round(x + w / 2, 2), 'y': round(y + h + pad, 2),
+                          'align': 'center', 'text': str(txt), 'size': sz, 'color': col})
+            pad += round((str(txt).count('\n') + 1) * sz * 1.35) + 2
+    above = e.get('labelPos') == 'above'
+    for name in names if above else ():
+        name['y'] = round(name['y'] - h - pad - 5, 2)       # the same block, moved over the tile
+    anc['_hatch_name'] = 'padT' if above else 'padB'
+    anc[anc['_hatch_name']] = pad if names else 0
+    return out + names
+
+
+def clear_tile_tags(kids: list[dict], tags: list[dict]) -> None:
+    """Keep the name of a hatched tile, and the arrows that reach it, clear of its tags."""
+    anc = next((c for c in kids if '_hatch_name' in c), None)
+    if anc is None or not tags:
+        return
+    over = {'padT': anc['y'] - min(t['y'] for t in tags), 'padB': max(t['y'] + t['h'] for t in tags) - anc['y'] - anc['h']}
+    for side, sign in (('padT', -1), ('padB', 1)):
+        gap = max(0, over[side])
+        anc[side] = anc.get(side, 0) + gap
+        for c in kids if side == anc['_hatch_name'] else ():
+            if str(c.get('id')).endswith(('~lab', '~sub')):
+                c['y'] = round(c['y'] + sign * gap, 2)
 
 
 def render_node_variant(

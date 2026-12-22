@@ -3506,7 +3506,7 @@ def _hatched(c: dict, *, zone: bool) -> dict:
     fill = resolve_color_token(c.get('fill')) if c.get('fill') else None
     if f'fill-{fill}' not in NEN or c.get('fillStyle') == 'solid':
         return c
-    if 'fillStyle' not in c and not zone and (c.get('chart') or _short_side(c) < HACH_HEP):
+    if 'fillStyle' not in c and not zone and (c.get('chart') or _short_side(c) < HACH_HEP and not c.get('_body')):
         return c
     look = {'sharp': True} if zone and c.get('t') == 'box' else {}
     return {**look, 'fillStyle': 'hachure', '_hatch': True, **c}
@@ -3588,6 +3588,10 @@ def _tag_v7_fx(kids: list[dict], e_work: dict, active: RenderContext) -> list[di
         for idx in _hatch_parts(e_work, kids, body_idxs):       # leave out what a macro writes by default
             part = {k: v for k, v in kids[idx].items() if (k, v) not in (('fillStyle', 'solid'), ('weight', 1))}
             kids[idx] = _hatched({**part, **asked}, zone=is_container)
+    elif e_work.get('fillStyle'):
+        for idx in _hatch_parts(e_work, kids, body_idxs):
+            if kids[idx].get('fill'):
+                kids[idx] = {**kids[idx], 'fillStyle': e_work['fillStyle']}
 
     if explicit_fw or fp in ('technical', 'editorial', 'mono-tech'):
         for idx, c in enumerate(kids):
@@ -4034,13 +4038,15 @@ def _apply_role_colors(els: list, *, hatch: bool) -> list:
 
 
 def _role_legend_items(els: list) -> list[tuple[dict, tuple]]:
-    """`(legend item, dedupe key)` per category in use; empty when a legend would explain nothing."""
+    """`(legend item, dedupe key)` per hue that stands for a category; empty when a legend would explain nothing."""
     flat = list(_iter_spec_dicts(els))
-    hues = role_hues(flat)
-    if len(hues) < 2 or any(e.get('t') == 'legend' for e in flat):
+    labels: dict[str, list[str]] = {}
+    for label, hue in role_hues(flat).values():
+        labels.setdefault(hue, []).append(label)
+    if len(labels) < 2 or any(e.get('t') == 'legend' for e in flat):
         return []
-    return [({'kind': 'box', 'color': hue, 'fill': hue if hue in ACCENT else 'soft', 'text': label}, ('c', key))
-            for key, (label, hue) in hues.items()]
+    return [({'kind': 'box', 'color': hue, 'fill': hue if hue in ACCENT else 'soft', 'text': ', '.join(names)}, ('c', hue))
+            for hue, names in labels.items()]
 
 
 def _build_header_els(header_cfg, bbox: tuple[float, float, float, float]) -> list[dict]:
@@ -4331,7 +4337,9 @@ def bung(els, *, ctx: RenderContext | None = None):
                                          'w': max(1.0, bx1 - bx0), 'h': max(1.0, by1 - by0), 'under': True})
                     bb = _body_box_of(kids, e_work)
                     if has_tags:
-                        kids.extend(VLAY.build_component_tags(e_work, bb, ACCENT))
+                        tags = VLAY.build_component_tags(e_work, bb, ACCENT)
+                        VCLD.clear_tile_tags(kids, tags)
+                        kids.extend(tags)
                     if t not in ('service', 'k8s'):
                         rep_u, rep_o = _build_replicas_els(e_work, bb, kids)
                         if rep_u:
@@ -4594,6 +4602,25 @@ def _hachure_ro(e, o):
     return None
 
 
+def _toward_corner(s, side, at, corner, far):
+    """Where a corner route leaves shape `s`.
+
+    A side pinned for one look can face away from the corner in another, where shapes have other sizes. The leg would
+    then run back over `s`: leave from the side that faces the corner, or straight toward `far` when `s` spans it.
+    """
+    p = mep(s, side, at)
+    k = 0 if side in ('left', 'right') else 1
+    ahead = corner[k] - p[k] if side in ('right', 'bottom') else p[k] - corner[k]
+    if ahead >= 0:
+        return p
+    lo, size = (s['x'], s['w']) if k == 0 else (s['y'], s['h'])
+    if lo < corner[k] < lo + size:
+        before = far[1 - k] < p[1 - k]
+        facing = ('top' if before else 'bottom') if k == 0 else ('left' if before else 'right')
+        return mep(s, facing, (corner[k] - lo) / size)
+    return mep(s, {'left': 'right', 'right': 'left', 'top': 'bottom', 'bottom': 'top'}[side], at)
+
+
 def _duong(e, a, b, than=None, *, existing_segments=None, hinh=None):
     """Points of a `from`/`to` arrow between shapes a and b, and whether its corners must stay sharp."""
     if e['from'] == e['to']:
@@ -4626,6 +4653,13 @@ def _duong(e, a, b, than=None, *, existing_segments=None, hinh=None):
         p2, q2 = lui(p, q), lui(q, p)
         return VCONN.cubic_spline_points(p2, q2, eff_fs, eff_ts, tension=e.get('tension', 0.45)), True
     if r in ('hv', 'vh', 'hvh', 'vhv'):
+        first, last = (('left', 'right'), ('top', 'bottom')) if r == 'hv' else (('top', 'bottom'), ('left', 'right'))
+        if r in ('hv', 'vh') and eff_fs in first and eff_ts in last:
+            corner = (q[0], p[1]) if r == 'hv' else (p[0], q[1])
+            p, q = (_toward_corner(a, eff_fs, e.get('fromAt', .5), corner, q),
+                    _toward_corner(b, eff_ts, e.get('toAt', .5), corner, p))
+            if abs(p[0] - q[0]) < .5 or abs(p[1] - q[1]) < .5:
+                return [lui(p, q), lui(q, p)], True
         if r == 'hv':
             mid = [(q[0], p[1])]
         elif r == 'vh':
@@ -4776,7 +4810,7 @@ def dung(spec_els, *, ctx: RenderContext | None = None):
                     if e['_hatch'] == 'tile':
                         o.update(backgroundColor=c, strokeColor='transparent')
                 if o['fillStyle'] in ('hachure', 'cross-hatch') and e.get('fill') and not e.get('ghost'):
-                    u = _hachure_ro(e, o) if e.get('_hatch') != 'tile' else None
+                    u = _hachure_ro(e, o) if e.get('_hatch') != 'tile' and not e.get('_body') else None
                     if u:
                         if grps:
                             u['groupIds'] = grps

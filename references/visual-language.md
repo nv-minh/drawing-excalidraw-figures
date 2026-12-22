@@ -23,7 +23,7 @@ Keep to **≤ ~6 distinct shape families per figure**, each with one consistent 
 | Human | `person` or `user` icon | Stick figure |
 | External SaaS / CDN | `cloud` (`dashed` when external; `kind: "cdn"` for PoPs) | Cloud silhouette |
 | Observability / AI | `monitor` (`metrics` `logs` `trace` `alert`) · `ai` (`llm` `agent` `embed` `guardrail`) | Telemetry screen · sparkle/agent/vector/shield card |
-| Extended infra (8 families) | `rack` · `net` · `eip` · `repo` · `lake` · `ledger` · `cluster` · `bus` | Hardware/GPU, L2/L3 net, EIP, DevOps, lakehouse/BI, WAL/ledger, CNCF, realtime bus |
+| Extended infra | `rack` · `net` · `eip` · `repo` · `lake` · `ledger` · `cluster` · `bus` | Hardware/GPU, L2/L3 net, EIP, DevOps, lakehouse/BI, WAL/ledger, CNCF, realtime bus |
 | Boundary / VPC / Subnet / Perimeter | `frame` (`zone`, `contains`, `sub`) · `boundary` (`between`) · `callout` | Solid = real containment; dashed = logical group; pill divider = trust boundary |
 | Sequence actors & Swimlane nodes | `preset` / `kind` / `icon` directly on actor or node | Preserves component identity on lifelines and lanes |
 | Data array / page / schema / payload | `cells` (square corners) · `table` · `entity` · `code` · `doc` | Square corners = data; rounded = running code; dark `code` = real snippet |

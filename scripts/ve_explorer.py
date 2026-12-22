@@ -9,7 +9,7 @@ Provides:
     `engine.theme.audit(svg) == []`.
   - `build_interactive_html(svg_text, *, title=..., caption=..., palette=..., views=...)` —
     single-file, 100% offline Architecture Explorer with pan/zoom, instant node search and
-    highlight, Light/Dark + all 12 WCAG palettes from `ve_schema.PALETTES`, hover tooltip card,
+    highlight, Light/Dark + all 13 WCAG palettes from `ve_schema.PALETTES`, hover tooltip card,
     cross-view drill-down tabs, `ve_svg_sanitize.sanitize_svg_for_html`, and strict CSP.
   - `write_interactive_html(out_path, ..., root_dir=None)` — symlink-safe atomic write via
     `ve_fs_guard.atomic_write_text_nofollow`.
@@ -1033,7 +1033,7 @@ def build_interactive_html(
     Features:
       - Pan & zoom (mouse wheel, click-drag, zoom +/-, fit, 100%% reset)
       - Instant node search & highlight box across `<text>` and `data-ve-id` elements
-      - Light / Dark theme toggle and all 5 WCAG palettes from `ve_schema.PALETTES`
+      - Light / Dark theme toggle and all 13 WCAG palettes from `ve_schema.PALETTES`
       - Floating hover tooltip card (populated strictly via `textContent`)
       - Clickable cross-view drill-down tabs when `views: dict[str, str]` is supplied
       - Strict SVG sanitization (`ve_svg_sanitize.sanitize_svg_for_html`) and `HTML_CSP_META`

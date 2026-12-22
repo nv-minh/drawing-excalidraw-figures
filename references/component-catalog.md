@@ -1,8 +1,8 @@
-# Technical Component Catalog: 20 Domains, 21 Shape Families, 390 Presets
+# Technical Component Catalog: 22 Domains, 21 Shape Families, 414 Presets
 
-Never draw PostgreSQL, Redis, Kafka, Nginx, S3, AWS Lambda, GCP BigQuery, Azure Cosmos DB, a router, a CI/CD pipeline, a lakehouse, and a K8s Pod as identical rectangles. Every component maps to **1 of 21 hand-drawn silhouette families** (including provider-native **AWS / GCP / Azure `cloudsvc`** visual idioms) paired with **294 offline brand SVG logos** (`assets/tech-logos.json`, 125 aliases) or **188 hand-drawn vector icons** (`assets/icons.json`).
+Never draw PostgreSQL, Redis, Kafka, Nginx, S3, AWS Lambda, GCP BigQuery, Azure Cosmos DB, a router, a CI/CD pipeline, a lakehouse, and a K8s Pod as identical rectangles. Every component maps to **1 of 21 hand-drawn silhouette families** (including provider-native **AWS / GCP / Azure `cloudsvc`** visual idioms) paired with **294 offline brand SVG logos** (`assets/tech-logos.json`, 125 aliases for logos) or **188 hand-drawn vector icons** (`assets/icons.json`).
 
-Live CLI catalogs: `python3 scripts/ve.py --presets` (390 presets) · `python3 scripts/ve.py --icons`.
+Live CLI catalogs: `python3 scripts/ve.py --presets` (414 presets) · `python3 scripts/ve.py --icons`.
 
 ## Usage Rules
 
@@ -11,7 +11,7 @@ Live CLI catalogs: `python3 scripts/ve.py --presets` (390 presets) · `python3 s
 - **Keep ≤ ~6 shape families per figure** so the diagram scans cleanly.
 - **Type `sequence` actors and `swimlane` nodes** using `preset`, `kind`, or `icon`.
 
-## The 17 Domains (258 Presets)
+## The 22 Domains (414 Presets)
 
 ### 1. Clients & Entry Points (14)
 | Component | Macro / `kind` | Silhouette | Presets |

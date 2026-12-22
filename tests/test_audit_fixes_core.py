@@ -507,12 +507,12 @@ class TestCiAndDocsConsistency:
 
     def test_docs_and_comments_consistency(self):
         ve_src = (ROOT / 'scripts' / 've.py').read_text(encoding='utf-8')
-        assert '17-domain technical presets' in ve_src
-        assert '15-domain technical presets' not in ve_src
+        assert '22-domain technical presets' in ve_src
+        assert '17-domain technical presets' not in ve_src
 
         vc_src = (ROOT / 'scripts' / 've_components.py').read_text(encoding='utf-8')
-        assert '17-Domain PRESETS Registry' in vc_src
-        assert '10-Domain PRESETS Registry' not in vc_src
+        assert '22-Domain PRESETS Registry' in vc_src
+        assert '17-Domain PRESETS Registry' not in vc_src
 
         spec_md = (ROOT / 'references' / 'spec.md').read_text(encoding='utf-8')
         assert '`composite` | `history`' not in spec_md

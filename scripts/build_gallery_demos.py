@@ -1,14 +1,13 @@
 #!/usr/bin/env python3
-"""Build lightweight interactive gallery SVGs (3 showcase demos × 3 rendering styles).
+"""Build lightweight interactive gallery SVGs (3 showcase demos × 8 rendering styles).
 
 Our exported SVGs color every stroke, fill, and text node with CSS custom properties
-(`var(--paper)`, `var(--l4)`, `var(--fill-l4)`, ...). Because of that, all 5 color
-palettes (`default`, `warm`, `slate`, `ocean`, `pastel`) × 2 themes (`light`, `dark`)
-work instantaneously in pure CSS on the exact same inline SVG. Only the 3 rendering
-styles (`sketch`, `clean`, `blueprint`) change vector geometry/roughness/fonts.
+(`var(--paper)`, `var(--l4)`, `var(--fill-l4)`, ...). Because of that, every palette in
+light and dark works in pure CSS on the same inline SVG. Only the rendering style changes
+geometry, roughness, and fonts.
 
-This script renders 3 diverse showcase examples across all 3 styles in a single warm
-Playwright Chromium session and writes 9 compact, theme-audited SVGs into:
+This script renders 3 diverse showcase examples across all 8 styles in a single warm
+Playwright Chromium session and writes compact, theme-audited SVGs into:
 
     docs/images/interactive/<slug>-<style>.svg
 
@@ -38,7 +37,7 @@ import ve  # noqa: E402
 import ve_render  # noqa: E402
 
 OUT_DIR = ROOT / 'docs' / 'images' / 'interactive'
-STYLES: tuple[str, ...] = ('sketch', 'clean', 'blueprint')
+STYLES: tuple[str, ...] = tuple(ve.STYLE_PRESETS)
 
 DEMOS: tuple[dict[str, str], ...] = (
     {
@@ -95,10 +94,8 @@ def namespace_svg_ids(svg: str, prefix: str) -> str:
 
 
 def compact_svg(svg: str) -> str:
-    """Strip harmless empty metadata/mask tags and surrounding whitespace."""
-    out = svg.replace('<metadata></metadata>', '')
-    out = out.replace('<mask></mask>', '')
-    return out.strip()
+    """Strip what the page does not use: empty tags, the ids that tie parts to a spec, and surrounding whitespace."""
+    return re.sub(r'<(metadata|mask)(?: />|></\1>)| data-ve-id="[^"]*"', '', svg).strip()
 
 
 def expected_filenames(demos=DEMOS, styles=STYLES) -> list[str]:
@@ -150,8 +147,7 @@ def build_all(
                             svg_only=True,
                             base_dir=spec_path.parent,
                         )
-                        # Always use each style's native corner radius for the showcase
-                        # so sketch (0), clean (10), and blueprint (4) look unmistakably distinct.
+                        # Always use each style's native corner radius, so the styles look distinct.
                         ctx = ctx.copy(
                             elbow_radius=ve.STYLE_PRESETS[style]['elbow_radius'],
                             standalone_svg=False,

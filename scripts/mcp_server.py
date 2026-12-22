@@ -13,7 +13,7 @@ JSON-RPC protocol frames.
 
 Exposed MCP tools (10):
   1. `validate_spec`     — schema + build + static geometric lint (zero Chromium)
-  2. `search_presets`    — search all 390 presets (+150 aliases), 294 brand logos, 188 icons, 21 families (with provider & category filters)
+  2. `search_presets`    — search all 414 presets (+177 aliases), 294 brand logos, 188 icons, 21 families (with provider & category filters)
   3. `import_source`     — convert Mermaid (9 types) / Compose / SQL / K8s / GHA / Prisma / OpenAPI / Terraform / OTel / Excalidraw / Draw.io / DOT / DBML to spec JSON
   4. `render_diagram`    — warm daemon-backed (with direct fallback) render to .excalidraw, .svg, PNGs, optional images & audit_visual
   5. `autofix_spec`      — iteratively auto-repair geometric lint warnings without Chromium
@@ -155,7 +155,7 @@ TOOLS: list[dict] = [
                 'out_dir': {'type': 'string', 'description': 'Output directory (defaults to temp dir).'},
                 'name': {'type': 'string', 'default': 'figure', 'description': 'Output filename stem.'},
                 'style': {'type': 'string', 'enum': list(STYLES), 'description': 'Visual style override.'},
-                'palette': {'description': 'Palette name (12 WCAG palettes) or custom object.', 'oneOf': [{'type': 'string'}, {'type': 'object'}]},
+                'palette': {'description': 'Palette name (13 WCAG palettes) or custom object.', 'oneOf': [{'type': 'string'}, {'type': 'object'}]},
                 'color_mode': {'type': 'string', 'enum': list(VS.VALID_COLOR_MODES), 'description': 'Semantic coloring mode.'},
                 'canvas_bg': {'type': 'string', 'enum': list(VS.VALID_CANVAS_BGS), 'description': 'Canvas background pattern.'},
                 'variant': {'type': 'string', 'enum': list(VS.VALID_VARIANTS), 'description': 'Default node display variant.'},

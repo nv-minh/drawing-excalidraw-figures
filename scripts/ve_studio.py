@@ -1,24 +1,24 @@
 """Zero-dependency Live Preview Studio v3 for `scripts/ve.py --studio`.
 
 Runs a local `http.server.ThreadingHTTPServer` bound to `127.0.0.1` serving:
-  - `GET /`               Self-contained Studio v3 HTML UI: Light / Dark / Split side-by-side
-                          view mode using exact `engine/theme.py` CSS tokens, style & palette
-                          pickers, synchronized pan/zoom, click-to-jump SVG hit overlay,
-                          direct drag-to-move & corner resize handles (`nw`/`ne`/`sw`/`se`)
-                          with live delta/`W×H` badge & undo stack, Floating Quick Inspector
-                          for live shape properties, 1-click Auto-Fix button with toast,
-                          New from Template / Code Import modal, searchable preset picker
-                          (258 presets + 85 aliases), expandable lint panel, SVG/Excalidraw/JSON
-                          downloads, and live JSON editor with Save.
+  - `GET /`               Self-contained Studio v3 HTML UI: Light / Dark / Split view with the exact
+                          `engine/theme.py` tokens, style & palette pickers (kept in the spec), pan/zoom,
+                          click-to-jump SVG hit overlay, drag to move, corner handles to resize, edge dots
+                          to connect two shapes, undo/redo, an inspector for label, color, fill style and
+                          size, 1-click Auto-Fix, template / code import modal, searchable preset picker
+                          (414 presets + 177 aliases), lint panel, PNG/SVG/Excalidraw/JSON downloads,
+                          and a live JSON editor with Save.
   - `GET /api/state`      Current render state snapshot JSON (including `node_map`).
   - `GET /api/spec`       Current spec JSON.
-  - `GET /api/presets`    Search 258 technical presets & 85 aliases (`?q=...&domain=...&limit=...`).
-  - `GET /api/templates`  List all 45 built-in `examples/*.json` templates or fetch one (`?name=<slug>`).
+  - `GET /api/presets`    Search the presets & aliases (`?q=...&domain=...&limit=...`).
+  - `GET /api/templates`  List the built-in `examples/*.json` templates or fetch one (`?name=<slug>`).
   - `POST /api/render`    Update `style`, `palette`, or ad-hoc `spec` JSON and re-render.
   - `POST /api/move`      Move/resize a spec element by `(dx, dy, w?, h?)` and return updated JSON + SVG.
-  - `POST /api/update_item` Update allowlisted shape properties (`label`, `t`, `sub`, `c`, `fill`, `dashed`, `icon`, `w`, `h`).
+  - `POST /api/connect`   Add an arrow between two shapes.
+  - `POST /api/update_item` Update allowlisted shape properties (`_ALLOWED_ITEM_PATCH_KEYS`).
+  - `POST /api/png`       The figure as a PNG at twice its size, in `theme` light or dark.
   - `POST /api/autofix`   Run `ve_autofix.autofix_spec` on the active spec and re-render.
-  - `POST /api/import`    Convert Mermaid/Compose/SQL/K8s/GHA/Prisma/OpenAPI/Terraform into live spec.
+  - `POST /api/import`    Convert Mermaid, SQL, Terraform, draw.io and the other import formats into a live spec.
   - `POST /api/save`      Write the current spec back to the launched JSON spec file on disk.
   - `GET /events`         Server-Sent Events stream pushing version updates on file changes.
   - `GET /fonts/<f>`      Local repo WOFF2 fonts (`Patrick Hand`, `Nunito`, `IBM Plex Mono`).
@@ -175,6 +175,9 @@ def _scan_spec_id_lines(spec: dict, spec_text: str | None = None) -> dict[str, i
     return line_by_full
 
 
+_EXPORT_MARGIN = 10.0       # what Excalidraw leaves around an exported scene
+
+
 def _scene_origin_from_elements(els: list[dict]) -> tuple[float, float]:
     """Compute top-left `(min_x, min_y)` of non-deleted Excalidraw scene elements."""
     min_x = float('inf')
@@ -191,6 +194,19 @@ def _scene_origin_from_elements(els: list[dict]) -> tuple[float, float]:
     if not math.isfinite(min_x) or not math.isfinite(min_y):
         return 0.0, 0.0
     return min_x, min_y
+
+
+def _drawn_fill_styles(els: list[dict]) -> dict[str, str]:
+    """`{shape id: fill style of its largest filled part}` as drawn; a shape without any fill is left out."""
+    largest: dict[str, tuple[float, str]] = {}
+    for el in els:
+        eid = str(el.get('id') or '')
+        if el.get('backgroundColor') in (None, 'transparent') or eid.endswith('~hach~paper'):
+            continue
+        shape, area = eid.split('~')[0], (el.get('width') or 0) * (el.get('height') or 0)
+        if area > largest.get(shape, (0, ''))[0]:
+            largest[shape] = (area, str(el.get('fillStyle') or 'solid'))
+    return {shape: look for shape, (_, look) in largest.items()}
 
 
 def build_node_map(
@@ -215,6 +231,7 @@ def build_node_map(
     active_ctx = ctx if ctx is not None else RenderContext.from_spec(spec)
     sk, raw, hinh, _lint_arrows, _goc = _vc.dung(spec_els, ctx=active_ctx)
     conv = _vl._synth_conv(sk, raw)
+    fill_styles = _drawn_fill_styles(conv)
 
     exca_els = (excalidraw_doc.get('elements') if isinstance(excalidraw_doc, dict) else None) or []
     origin_x, origin_y = _scene_origin_from_elements(exca_els if exca_els else conv)
@@ -281,8 +298,8 @@ def build_node_map(
             'y': round(by, 2),
             'w': round(max(bw, 8.0), 2),
             'h': round(max(bh, 8.0), 2),
-            'svgX': round(bx - origin_x + 16.0, 2),
-            'svgY': round(by - origin_y + 16.0, 2),
+            'svgX': round(bx - origin_x + _EXPORT_MARGIN, 2),
+            'svgY': round(by - origin_y + _EXPORT_MARGIN, 2),
             'line': int(line_map.get(fid, 0)),
             't': t,
             'kind': kind,
@@ -290,6 +307,7 @@ def build_node_map(
             'sub': str(item.get('sub') or ''),
             'c': str(item.get('color') or ''),
             'fill': str(item.get('fill') or ''),
+            'fillStyle': fill_styles.get(fid, ''),
             'dashed': bool(item.get('dashed', False)),
             'icon': str(item.get('icon') or item.get('logo') or ''),
             'movable': bool(is_movable),
@@ -392,7 +410,7 @@ def search_presets_catalog(query: str = '', *, domain: str = '', provider: str =
 
 # ───────────────────────── Studio v3 Item Patch, Templates & Import Helpers ─────────────────────────
 _ALLOWED_ITEM_PATCH_KEYS = frozenset({
-    'label', 'text', 't', 'sub', 'c', 'color', 'fill', 'dashed', 'icon', 'w', 'h',
+    'label', 'text', 't', 'sub', 'c', 'color', 'fill', 'fillStyle', 'dashed', 'icon', 'w', 'h',
     'variant', 'shadow',
 })
 _COLOR_TOKEN_ALIASES: dict[str, str] = {
@@ -531,8 +549,11 @@ def apply_item_patch(
         if ck not in patch:
             continue
         val = patch[ck]
+        follows = 'fill' not in patch and _vc.resolve_color_token(item.get('fill')) in _vc.ACCENT      # a coloured fill goes with the outline
         if val is None or (isinstance(val, str) and val.strip() == ''):
             item.pop('color', None)
+            if follows:
+                item.pop('fill')
         else:
             if not isinstance(val, str):
                 raise ValueError(f'{ck} must be a string color token')
@@ -541,6 +562,8 @@ def apply_item_patch(
             if norm_tok not in _VALID_COLOR_TOKENS:
                 raise ValueError(f"Invalid color token: '{val}'")
             item['color'] = norm_tok
+            if follows:
+                item['fill'] = norm_tok if norm_tok in _VALID_FILL_TOKENS else 'soft'
         if 'color' not in updated_fields:
             updated_fields.append('color')
 
@@ -558,6 +581,18 @@ def apply_item_patch(
                 raise ValueError(f"Invalid fill token: '{val}'")
             item['fill'] = norm_tok
         updated_fields.append('fill')
+
+    # Fill style: solid / hachure / cross-hatch; None hands the whole fill back to the style of the figure
+    if 'fillStyle' in patch:
+        val = patch['fillStyle']
+        if val is None:
+            item.pop('fillStyle', None)
+            item.pop('fill', None)
+        elif val in VS.VALID_FILL_STYLES:
+            item['fillStyle'] = val
+        else:
+            raise ValueError(f"Invalid fillStyle: '{val}'. Use: {', '.join(VS.VALID_FILL_STYLES)}")
+        updated_fields.append('fillStyle')
 
     # Dashed
     if 'dashed' in patch:
@@ -877,6 +912,7 @@ class StudioController:
         max_sse_subscribers: int = MAX_SSE_SUBSCRIBERS,
     ):
         self._lock = threading.RLock()
+        self._png_lock = threading.Lock()       # one extra Chromium at a time
         self._sub_lock = threading.Lock()
         self._subscribers: list[queue.Queue] = []
         self._max_sse_subscribers = max(1, int(max_sse_subscribers))
@@ -923,21 +959,12 @@ class StudioController:
             self._tmp_dir.cleanup()
             raise TypeError(f'spec_source must be a path or dict, got {type(spec_source).__name__}')
 
-        self._style = style or (self._spec.get('style') if isinstance(self._spec, dict) else None) or 'sketch'
-        if self._style not in STYLES:
-            self._style = 'sketch'
-
-        self._palette_explicit = palette is not None
-        raw_pal = palette if palette is not None else (
-            self._spec.get('palette') if isinstance(self._spec, dict) else None
-        )
-        self._palette_name = 'default'
-        self._palette_dict = _vc.default_palette()
-        if raw_pal:
+        # Picked outside the spec (CLI flag or API); None leaves the choice to the spec and its style
+        self._style_pick: str | None = style if style in STYLES else None
+        self._palette_pick: dict | None = None
+        if palette:
             try:
-                loaded = VS.load_palette(self._resolve_palette_arg(raw_pal), _vc.chet)
-                self._palette_dict = loaded
-                self._palette_name = loaded.get('name', 'default')
+                self._palette_pick = VS.load_palette(self._resolve_palette_arg(palette), _vc.chet)
             except Loi:
                 pass
 
@@ -946,9 +973,9 @@ class StudioController:
             'version': 0,
             'ok': True,
             'name': self._name,
-            'style': self._style,
-            'palette': self._palette_name,
-            'paletteCss': _studio_palette_css(self._palette_dict),
+            'style': self._style_pick or 'sketch',
+            'palette': 'default',
+            'paletteCss': '',
             'width': 0.0,
             'height': 0.0,
             'smallestText': 0.0,
@@ -1021,8 +1048,8 @@ class StudioController:
         parsed = json.loads(raw_text)
         return parsed, raw_text
 
-    def _build_ctx(self, spec_dict: dict, style: str, palette_dict: dict) -> RenderContext:
-        cli_flags = {'--style': style}
+    def _build_ctx(self, spec_dict: dict, style: str | None, palette_dict: dict | None) -> RenderContext:
+        cli_flags = {'--style': style} if style else {}
         if self._target:
             cli_flags['--target'] = self._target
         return RenderContext.from_spec(
@@ -1161,23 +1188,14 @@ class StudioController:
             if reload_disk and self._spec_path is not None:
                 try:
                     self._spec, self._spec_text = self._load_spec_from_disk()
-                    if (
-                        not self._palette_explicit
-                        and isinstance(self._spec, dict)
-                        and self._spec.get('palette')
-                    ):
-                        try:
-                            loaded = VS.load_palette(
-                                self._resolve_palette_arg(self._spec['palette']), _vc.chet
-                            )
-                            self._palette_dict = loaded
-                            self._palette_name = loaded.get('name', 'default')
-                        except Loi:
-                            pass
                 except (Exception, SystemExit) as exc:
                     msg = str(exc)[2:] if isinstance(exc, Loi) and str(exc).startswith('✗ ') else str(exc)
                     load_err = f'failed to load {self._spec_path.name}: {msg}'
             elif spec is not None:
+                if spec.get('style') != self._spec.get('style'):            # written into the spec after it was picked
+                    self._style_pick = None
+                if spec.get('palette') != self._spec.get('palette'):
+                    self._palette_pick = None
                 self._spec = copy.deepcopy(spec)
                 self._spec_text = (
                     spec_text
@@ -1188,22 +1206,18 @@ class StudioController:
             if style is not None:
                 if style not in STYLES:
                     raise ValueError(f"style '{style}' is not valid. Use: {' '.join(STYLES)}")
-                self._style = style
+                self._style_pick = style
 
             if palette is not None:
-                try:
-                    loaded = VS.load_palette(self._resolve_palette_arg(palette), _vc.chet)
+                try:        # an empty palette takes the pick back: the spec and its style decide again
+                    self._palette_pick = VS.load_palette(self._resolve_palette_arg(palette), _vc.chet) if palette else None
                 except Loi as exc:
                     raise ValueError(str(exc).lstrip('✗ ')) from exc
-                self._palette_dict = loaded
-                self._palette_name = loaded.get('name', 'default')
-                self._palette_explicit = True
 
             cur_spec = copy.deepcopy(self._spec)
             cur_spec_text = self._spec_text
-            cur_style = self._style
-            cur_pal_dict = copy.deepcopy(self._palette_dict)
-            cur_pal_name = self._palette_name
+            cur_style = self._style_pick
+            cur_pal_dict = copy.deepcopy(self._palette_pick)
 
         updated_at = datetime.datetime.now(datetime.timezone.utc).isoformat(timespec='seconds')
         ctx_built: RenderContext | None = None
@@ -1274,15 +1288,16 @@ class StudioController:
         if not svg_str and self._dry_run:
             svg_str = _placeholder_dry_run_svg(self._name, int(rec.get('elements', 0)), bool(rec.get('ok')))
 
+        shown_pal = ctx_built.palette if ctx_built else (cur_pal_dict or _vc.default_palette())
         with self._lock:
             self._version += 1
             snapshot = {
                 'version': self._version,
                 'ok': bool(rec.get('ok')),
                 'name': self._name,
-                'style': cur_style,
-                'palette': cur_pal_name,
-                'paletteCss': _studio_palette_css(cur_pal_dict),
+                'style': ctx_built.style if ctx_built else (cur_style or 'sketch'),
+                'palette': shown_pal.get('name', 'default'),
+                'paletteCss': _studio_palette_css(shown_pal),
                 'width': float(rec.get('width', 0.0) or 0.0),
                 'height': float(rec.get('height', 0.0) or 0.0),
                 'smallestText': float(rec.get('smallestText', 0.0) or 0.0),
@@ -1340,6 +1355,9 @@ class StudioController:
     def update_item(self, item_id: str, patch: dict) -> dict:
         """Apply an allowlisted property patch to `item_id`, re-render, and return snapshot + JSON."""
         with self._lock:
+            info = self._state['node_map'].get(item_id) or {}
+            if isinstance(patch, dict) and patch.get('fillStyle') and 'fill' not in patch and not info.get('fillStyle'):
+                patch = {**patch, 'fill': patch.get('c') or patch.get('color') or info.get('c') or 'soft'}
             updated_spec, updated_fields = apply_item_patch(
                 self._spec, item_id, patch, libs=self._libs
             )
@@ -1353,14 +1371,51 @@ class StudioController:
         snap['updated'] = {'id': item_id, 'fields': updated_fields}
         return snap
 
+    def connect(self, start: str, end: str) -> dict:
+        """Add an arrow from shape `start` to shape `end`, re-render, and return snapshot + JSON + the id of the arrow."""
+        with self._lock:
+            for shape in (start, end):
+                if shape not in self._state['node_map']:
+                    raise LookupError(f"Unknown item id: '{shape}'")
+            if start == end:
+                raise ValueError('An arrow needs two different shapes')
+            spec = copy.deepcopy(self._spec)
+            els = next(spec[k] for k in VSYNC._SPEC_LIST_KEYS if isinstance(spec.get(k), list))
+            base, n = f'{start}-{end}', 1
+            while VSYNC.find_spec_item(spec, arrow_id := base if n == 1 else f'{base}-{n}')[0] is not None:
+                n += 1
+            arrow = {'t': 'arrow', 'id': arrow_id, 'from': start, 'to': end}
+            if not spec.get('layout'):          # an automatic layout routes its own arrows
+                arrow['route'] = 'auto'
+            els.append(arrow)
+            text = json.dumps(spec, ensure_ascii=False, indent=2)
+        snap = self.render_now(spec=spec, spec_text=text)
+        return {**snap, 'spec': spec, 'specText': text, 'connected': arrow_id}
+
+    def png(self, theme: str) -> bytes:
+        """The figure on screen as a 2x PNG in `theme` (`light` or `dark`), as `ve.py --scale 2` writes it."""
+        if theme not in ('light', 'dark'):
+            raise ValueError(f"theme must be light or dark, got '{theme}'")
+        if self._dry_run or self._custom_renderer is not None:
+            raise ValueError('PNG needs Chromium: start the Studio without --dry-run')
+        with self._lock:
+            spec, style, pal = copy.deepcopy(self._spec), self._style_pick, copy.deepcopy(self._palette_pick)
+        with self._png_lock, tempfile.TemporaryDirectory(prefix='ve-studio-png-') as tmp:
+            rec = _vr.render_spec(spec, tmp, name='figure', ctx=self._build_ctx(spec, style, pal).copy(svg_only=False, scale=2.0),
+                                  base_dir=self._base_dir, root_dir=self._base_dir, lang=self._lang, engine_fn=self._engine_fn)
+            path = (rec.get('outputs') or {}).get(f'{theme}Png')
+            if not path:
+                raise ValueError('; '.join(rec.get('errors') or ['the figure could not be rendered']))
+            return pathlib.Path(path).read_bytes()
+
     def autofix_current_spec(self, *, aggressive: bool = False, max_rounds: int = 4) -> dict:
         """Run `ve_autofix.autofix_spec` on the active spec, re-render if changed, and return summary."""
         eff_rounds = max(1, min(8, int(max_rounds)))
         with self._lock:
             cur_spec = copy.deepcopy(self._spec)
             cur_spec_text = self._spec_text
-            cur_style = self._style
-            cur_pal_dict = copy.deepcopy(self._palette_dict)
+            cur_style = self._style_pick
+            cur_pal_dict = copy.deepcopy(self._palette_pick)
 
         # Ensure any `extends`/`palette`/`source` paths stay strictly confined before autofix reads them
         _validate_http_spec_paths(cur_spec, self._base_dir)
@@ -1652,10 +1707,17 @@ button.has-warns{border-color:var(--warn);background:var(--fill-warn)}
 .swatch:hover{transform:scale(1.1)}
 .swatch.active{border-color:var(--ink);box-shadow:0 0 0 2px var(--card),0 0 0 4px var(--l4)}
 .swatch.swatch-clear{background:linear-gradient(135deg,var(--card) 45%,var(--err) 46%,var(--err) 54%,var(--card) 55%)}
+.insp-fills{flex:1}
+.insp-fills button{flex:1;padding:3px 6px;font-size:11.5px}
+.ve-connect{fill:var(--card);stroke:var(--l4);stroke-width:2;cursor:crosshair}
+.ve-connect:hover{fill:var(--l4)}
+.ve-connect-line{stroke:var(--l4);stroke-width:2;stroke-dasharray:6 4;pointer-events:none}
+.ve-hit.target{fill:var(--l4);fill-opacity:.14;stroke:var(--l4);stroke-width:2.5}
 .insp-chk{display:inline-flex;align-items:center;gap:5px;cursor:pointer;color:var(--ink);font-size:12px;margin-left:auto}
 .insp-foot{display:flex;align-items:center;justify-content:flex-end;gap:6px;padding-top:2px}
 .studio-toast{display:none;position:fixed;right:18px;bottom:18px;z-index:60;align-items:center;gap:10px;padding:9px 13px;border-radius:9px;background:var(--pre-bg);color:var(--pre-fg);border:1px solid var(--l4);box-shadow:0 8px 24px rgba(0,0,0,.28);font-size:12.5px;max-width:460px}
 .studio-toast.show{display:flex}
+.studio-toast input{font:inherit;width:210px;padding:4px 8px;border-radius:6px;border:1px solid var(--l4);background:transparent;color:var(--pre-fg);outline:none}
 .studio-toast button{padding:3px 9px;font-size:12px;border-color:var(--l4);background:transparent;color:var(--pre-fg)}
 .studio-toast button:hover{background:var(--l4);color:var(--chip-fg)}
 .modal-backdrop{display:none;position:fixed;inset:0;z-index:70;background:var(--overlay);align-items:center;justify-content:center;padding:20px}
@@ -1705,20 +1767,26 @@ button.has-warns{border-color:var(--warn);background:var(--fill-warn)}
       <button id="btn-mode-split" data-theme-mode="split" title="Side-by-side Light and Dark view">Split</button>
     </div>
     <label class="ctrl">Style <select id="sel-style">__STYLE_OPTS__</select></label>
-    <label class="ctrl">Palette <select id="sel-palette">__PAL_OPTS__</select></label>
+    <label class="ctrl">Palette <select id="sel-palette"><option value="">from style</option>__PAL_OPTS__</select></label>
     <span class="sep"></span>
     <button id="btn-lint" class="pill ok" title="Show lint errors and warnings">✓ OK</button>
     <button id="btn-autofix" title="Auto-fix geometric lint warnings (Shift+click for aggressive)">Auto-Fix<span class="badge-cnt" id="autofix-badge" style="display:none">0</span></button>
     <span class="meta" id="fig-meta"></span>
     <span class="spacer"></span>
-    <button id="btn-new-import" title="Load a built-in template or import Mermaid / SQL / K8s / Compose / Terraform">New / Import</button>
+    <button id="btn-new-import" title="Load a built-in template or import code (Mermaid, SQL, Kubernetes, draw.io, ...)">New / Import</button>
     <button id="btn-presets" title="Search & insert presets (Ctrl/Cmd+K)">+ Preset</button>
-    <button id="btn-undo" title="Undo last edit, move, resize, or auto-fix (Ctrl/Cmd+Z)" disabled>Undo</button>
+    <span class="seg" role="group" aria-label="History">
+    <button id="btn-undo" title="Undo last edit, move, resize, or auto-fix (Ctrl/Cmd+Z)" aria-label="Undo" disabled>↶</button>
+    <button id="btn-redo" title="Redo (Ctrl/Cmd+Shift+Z or Ctrl+Y)" aria-label="Redo" disabled>↷</button>
+    </span>
     <span class="sep"></span>
+    <span class="seg" role="group" aria-label="Zoom">
     <button id="btn-zout" title="Zoom out">−</button>
     <button id="btn-zfit" title="Fit to viewport">Fit</button>
     <button id="btn-zin" title="Zoom in">+</button>
+    </span>
     <span class="sep"></span>
+    <button id="dl-png" title="Download a 2x PNG in the theme on screen">.png</button>
     <button id="dl-svg" title="Download SVG">.svg</button>
     <button id="dl-exca" title="Download Excalidraw scene">.excalidraw</button>
     <button id="dl-json" title="Download Spec JSON">.json</button>
@@ -1773,14 +1841,17 @@ button.has-warns{border-color:var(--warn);background:var(--fill-warn)}
         <div class="insp-row">
           <label>Color</label>
           <div class="insp-swatches" id="insp-colors" role="group" aria-label="Shape color swatches">
-            <button type="button" class="swatch" data-color="node" title="node" style="background:var(--node)"></button>
-            <button type="button" class="swatch" data-color="accent" title="accent (l4)" style="background:var(--l4)"></button>
-            <button type="button" class="swatch" data-color="warn" title="warn" style="background:var(--warn)"></button>
-            <button type="button" class="swatch" data-color="err" title="err" style="background:var(--err)"></button>
-            <button type="button" class="swatch" data-color="sec" title="sec (l3)" style="background:var(--l3)"></button>
-            <button type="button" class="swatch" data-color="muted" title="muted" style="background:var(--muted)"></button>
-            <button type="button" class="swatch" data-color="ink" title="ink" style="background:var(--ink)"></button>
+            __SWATCHES__
             <button type="button" class="swatch swatch-clear" data-color="" title="Default color"></button>
+          </div>
+        </div>
+        <div class="insp-row">
+          <label>Fill</label>
+          <div class="seg insp-fills" id="insp-fills" role="group" aria-label="Fill style">
+            <button type="button" data-fill="" title="Let the style of the figure decide">Auto</button>
+            <button type="button" data-fill="solid" title="Solid fill">Solid</button>
+            <button type="button" data-fill="hachure" title="Hatched fill">Hatch</button>
+            <button type="button" data-fill="cross-hatch" title="Cross-hatched fill">Cross</button>
           </div>
         </div>
         <div class="insp-row">
@@ -1817,6 +1888,7 @@ button.has-warns{border-color:var(--warn);background:var(--fill-warn)}
 <div class="drag-badge" id="drag-badge"></div>
 <div class="studio-toast" id="studio-toast" role="status" aria-live="polite">
   <span id="toast-msg"></span>
+  <input type="text" id="toast-label" placeholder="Label: what passes along it?" aria-label="Arrow label" autocomplete="off" style="display:none">
   <button type="button" id="toast-undo" style="display:none">Undo</button>
 </div>
 <div class="modal-backdrop" id="new-import-modal" role="dialog" aria-modal="true" aria-label="New from Template or Import Code">
@@ -1843,20 +1915,12 @@ button.has-warns{border-color:var(--warn);background:var(--fill-warn)}
         <div class="imp-row">
           <label class="ctrl">Format
             <select id="imp-format">
-              <option value="auto">Auto-detect</option>
-              <option value="mermaid">Mermaid</option>
-              <option value="compose">Docker Compose</option>
-              <option value="sql">SQL DDL</option>
-              <option value="k8s">Kubernetes YAML</option>
-              <option value="gha">GitHub Actions</option>
-              <option value="prisma">Prisma Schema</option>
-              <option value="openapi">OpenAPI / Swagger</option>
-              <option value="terraform">Terraform HCL / JSON</option>
+              __IMPORT_OPTS__
             </select>
           </label>
           <input type="text" id="imp-title" placeholder="Optional diagram title" autocomplete="off">
         </div>
-        <textarea id="imp-source" class="imp-source" spellcheck="false" placeholder="Paste Mermaid flowchart/sequence, Docker Compose YAML, SQL DDL, Kubernetes YAML, GitHub Actions, Prisma schema, OpenAPI, or Terraform..."></textarea>
+        <textarea id="imp-source" class="imp-source" spellcheck="false" placeholder="Paste the source in any format of the list above..."></textarea>
         <div class="imp-foot">
           <span class="imp-err" id="imp-err"></span>
           <button type="button" id="btn-run-import" class="active">Convert &amp; Preview</button>
@@ -1876,6 +1940,8 @@ button.has-warns{border-color:var(--warn);background:var(--fill-warn)}
   let syncingScroll = false;
   let presetTimer = null;
   const undoStack = [];
+  let redoStack = [];
+  let clearedRedo = [];   // what the last pushUndo() cleared, given back when that edit fails
   const MAX_UNDO = 50;
 
   const $ = id => document.getElementById(id);
@@ -1897,6 +1963,7 @@ button.has-warns{border-color:var(--warn);background:var(--fill-warn)}
   const presetMeta = $('preset-meta');
   const btnPresets = $('btn-presets');
   const btnUndo = $('btn-undo');
+  const btnRedo = $('btn-redo');
   const figName = $('fig-name');
   const figMeta = $('fig-meta');
   const liveDot = $('live-dot');
@@ -1920,6 +1987,8 @@ button.has-warns{border-color:var(--warn);background:var(--fill-warn)}
   const inspDashed = $('insp-dashed');
   const inspStatus = $('insp-status');
   const inspColors = $('insp-colors');
+  const inspFills = $('insp-fills');
+  const toastLabel = $('toast-label');
   const toastEl = $('studio-toast');
   const toastMsg = $('toast-msg');
   const toastUndo = $('toast-undo');
@@ -1948,6 +2017,7 @@ button.has-warns{border-color:var(--warn);background:var(--fill-warn)}
   function showToast(msg, canUndo) {
     clearTimeout(toastTimer);
     toastMsg.textContent = msg || '';
+    toastLabel.style.display = 'none';
     toastUndo.style.display = (canUndo && undoStack.length > 0) ? 'inline-block' : 'none';
     toastEl.classList.add('show');
     toastTimer = setTimeout(() => {
@@ -1966,7 +2036,20 @@ button.has-warns{border-color:var(--warn);background:var(--fill-warn)}
     if (!specObj) return;
     undoStack.push(JSON.stringify(specObj, null, 2));
     if (undoStack.length > MAX_UNDO) undoStack.shift();
+    clearedRedo = redoStack;
+    redoStack = [];
+    syncHistory();
+  }
+
+  function dropUndo() {
+    undoStack.pop();
+    redoStack = clearedRedo;
+    syncHistory();
+  }
+
+  function syncHistory() {
     btnUndo.disabled = undoStack.length === 0;
+    btnRedo.disabled = redoStack.length === 0;
   }
 
   function applyZoom() {
@@ -2272,6 +2355,9 @@ button.has-warns{border-color:var(--warn);background:var(--fill-warn)}
         || (sc === 'sec' && curC === 'l3');
       sw.classList.toggle('active', active);
     });
+    inspFills.querySelectorAll('button').forEach(b => {
+      b.classList.toggle('active', !!info.fillStyle && b.getAttribute('data-fill') === info.fillStyle);
+    });
     inspector.classList.add('open');
   }
 
@@ -2280,7 +2366,7 @@ button.has-warns{border-color:var(--warn);background:var(--fill-warn)}
     if (clearSel) {
       selectedId = null;
       document.querySelectorAll('.ve-hit').forEach(el => el.classList.remove('selected'));
-      document.querySelectorAll('.ve-resize-handle').forEach(el => el.remove());
+      document.querySelectorAll('.ve-resize-handle,.ve-connect').forEach(el => el.remove());
     }
   }
 
@@ -2329,7 +2415,64 @@ button.has-warns{border-color:var(--warn);background:var(--fill-warn)}
     return Math.max(minV, Math.min(maxV, val));
   }
 
+  function renderConnectDots(g, svg) {
+    g.querySelectorAll('.ve-connect').forEach(el => el.remove());
+    const info = selectedId && state && state.node_map && state.node_map[selectedId];
+    if (!info) return;
+    const from = selectedId;
+    const [x, y, w, h] = [info.svgX, info.svgY, Math.max(info.w, 12), Math.max(info.h, 12)];
+    const gap = 14;
+    const dots = {right: [x + w + gap, y + h / 2], left: [x - gap, y + h / 2], top: [x + w / 2, y - gap]};
+    if (info.t !== 'node') dots.bottom = [x + w / 2, y + h + gap];      // a node has its name there
+    for (const [side, [cx, cy]] of Object.entries(dots)) {
+      const dot = document.createElementNS(SVG_NS, 'circle');
+      for (const [k, v] of Object.entries({class: 've-connect', 'data-side': side, cx, cy, r: 5.5})) dot.setAttribute(k, String(v));
+      const tip = document.createElementNS(SVG_NS, 'title');
+      tip.textContent = 'Drag onto another shape to connect';
+      dot.appendChild(tip);
+      dot.addEventListener('pointerdown', ev => {
+        if (ev.button !== 0) return;
+        ev.preventDefault();
+        ev.stopPropagation();
+        dot.setPointerCapture(ev.pointerId);
+        const line = document.createElementNS(SVG_NS, 'line');
+        for (const [k, v] of Object.entries({class: 've-connect-line', x1: cx, y1: cy, x2: cx, y2: cy})) line.setAttribute(k, String(v));
+        g.appendChild(line);
+        let target = null;
+        const aimAt = el => {
+          if (target) target.classList.remove('target');
+          target = el;
+          if (target) target.classList.add('target');
+        };
+        const onMove = mv => {
+          const d = svgPointDelta(svg, ev.clientX, ev.clientY, mv.clientX, mv.clientY);
+          line.setAttribute('x2', String(cx + d.dx));
+          line.setAttribute('y2', String(cy + d.dy));
+          aimAt(document.elementsFromPoint(mv.clientX, mv.clientY).find(el => {
+            const to = el.classList && el.classList.contains('ve-hit') && state.node_map[el.getAttribute('data-ve-id')];
+            // the shape itself and the zones around it are no targets
+            return to && !(to.svgX <= x + w / 2 && x + w / 2 <= to.svgX + to.w && to.svgY <= y + h / 2 && y + h / 2 <= to.svgY + to.h);
+          }) || null);
+        };
+        const finish = up => {
+          dot.removeEventListener('pointermove', onMove);
+          dot.removeEventListener('pointerup', finish);
+          dot.removeEventListener('pointercancel', finish);
+          line.remove();
+          const to = up.type === 'pointerup' && target && target.getAttribute('data-ve-id');
+          aimAt(null);
+          if (to) connectShapes(from, to);
+        };
+        dot.addEventListener('pointermove', onMove);
+        dot.addEventListener('pointerup', finish);
+        dot.addEventListener('pointercancel', finish);
+      });
+      g.appendChild(dot);
+    }
+  }
+
   function renderResizeHandles(g, svg) {
+    renderConnectDots(g, svg);
     g.querySelectorAll('.ve-resize-handle').forEach(el => el.remove());
     if (!selectedId || !state || !state.node_map) return;
     const info = state.node_map[selectedId];
@@ -2701,8 +2844,7 @@ button.has-warns{border-color:var(--warn);background:var(--fill-warn)}
     });
     const data = await r.json();
     if (!r.ok) {
-      undoStack.pop();
-      btnUndo.disabled = undoStack.length === 0;
+      dropUndo();
       setStatus((data.errors || ['Move failed']).join('; '), false);
       return;
     }
@@ -2735,8 +2877,7 @@ button.has-warns{border-color:var(--warn);background:var(--fill-warn)}
       });
       const data = await r.json();
       if (!r.ok) {
-        if (didPushUndo) undoStack.pop();
-        btnUndo.disabled = undoStack.length === 0;
+        if (didPushUndo) dropUndo();
         const errMsg = (data.errors || ['Update failed']).join('; ');
         inspStatus.textContent = errMsg;
         setStatus(errMsg, false);
@@ -2792,16 +2933,14 @@ button.has-warns{border-color:var(--warn);background:var(--fill-warn)}
       });
       const data = await r.json();
       if (!r.ok) {
-        undoStack.pop();
-        btnUndo.disabled = undoStack.length === 0;
+        dropUndo();
         const msg = (data.errors || ['Auto-fix failed']).join('; ');
         setStatus(msg, false);
         showToast(`✗ ${msg}`, false);
         return;
       }
       if (!data.changed) {
-        undoStack.pop();
-        btnUndo.disabled = undoStack.length === 0;
+        dropUndo();
         const rem = (data.warningsAfter || []).length;
         showToast(`• Auto-Fix: no changes needed (${rem} warning${rem === 1 ? '' : 's'})`, false);
         return;
@@ -2912,8 +3051,7 @@ button.has-warns{border-color:var(--warn);background:var(--fill-warn)}
     const r = await fetch(`/api/templates?name=${encodeURIComponent(slug)}&standalone=1`);
     const data = await r.json();
     if (!r.ok || !data.spec) {
-      if (didPushUndo) undoStack.pop();
-      btnUndo.disabled = undoStack.length === 0;
+      if (didPushUndo) dropUndo();
       setStatus((data.errors || ['Failed to load template']).join('; '), false);
       return;
     }
@@ -2929,15 +3067,14 @@ button.has-warns{border-color:var(--warn);background:var(--fill-warn)}
     } else {
       specObj = prevObj;
       specEditor.value = prevText;
-      if (didPushUndo) undoStack.pop();
-      btnUndo.disabled = undoStack.length === 0;
+      if (didPushUndo) dropUndo();
     }
   }
 
   async function runCodeImport() {
     const src = impSource.value || '';
     if (!src.trim()) {
-      impErr.textContent = 'Paste Mermaid, SQL, Docker Compose, Kubernetes, Prisma, OpenAPI, or Terraform code first.';
+      impErr.textContent = 'Paste the source to convert first.';
       return;
     }
     if (!specObj) await fetchSpec();
@@ -2954,8 +3091,7 @@ button.has-warns{border-color:var(--warn);background:var(--fill-warn)}
       });
       const data = await r.json();
       if (!r.ok) {
-        undoStack.pop();
-        btnUndo.disabled = undoStack.length === 0;
+        dropUndo();
         impErr.textContent = (data.errors || ['Import failed']).join('; ');
         return;
       }
@@ -3096,22 +3232,81 @@ button.has-warns{border-color:var(--warn);background:var(--fill-warn)}
     } else {
       specObj = prevObj;
       specEditor.value = prevText;
-      if (didPushUndo) undoStack.pop();
-      btnUndo.disabled = undoStack.length === 0;
+      if (didPushUndo) dropUndo();
     }
   }
 
-  async function undoLast() {
-    if (!undoStack.length) return;
-    const prevText = undoStack.pop();
-    btnUndo.disabled = undoStack.length === 0;
-    try {
-      const parsed = JSON.parse(prevText);
-      specObj = parsed;
-      specEditor.value = prevText;
-      await postRender({spec: parsed});
-      setStatus('✓ Undone', true);
-    } catch (_) {}
+  async function stepHistory(from, to, done) {
+    if (!from.length) return;
+    const text = from.pop();
+    if (specObj) to.push(JSON.stringify(specObj, null, 2));
+    syncHistory();
+    specObj = JSON.parse(text);
+    specEditor.value = text;
+    if (await postRender({spec: specObj})) setStatus(done, true);
+  }
+  const undoLast = () => stepHistory(undoStack, redoStack, '✓ Undone');
+  const redoLast = () => stepHistory(redoStack, undoStack, '✓ Redone');
+
+  // Style and palette picked in the toolbar become part of the spec, so Save, Undo and .json keep them
+  async function pickForSpec(key, value) {
+    if (!specObj) await fetchSpec();
+    pushUndo();
+    const before = specObj;
+    specObj = {[key]: value, ...before, [key]: value};
+    if (!value) delete specObj[key];
+    specEditor.value = JSON.stringify(specObj, null, 2);
+    if (!await postRender({spec: specObj, [key]: value})) {
+      specObj = before;
+      specEditor.value = JSON.stringify(before, null, 2);
+      dropUndo();
+    }
+  }
+
+  async function connectShapes(from, to) {
+    pushUndo();
+    setStatus('');
+    const r = await fetch('/api/connect', {
+      method: 'POST',
+      headers: {'Content-Type': 'application/json'},
+      body: JSON.stringify({from, to}),
+    });
+    const data = await r.json();
+    if (!r.ok) {
+      dropUndo();
+      showToast('✗ ' + (data.errors || ['Could not connect']).join('; '), false);
+      return;
+    }
+    specObj = data.spec;
+    specEditor.value = data.specText;
+    renderState(data);
+    showToast(`✓ ${from} → ${to}`, true);
+    clearTimeout(toastTimer);               // stays until the label is given or refused
+    toastLabel.value = '';
+    toastLabel.dataset.arrow = data.connected;
+    toastLabel.style.display = 'inline-block';
+    toastLabel.focus();
+  }
+
+  async function labelArrow() {
+    const text = toastLabel.value.trim();
+    toastEl.classList.remove('show');
+    if (!text) return;
+    pushUndo();
+    const r = await fetch('/api/update_item', {
+      method: 'POST',
+      headers: {'Content-Type': 'application/json'},
+      body: JSON.stringify({id: toastLabel.dataset.arrow, patch: {text}}),
+    });
+    const data = await r.json();
+    if (!r.ok) {
+      dropUndo();
+      showToast('✗ ' + (data.errors || ['Could not set the label']).join('; '), false);
+      return;
+    }
+    specObj = data.spec;
+    specEditor.value = data.specText;
+    renderState(data);
   }
 
   function togglePresets(forceOpen) {
@@ -3138,8 +3333,8 @@ button.has-warns{border-color:var(--warn);background:var(--fill-warn)}
   $('btn-mode-light').addEventListener('click', () => setViewMode('light'));
   $('btn-mode-dark').addEventListener('click', () => setViewMode('dark'));
   $('btn-mode-split').addEventListener('click', () => setViewMode('split'));
-  selStyle.addEventListener('change', () => postRender({style: selStyle.value}));
-  selPalette.addEventListener('change', () => postRender({palette: selPalette.value}));
+  selStyle.addEventListener('change', () => pickForSpec('style', selStyle.value));
+  selPalette.addEventListener('change', () => pickForSpec('palette', selPalette.value));
   btnLint.addEventListener('click', () => lintDrawer.classList.toggle('open'));
   btnAutofix.addEventListener('click', ev => runAutofix(ev.shiftKey));
   btnNewImport.addEventListener('click', () => openNewImportModal('templates'));
@@ -3217,6 +3412,16 @@ button.has-warns{border-color:var(--warn);background:var(--fill-warn)}
     presetTimer = setTimeout(() => loadPresets(presetSearch.value), 80);
   });
   btnUndo.addEventListener('click', undoLast);
+  btnRedo.addEventListener('click', redoLast);
+  toastLabel.addEventListener('keydown', ev => {
+    if (ev.key === 'Enter') labelArrow();
+    else if (ev.key === 'Escape') toastEl.classList.remove('show');
+  });
+  inspFills.querySelectorAll('button').forEach(b => {
+    b.addEventListener('click', () => {
+      if (selectedId) postUpdateItem(selectedId, {fillStyle: b.getAttribute('data-fill') || null});
+    });
+  });
   $('btn-zin').addEventListener('click', () => { zoom = Math.min(3.0, zoom * 1.15); applyZoom(); });
   $('btn-zout').addEventListener('click', () => { zoom = Math.max(0.2, zoom / 1.15); applyZoom(); });
   $('btn-zfit').addEventListener('click', fitZoom);
@@ -3239,8 +3444,7 @@ button.has-warns{border-color:var(--warn);background:var(--fill-warn)}
       if (!ok) {
         specObj = prevObj;
         specEditor.value = prevText;
-        if (didPushUndo) undoStack.pop();
-        btnUndo.disabled = undoStack.length === 0;
+        if (didPushUndo) dropUndo();
       }
     } catch (err) {
       setStatus('Invalid JSON: ' + err.message, false);
@@ -3264,11 +3468,26 @@ button.has-warns{border-color:var(--warn);background:var(--fill-warn)}
       } else if (inspector.classList.contains('open')) {
         closeInspector(true);
       }
-    } else if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'z' && !e.shiftKey && !isEditableFocused()) {
-      if (undoStack.length) {
-        e.preventDefault();
-        undoLast();
-      }
+    } else if ((e.metaKey || e.ctrlKey) && ['z', 'y'].includes(e.key.toLowerCase()) && !isEditableFocused()) {
+      e.preventDefault();
+      if (e.shiftKey || e.key.toLowerCase() === 'y') redoLast();
+      else undoLast();
+    }
+  });
+  $('dl-png').addEventListener('click', async () => {
+    const btn = $('dl-png');
+    const theme = viewMode === 'dark' ? 'dark' : 'light';
+    btn.disabled = true;
+    try {
+      const r = await fetch('/api/png', {
+        method: 'POST',
+        headers: {'Content-Type': 'application/json'},
+        body: JSON.stringify({theme}),
+      });
+      if (r.ok) downloadFile(`${(state && state.name) || 'figure'}-${theme}.png`, await r.blob(), 'image/png');
+      else showToast('✗ ' + ((await r.json()).errors || ['PNG export failed']).join('; '), false);
+    } finally {
+      btn.disabled = false;
     }
   });
   $('dl-svg').addEventListener('click', () => {
@@ -3298,6 +3517,19 @@ button.has-warns{border-color:var(--warn);background:var(--fill-warn)}
 </html>"""
 
 
+# (name sent to the server, CSS token) by hue: blues, greens, yellows to reds, purples, neutrals
+_SWATCHES = (
+    ('accent', 'l4'), ('cyan', 'cyan'), ('indigo', 'indigo'), ('sec', 'l3'), ('emerald', 'emerald'), ('node', 'node'),
+    ('gold', 'gold'), ('warn', 'warn'), ('orange', 'orange'), ('heap', 'heap'), ('err', 'err'), ('hot', 'hot'),
+    ('magenta', 'magenta'), ('l6', 'l6'), ('l7', 'l7'), ('muted', 'muted'), ('ink', 'ink'),
+)
+_IMPORT_LABELS = {
+    'auto': 'Auto-detect', 'mermaid': 'Mermaid', 'compose': 'Docker Compose', 'sql': 'SQL DDL', 'k8s': 'Kubernetes YAML',
+    'gha': 'GitHub Actions', 'prisma': 'Prisma Schema', 'openapi': 'OpenAPI / Swagger', 'terraform': 'Terraform HCL / JSON',
+    'otel': 'OpenTelemetry trace', 'excalidraw': 'Excalidraw scene', 'drawio': 'draw.io XML', 'dot': 'Graphviz DOT', 'dbml': 'DBML',
+}
+
+
 def render_studio_html(title: str = 'Excalidraw Studio') -> str:
     """Return the self-contained Live Preview Studio v3 HTML application."""
     tokens_css = _theme_tokens_css()
@@ -3305,6 +3537,10 @@ def render_studio_html(title: str = 'Excalidraw Studio') -> str:
     palettes = list(VS.PALETTES.keys())
     pal_opts = ''.join(f'<option value="{_html.escape(p)}">{_html.escape(p)}</option>' for p in palettes)
     style_opts = ''.join(f'<option value="{_html.escape(s)}">{_html.escape(s)}</option>' for s in STYLES)
+    import_opts = ''.join(f'<option value="{f}">{_IMPORT_LABELS.get(f, f)}</option>'
+                          for f in sorted(VI.SUPPORTED_FORMATS, key=lambda f: f != 'auto'))
+    swatches = ''.join(f'<button type="button" class="swatch" data-color="{name}" title="{name}" style="background:var(--{token})"></button>'
+                       for name, token in _SWATCHES)
     return (
         _STUDIO_HTML_TEMPLATE
         .replace('__TITLE__', _html.escape(title))
@@ -3312,6 +3548,8 @@ def render_studio_html(title: str = 'Excalidraw Studio') -> str:
         .replace('__FONTS_CSS__', fonts_css)
         .replace('__STYLE_OPTS__', style_opts)
         .replace('__PAL_OPTS__', pal_opts)
+        .replace('__IMPORT_OPTS__', import_opts)
+        .replace('__SWATCHES__', swatches)
         .replace('__TOTAL_PRESETS__', str(len(VC.PRESETS)))
         .replace('__TOTAL_ALIASES__', str(len(VC.PRESET_ALIASES)))
         .replace('__TOTAL_TEMPLATES__', str(len(_examples_template_map())))
@@ -3602,7 +3840,7 @@ class _StudioHandler(BaseHTTPRequestHandler):
         path = urlparse(self.path).path
         if path not in (
             '/api/render', '/api/move', '/api/save',
-            '/api/update_item', '/api/autofix', '/api/import',
+            '/api/update_item', '/api/autofix', '/api/import', '/api/connect', '/api/png',
         ):
             self.close_connection = True
             self._send_json(HTTPStatus.NOT_FOUND, {'ok': False, 'errors': [f'Not found: {path}']})
@@ -3707,6 +3945,31 @@ class _StudioHandler(BaseHTTPRequestHandler):
                 self._send_json(HTTPStatus.BAD_REQUEST, {'ok': False, 'errors': [str(exc)]})
                 return
             self._send_json(HTTPStatus.OK, snap)
+            return
+
+        if path == '/api/connect':
+            start, end = payload.get('from'), payload.get('to')
+            if not (isinstance(start, str) and start and isinstance(end, str) and end):
+                self._send_json(HTTPStatus.BAD_REQUEST, {'ok': False, 'errors': ['from and to must be shape ids']})
+                return
+            try:
+                snap = ctrl.connect(start, end)
+            except LookupError as exc:
+                self._send_json(HTTPStatus.NOT_FOUND, {'ok': False, 'errors': [str(exc)]})
+                return
+            except ValueError as exc:
+                self._send_json(HTTPStatus.BAD_REQUEST, {'ok': False, 'errors': [str(exc)]})
+                return
+            self._send_json(HTTPStatus.OK, snap)
+            return
+
+        if path == '/api/png':
+            try:
+                png = ctrl.png(str(payload.get('theme', 'light')))
+            except ValueError as exc:
+                self._send_json(HTTPStatus.BAD_REQUEST, {'ok': False, 'errors': [str(exc)]})
+                return
+            self._send_bytes(HTTPStatus.OK, 'image/png', png)
             return
 
         if path == '/api/autofix':
