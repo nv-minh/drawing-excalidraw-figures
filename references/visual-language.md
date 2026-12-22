@@ -45,13 +45,13 @@ Accept **token names & semantic aliases only** (no hex). Switch brand/mood acros
 | Token | Meaning |
 |---|---|
 | `ink` / `muted` / `l2` | Normal / secondary or prior-step dimmed / neutral frame or unemphasized structure *(do not count toward accent cap)* |
-| `err` | Broken, rejected, lost, failure path *(never use red for neutral emphasis)* |
-| `node` | Good outcome / healthy path *(use `l3` if lesson uses `node` for Node.js)* |
-| `l4` | Subject under discussion, newly added element (`extends`), primary lever |
-| `warn` | Affected region, waiting/throttled state, countable buffer |
-| `hot` | Active trace path of one request |
+| `err` (red) | Broken, rejected, lost, failure path *(never use red for neutral emphasis)* |
+| `node` (green) | Good outcome / healthy path *(use `l3` if lesson uses `node` for Node.js)* |
+| `l4` (blue) | Subject under discussion, newly added element (`extends`), primary lever |
+| `warn` (amber) | Affected region, waiting/throttled state, countable buffer |
+| `hot` (pink) | Active trace path of one request |
 | `orange` / `cyan` / `emerald` / `indigo` / `magenta` / `gold` | Expanded WCAG AA spectrum: compute/AWS (`orange`), AI/stream/Azure (`cyan`), storage/success (`emerald`), DB/K8s (`indigo`), messaging/events (`magenta`), DevOps/highlights (`gold`); aliases like `aws`, `gcp`, `azure`, `blue`, `green`, `purple` resolve automatically |
-| `l6` `l7` `heap` | Edge/networking (`l6`), auxiliary (`l7`), memory/heap (`heap`) |
+| `l6` `l7` `heap` | Edge/networking (`l6`, violet), auxiliary (`l7`, deep violet), memory/heap (`heap`, brown) |
 | `lit-dark` `lit-light` | Literal physical brightness (dark moth, white paper) — **does not invert in dark mode; never put text inside** |
 
 **Color discipline:**
@@ -96,6 +96,6 @@ Accept **token names & semantic aliases only** (no hex). Switch brand/mood acros
 
 ## Default Constraints
 
-- **Targets & column widths:** `article` (default **666px** column, plan content **≤ ~800u** so size-16 text renders ≥13px), `docs` (1040px), `slide` (1180×680, 16:9), `wide` (1200px). Stack vertically or split when out of horizontal room — never shrink text.
+- **Targets & column widths:** `article` (default **666px** column, plan content **≤ 780u** so size-16 text renders ≥13px), `docs` (1040px), `slide` (1180×680, 16:9), `wide` (1200px). Stack vertically or split when out of horizontal room — never shrink text.
 - **8 visual styles (`--style`):** `hatch` (Excalidraw-library look: light hachure in blocks and innermost zones, `node`s as square cross-hatched tiles whose outline, icon and hatching share one hue, name below), `colorful` (solid pastel blocks, zones as dashed outlines or, with a `fill`, pale panels, automatic legend), `sketch` (default Patrick Hand + `rough: 1`), `clean` (Nunito + `rough: 0` + rounded 10px elbows), `blueprint` (Nunito + sharp schematic `4px` corners), `modern-saas` (Nunito + `rough: 0` + `12px` elbows + soft shadows + dot-grid canvas), `polished` (Nunito + `gradient` surfaces + `elevation: 1` soft drop-shadow + `auto-halo` labels + `fontPreset: "technical"` + `dot-grid`), `whiteboard` (Patrick Hand + `rough: 2`). Digits render in Nunito automatically; `code` and tabular metrics render in IBM Plex Mono.
 - **100% offline & theme-safe:** colors emit `var(--token)` CSS variables; 294 brand SVG logos embed offline as base64 dataURLs on dark-safe `lit-light` pills (or recolored line icons with `"iconStyle": "vector"`, the default of `hatch`).

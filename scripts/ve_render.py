@@ -266,7 +266,7 @@ _JS_RENDER_BODY = """const F = window.__FF.Nunito, M = window.__FF.Cascadia;
     const els = rawUnder.concat(convEls, rawOver);
     els.forEach((e, i) => { e.seed = 1000 + i * 37; e.versionNonce = 1; e.updated = 1; });
     const hasFiles = files && Object.keys(files).length > 0;
-    const svg = await window.__toSvg({elements: els, appState: {exportBackground: false, exportPadding: 16}, files: hasFiles ? files : null});
+    const svg = await window.__toSvg({elements: els, appState: {exportBackground: false, exportPadding: 16}, files: hasFiles ? files : null, skipInliningFonts: true});
     if (svg && svg.children) {
       const byId = new Map(els.map(e => [e.id, e]));
       const ordered = [];
@@ -1340,9 +1340,7 @@ def _init_browser_pages(bctx, base, eng, loi, *, cot: int = COT):
     else:
         ve_html = eng.VE_PAGE if slim_b.is_file() else eng.PAGE
     exca_pg.route('**/__ve.html', lambda r: r.fulfill(body=ve_html, content_type='text/html'))
-    exca_pg.goto(base + '/__ve.html')
-    exca_pg.wait_for_function('window.__ready === true', timeout=90000)
-    exca_pg.evaluate(JS_INIT_RENDERER)
+    exca_pg.goto(base + '/__ve.html', wait_until='commit')      # goes on loading while the preview page is set up
 
     preview_pg = bctx.new_page()
     preview_pg.on('pageerror', lambda e: loi.append(str(e)))
@@ -1361,6 +1359,8 @@ def _init_browser_pages(bctx, base, eng, loi, *, cot: int = COT):
       await document.fonts.ready;
       return true;
     }""")
+    exca_pg.wait_for_function('window.__ready === true', timeout=90000)
+    exca_pg.evaluate(JS_INIT_RENDERER)
     return exca_pg, preview_pg
 
 
@@ -1561,7 +1561,7 @@ def _load_project_config_for_cli(co, specs):
     """
     if co.get('--no-config'):
         return {}, None, {}
-    if any(co.get(k) for k in ('--presets', '--icons', '--daemon-status', '--daemon-start', '--daemon-stop')):
+    if any(co.get(k) for k in ('--explain', '--presets', '--icons', '--daemon-status', '--daemon-start', '--daemon-stop')):
         return {}, None, {}
     if co.get('--check') and not co.get('--sync-md'):
         return {}, None, {}
@@ -2616,16 +2616,27 @@ def chay(co, specs, *, ctx: RenderContext | None = None, engine_fn=None, legacy_
         eff_libs = extra_libs
 
     # ── Info & daemon lifecycle commands (no positional spec required) ──
-    if co.get('--presets'):
-        print(VC.format_presets_cli())
+    if co.get('--explain'):
+        import ve_explain as _vex
+        print(_vex.explain(specs))
         return 0
-    if co.get('--icons'):
+    if co.get('--presets') or co.get('--icons'):
+        kind = 'preset' if co.get('--presets') else 'icon'
         lg = VC._nap_logos().get('icons', {})
         ic = _nap_icon(libs=eff_libs)
-        print(f'{len(lg)} brand SVG logos (assets/tech-logos.json):\n'
-              + '\n'.join(f"  {k:28} {v.get('src', '')}" for k, v in sorted(lg.items())))
-        print(f'\n{len(ic)} hand-drawn vector icons (assets/icons.json):\n'
-              + '\n'.join(f"  {k:28} {v.get('src', '')}" for k, v in sorted(ic.items())))
+        if kind == 'preset':
+            found = [VC.format_presets_cli(specs)]
+        else:
+            wanted = [w.lower() for w in specs]
+            found = [
+                f'{len(rows)} {title}:\n' + '\n'.join(f"  {k:28} {v.get('src', '')}" for k, v in rows)
+                for title, db in (('brand SVG logos (assets/tech-logos.json)', lg), ('hand-drawn vector icons (assets/icons.json)', ic))
+                if (rows := [(k, v) for k, v in sorted(db.items()) if not wanted or any(w in k for w in wanted)])
+            ]
+        if not any(found):
+            word = ' '.join(specs)
+            chet(f"no {kind} matches '{word}'.{VC.name_hint(word, kind, [*lg, *ic])}")
+        print('\n\n'.join(found))
         return 0
     if co.get('--daemon-status'):
         import ve_daemon as _vd
@@ -3560,7 +3571,7 @@ CO = {
     '--visual-diff': 'visual-diff',
     '--visual-diff-dir': 'visual-diff-dir',
     # Boolean flags
-    '--icons': 0, '--presets': 0, '--check': 0, '--open': 0, '--no-config': 0,
+    '--explain': 0, '--icons': 0, '--presets': 0, '--check': 0, '--open': 0, '--no-config': 0,
     '--transparent': 0, '--frameless': 0, '--standalone-svg': 0, '--interactive': 0,
     '--validate': 0, '--dry-run': 0, '--strict': 0, '--watch': 0, '--studio': 0,
     '--svg-only': 0, '--no-png': 0, '--json': 0,

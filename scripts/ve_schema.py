@@ -1565,7 +1565,7 @@ def validate_spec(spec, ve_mod, strict_keys=False, base_dir=None, libs=None):
             if not pre:
                 errors.append(f"{path} (t='node'): missing required 'preset'")
             elif VC.resolve_preset(pre)[0] is None:
-                errors.append(f"{path} (t='node'): preset='{pre}' does not exist.{_suggest(str(pre).lower(), preset_tokens)}")
+                errors.append(f"{path} (t='node'): preset='{pre}' does not exist.{VC.name_hint(str(pre), 'preset', logo_pool)}")
         eff_ic_style = e.get('iconStyle') if e.get('iconStyle') is not None else top_icon_style
         for ik in ('icon', 'logo'):
             iv = e.get(ik)
@@ -1578,7 +1578,7 @@ def validate_spec(spec, ve_mod, strict_keys=False, base_dir=None, libs=None):
                         )
                 else:
                     if key not in logo_pool and VC._giai_icon(iv, eff_ic_style, nap_icon_fn, ve_mod._engine_icons()) is None:
-                        errors.append(f"{path} (t='{t}'): {ik}='{iv}' does not exist.{_suggest(key, logo_pool)}")
+                        errors.append(f"{path} (t='{t}'): {ik}='{iv}' does not exist.{VC.name_hint(key, 'icon', logo_pool)}")
         if t == 'icon' and e.get('name') and eff_ic_style != 'none':
             nv = str(e['name']).strip().lower()
             if eff_ic_style == 'vector':
@@ -1588,7 +1588,7 @@ def validate_spec(spec, ve_mod, strict_keys=False, base_dir=None, libs=None):
                     )
             else:
                 if nv not in logo_pool and VC._giai_icon(nv, eff_ic_style, nap_icon_fn, ve_mod._engine_icons()) is None:
-                    errors.append(f"{path} (t='icon'): name='{e['name']}' does not exist.{_suggest(nv, logo_pool)}")
+                    errors.append(f"{path} (t='icon'): name='{e['name']}' does not exist.{VC.name_hint(nv, 'icon', logo_pool)}")
 
         # Relative & connector reference ID checks (skip when `extends` brings external IDs)
         if not has_extends:

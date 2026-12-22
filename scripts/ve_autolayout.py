@@ -939,7 +939,7 @@ def _compute_container_metrics(f: dict) -> tuple[float, float, float, float, flo
     cmeta = VLAY.CLOUD_ZONE_META.get(eff_zone) or {}
     has_cloud_meta = bool(cmeta)
     ft = f.get('t')
-    head_title = f.get('title') or (f.get('text') if ft in ('k8s', 'state', 'c4', 'cloudzone') else None) or f.get('name')
+    head_title = f.get('title') or f.get('text') or f.get('name')
     has_head = bool(head_title or f.get('icon') or f.get('logo') or f.get('sub') or f.get('tag')
                     or has_cloud_meta or ft in ('k8s', 'state', 'c4', 'cloudzone'))
     extra_top = 34.0 if (has_cloud_meta or ft in ('k8s', 'state', 'c4', 'cloudzone')) else (24.0 if has_head else 0.0)

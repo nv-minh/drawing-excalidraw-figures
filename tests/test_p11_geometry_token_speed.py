@@ -7,12 +7,15 @@ import json
 import pathlib
 import sys
 
+import pytest
+
 ROOT = pathlib.Path(__file__).resolve().parents[1]
 if str(ROOT / 'scripts') not in sys.path:
     sys.path.insert(0, str(ROOT / 'scripts'))
 if str(ROOT / 'engine') not in sys.path:
     sys.path.insert(0, str(ROOT / 'engine'))
 
+import excalidraw as ENG  # noqa: E402
 import mcp_server  # noqa: E402
 import theme as T  # noqa: E402
 import ve  # noqa: E402
@@ -199,3 +202,30 @@ def test_visual_qa_paeth_and_up_fast_unfilter_bit_exact():
 
     recon = VQA._unfilter_scanlines(bytes(filtered), w, h, bpp)
     assert bytes(recon) == b''.join(orig_rows)
+
+
+def test_the_slim_bundle_leaves_out_what_only_the_editor_loads_on_demand():
+    """Mermaid, 50 interface languages and the font subsetter made 7 of its 8.4 MB; every cold start had to read them."""
+    slim = ROOT / '.cache' / 've.bundle.js'
+    if ENG._bundle_stale(slim):
+        pytest.skip('no up-to-date bundle here: npm install && npm run bundle')
+    assert slim.stat().st_size < 2_000_000
+    assert b'mermaid.initialize' not in slim.read_bytes()
+
+
+@pytest.mark.slow
+def test_e2e_the_export_embeds_no_fonts_and_asks_for_none():
+    from playwright.sync_api import sync_playwright
+
+    sk, raw, *_ = VCORE.dung([{'t': 'box', 'id': 'a', 'x': 0, 'y': 0, 'w': 160, 'h': 60, 'text': 'Đơn hàng'}])
+    with sync_playwright() as p:
+        browser = VR._launch(p)
+        ctx = browser.new_context()
+        asked = []
+        ctx.on('request', lambda r: asked.append(r.url.rsplit('/', 1)[1]))
+        exca, _preview = VR._init_browser_pages(ctx, VCORE.GOC_WEB, ENG, [])
+        asked.clear()
+        svg = exca.evaluate('([sk, raw]) => window.__ve_render(sk, raw, {})', [sk, raw])['svg']
+        browser.close()
+    assert 'Đơn hàng' in svg and '@font-face' not in svg
+    assert asked == []

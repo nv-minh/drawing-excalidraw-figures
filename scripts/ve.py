@@ -22,8 +22,9 @@
     python3 scripts/ve.py --visual-diff-dir <baseline_dir> <candidate_dir> [--out-diff-dir DIR] [--visual-diff-threshold 0.5] [--visual-tol 8] [--json]
     python3 scripts/ve.py <spec> --studio [--port 4321] [--style S] [--palette P] [--open]
     python3 scripts/ve.py --check            check Python, Node, bundle freshness, Playwright, Chromium
-    python3 scripts/ve.py --icons            list the available brand logos and vector icons
-    python3 scripts/ve.py --presets          list the 22-domain technical presets for `t: "node"`
+    python3 scripts/ve.py --explain [NAME ...]  the part of references/spec.md about an element type, key or section
+    python3 scripts/ve.py --icons [WORD ...]    the brand logos and vector icons, all or those that match
+    python3 scripts/ve.py --presets [WORD ...]  the 22-domain technical presets for `t: "node"`, all or those that match
     python3 scripts/ve.py a.json b.json --page out.html|out.pdf [--title T] [--caption C]
                                              every figure on one page, each under its spec's "caption"
     python3 scripts/ve.py a.json --extract-labels en   write a.en.labels.json (label -> translation)

@@ -609,6 +609,7 @@ class TestCiVisualQaGate:
         assert '01-request-flow.json' in qa_run
         assert '11-sequence.json' in qa_run
         assert '31-cloud-vpc-zones.json' in qa_run
+        assert '56-ride-hailing-hatched.json' in qa_run     # hatching once failed the check as faint text
         assert '--scale 2' in qa_run
 
         # Failure artifact upload step present

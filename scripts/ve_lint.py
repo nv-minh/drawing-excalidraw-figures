@@ -905,11 +905,13 @@ def soat(
             ameta = arrow_meta.get(str(ar.get('id', '')))
             a_from = ameta[0] if ameta else None
             b_to = ameta[1] if ameta else None
+            shown = ' '.join(e['text'].split())[:24]
+            room = 10 * math.ceil((doc + (42 if co_dau else 14) - dai) / 10)
+            ways = f"move the two shapes {room} further apart, shorten the label, or let --fix float it beside the line"
             if doc > dai - 14:
                 _add_warn(
                     'ARROW_TOO_SHORT',
-                    f"label “{e['text'][:24]}” spans {doc:.0f} along an arrow only {dai:.0f} long, no room left for the line: "
-                    f"move the two shapes apart, shorten the label, or make it a note",
+                    f"label “{shown}” spans {doc:.0f} along an arrow only {dai:.0f} long, no room left for the line: {ways}",
                     element_id=a_from or ar.get('id'),
                     target_id=b_to,
                     patch={
@@ -928,8 +930,7 @@ def soat(
             elif co_dau and (dai - doc) / 2 < 21:
                 _add_warn(
                     'LABEL_COLLISION',
-                    f"label “{e['text'][:24]}” ({doc:.0f} along a {dai:.0f}-long arrow) overlaps its own arrowhead: "
-                    f"use labelDy/labelDx to float it beside the line, shorten it, or widen the gap",
+                    f"label “{shown}” ({doc:.0f} along a {dai:.0f}-long arrow) overlaps its own arrowhead: {ways}",
                     element_id=a_from or ar.get('id'),
                     target_id=b_to,
                     patch={

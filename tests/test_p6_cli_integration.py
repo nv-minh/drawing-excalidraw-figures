@@ -756,7 +756,7 @@ class TestMcpServerP6ToolsAndSecurity:
             'jsonrpc': '2.0', 'id': 31, 'method': 'tools/call',
             'params': {
                 'name': 'render_diagram',
-                'arguments': {'spec': spec, 'name': 'clipped', 'audit_visual': True, 'strict': True},
+                'arguments': {'spec': spec, 'out_dir': str(tmp_path), 'name': 'clipped', 'audit_visual': True, 'strict': True},
             },
         })
         assert resp_s['result']['isError'] is False

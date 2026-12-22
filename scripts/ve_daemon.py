@@ -40,6 +40,7 @@ import argparse
 from collections import OrderedDict, deque
 import contextlib
 import datetime
+import errno
 try:
     import fcntl
 except ImportError:  # pragma: no cover - Windows fallback
@@ -898,7 +899,9 @@ def send_request(
         hung_up: OSError | None = None
         try:
             conn.sendall(struct.pack('>I', len(raw)) + raw)
-        except (BrokenPipeError, ConnectionResetError) as exc:
+        except OSError as exc:
+            if exc.errno not in (errno.EPIPE, errno.ECONNRESET, errno.ENOTCONN):
+                raise
             hung_up = exc    # a busy daemon answers and closes without reading; its answer is still waiting
         resp, _framing = recv_frame(conn)
         if not isinstance(resp, dict):

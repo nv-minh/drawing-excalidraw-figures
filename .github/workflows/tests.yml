@@ -94,6 +94,7 @@ jobs:
             examples/01-request-flow.json \
             examples/11-sequence.json \
             examples/31-cloud-vpc-zones.json \
+            examples/56-ride-hailing-hatched.json \
             --out "$QA_DIR/1x" \
             --audit-visual \
             --strict

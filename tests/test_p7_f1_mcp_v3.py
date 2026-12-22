@@ -599,6 +599,56 @@ class TestMultimodalImageBlocks:
         assert content[2]['type'] == 'image' and content[2]['mimeType'] == 'image/png'
         assert base64.b64decode(content[2]['data']) == dark_bytes
 
+    def test_render_diagram_returns_the_svg_text_only_on_request(self, tmp_path, monkeypatch):
+        """The SVG of a large figure is about 39,000 tokens; its path is enough to work with."""
+        self._install_fake_render(monkeypatch)
+        srv = mcp_server.MCPServer()
+        args = {'spec': _simple_spec(), 'out_dir': str(tmp_path)}
+        assert 'svg' not in _call_tool(srv, 'render_diagram', args)['result']['structuredContent']
+        assert '<svg' in _call_tool(srv, 'render_diagram', {**args, 'include_svg': True})['result']['structuredContent']['svg']
+
+    @pytest.mark.parametrize('tool', ['render_diagram', 'polish_and_render'])
+    def test_files_rendered_without_an_out_dir_stay_where_the_answer_says(self, tool, tmp_path, monkeypatch):
+        """Otherwise a second render is needed just to get the files."""
+        self._install_fake_render(monkeypatch)
+        monkeypatch.setattr(tempfile, 'tempdir', str(tmp_path))
+        srv = mcp_server.MCPServer()
+
+        def outputs():
+            res = _call_tool(srv, tool, {'spec': _simple_spec()})['result']
+            return res['structuredContent'].get('outputs') or {}, ' '.join(res['structuredContent']['warnings'])
+
+        kept, _ = outputs()
+        assert set(kept) == {'lightPng', 'darkPng'} and all(pathlib.Path(f).is_file() for f in kept.values())
+
+        # the owner of the server allows other places only: nothing stays, and the answer says so
+        before = set(tmp_path.iterdir())
+        allowed = tmp_path / 'allowed'
+        allowed.mkdir()
+        monkeypatch.setenv('VE_MCP_ALLOWED_OUT_ROOTS', str(allowed))
+        kept, warnings = outputs()
+        assert kept == {} and 'out_dir' in warnings
+        assert set(tmp_path.iterdir()) == before | {allowed}
+
+    def test_a_dry_run_leaves_no_folder_behind(self, tmp_path, monkeypatch):
+        monkeypatch.setattr(tempfile, 'tempdir', str(tmp_path))
+        res = _call_tool(mcp_server.MCPServer(), 'render_diagram', {'spec': _simple_spec(), 'dry_run': True})
+        assert res['result']['structuredContent']['ok'] is True and list(tmp_path.iterdir()) == []
+
+    def test_an_unchanged_spec_is_not_sent_back(self, tmp_path, monkeypatch):
+        """The caller has just sent it; only a spec that autofix changed is news."""
+        self._install_fake_render(monkeypatch)
+        srv = mcp_server.MCPServer()
+        for tool, extra in (('autofix_spec', {}), ('polish_and_render', {'out_dir': str(tmp_path)})):
+            same = _call_tool(srv, tool, {'spec': _simple_spec(), **extra})['result']['structuredContent']
+            fixed = _call_tool(srv, tool, {'spec': _overlapping_spec(), **extra})['result']['structuredContent']
+            assert same['ok'] and 'spec' not in same, tool
+            assert fixed['ok'] and fixed['spec']['elements'], tool
+
+    def test_the_text_of_an_answer_carries_no_layout_spaces(self):
+        res = _call_tool(mcp_server.MCPServer(), 'get_template', {'name': '01-request-flow'})['result']
+        assert res['content'][0]['text'] == json.dumps(res['structuredContent'], ensure_ascii=False, separators=(',', ':'))
+
     def test_image_themes_subset_max_bytes_cap_and_symlink_rejection(self, tmp_path, monkeypatch):
         self._install_fake_render(monkeypatch)
         srv = mcp_server.MCPServer()
@@ -780,6 +830,10 @@ class TestGetTemplateTool:
 
 # ═══════════════════ 5. POLISH_AND_RENDER SELF-HEALING TOOL ═══════════════════
 class TestPolishAndRenderTool:
+    @pytest.fixture(autouse=True)
+    def _temp_files_stay_in_tmp_path(self, tmp_path, monkeypatch):
+        monkeypatch.setattr(tempfile, 'tempdir', str(tmp_path))
+
     def test_closed_loop_autofix_render_visual_qa_and_images(self, tmp_path, monkeypatch):
         rendered_specs: list[dict] = []
 
@@ -867,7 +921,7 @@ class TestPolishAndRenderTool:
         assert r_ok['result']['isError'] is False
         assert r_ok['result']['structuredContent']['ok'] is True
         assert r_ok['result']['structuredContent']['name'] == 'my_arch'
-        assert r_ok['result']['structuredContent']['files'] == {}
+        assert pathlib.Path(r_ok['result']['structuredContent']['files']['lightPng']).name == 'my_arch-light.png'
         assert len(r_ok['result']['content']) == 1
 
         # Reject symlinks, non-JSON, restricted paths, smuggled extends, and both/neither spec & spec_path
