@@ -746,32 +746,7 @@ def _compute_scale_metrics(
         max_w = float(active_ctx.max_w or _vc.MAN_RONG)
     max_h = float(active_ctx.max_h or _vc.MAN_CAO)
 
-    xs: list[float] = []
-    ys: list[float] = []
-    min_font = float('inf')
-    min_font_text = ''
-    for e in conv:
-        if e.get('isDeleted'):
-            continue
-        pts = e.get('points')
-        if pts:
-            ex, ey = float(e.get('x', 0.0)), float(e.get('y', 0.0))
-            for q in pts:
-                xs.append(ex + float(q[0]))
-                ys.append(ey + float(q[1]))
-        else:
-            ex, ey = float(e.get('x', 0.0)), float(e.get('y', 0.0))
-            ew, eh = float(e.get('width', 0.0)), float(e.get('height', 0.0))
-            xs.extend((ex, ex + ew))
-            ys.extend((ey, ey + eh))
-        if e.get('type') == 'text' and str(e.get('text', '')).strip():
-            fs = float(e.get('fontSize', 16.0))
-            if fs < min_font:
-                min_font = fs
-                min_font_text = str(e.get('text', '')).replace('\n', ' ')[:24]
-
-    diagram_w = max(1.0, (max(xs) - min(xs) + 32.0)) if xs else 1.0
-    diagram_h = max(1.0, (max(ys) - min(ys) + 32.0)) if ys else 1.0
+    diagram_w, diagram_h, min_font, min_font_text = _vl.uoc_kich_thuoc(conv)
     scale = min(1.0, col / diagram_w)
     smallest_px = (min_font * scale) if min_font < float('inf') else 99.0
     return _ScaleMetrics(

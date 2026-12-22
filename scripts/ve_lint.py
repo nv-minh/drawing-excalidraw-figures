@@ -15,6 +15,9 @@ import ve_core as _vc
 from ve_core import (
     ACCENT,
     CANH_NEN,
+    CHU_MIN,
+    CHU_NEN,
+    LE_XUAT,
     LIT,
     MAN_CAO,
     MAN_RONG,
@@ -1621,6 +1624,43 @@ def kich_thuoc_diagnostics(
     diags: list[Diagnostic] = []
     nhac = kich_thuoc(conv, w, h, cot, max_w=max_w, max_h=max_h, ctx=ctx, diagnostics_out=diags)
     return nhac, diags
+
+
+def co_chu(px, mau_chu, w):
+    """`(errors, nudges)` about the smallest text of a figure `w` units wide, `px` tall on the page."""
+    if px < CHU_MIN:
+        return [f"smallest text {px}px (“{mau_chu}”) is below the {CHU_MIN}px limit: figure is {w:.0f} wide, "
+                f"stack it vertically or split the figure, do not shrink the text"], []
+    if px < CHU_NEN:
+        return [], [f"smallest text {px}px (“{mau_chu}”): readable but tight. Figure is {w:.0f} wide, try to make it narrower"]
+    return [], []
+
+
+def uoc_kich_thuoc(conv):
+    """`(width, height, smallest font size, its text)` of the exported figure, estimated without a browser.
+
+    Within 2 units of the real height and 4% of the real width on every bundled template.
+    """
+    xs, ys, font, text = [], [], math.inf, ''
+    for e in conv:
+        if e.get('isDeleted'):
+            continue
+        x, y = float(e.get('x', 0)), float(e.get('y', 0))
+        for px, py in e.get('points') or [(0, 0), (e.get('width', 0), e.get('height', 0))]:
+            xs.append(x + float(px))
+            ys.append(y + float(py))
+        if e.get('type') == 'text' and str(e.get('text', '')).strip() and float(e.get('fontSize', 16)) < font:
+            font, text = float(e.get('fontSize', 16)), str(e['text']).replace('\n', ' ')[:24]
+    if not xs:
+        return 1.0, 1.0, font, text
+    return max(xs) - min(xs) + 2 * LE_XUAT, max(ys) - min(ys) + 2 * LE_XUAT, font, text
+
+
+def soat_kich_thuoc(conv, ctx: RenderContext):
+    """`(errors, nudges)` about text size, width and height, as the render reports them, but without a browser."""
+    w, h, font, text = uoc_kich_thuoc(conv)
+    loi, nhac = co_chu(round(font * min(ctx.cot / w, 1.0), 1), text, w)
+    return loi, nhac + kich_thuoc(conv, w, h, ctx.cot, max_w=ctx.max_w, max_h=ctx.max_h, ctx=ctx)
 
 
 def _synth_conv(sk, raw, *, conservative: bool = False):

@@ -79,10 +79,10 @@ Optional: `text` (`\n` line breaks), `sub` (smaller grey line under the text), `
 | `from` `to` | Target IDs (endpoints clip accurately to box/ellipse/diamond borders; `from == to` draws top-right self-loop) |
 | `fromSide` `toSide` | Pin edge: `top` `right` `bottom` `left` |
 | `fromAt` `toAt` | `0..1` along edge (default `0.5`). Always pair with `fromSide`/`toSide` |
-| `route` `shift` `clearance` | `hv` `vh` `hvh` `vhv`, U-detours `u-top` `u-bottom` `u-left` `u-right` (`clearance` default `36`), obstacle-avoiding `auto` (with A* fallback), or explicit Orthogonal A* `astar` (Hanan grid + corridor separation) |
+| `route` `shift` `clearance` | `hv` `vh` (one corner; without `fromSide`/`toSide` it uses the sides that face the corner), `hvh` `vhv`, U-detours `u-top` `u-bottom` `u-left` `u-right` (`clearance` default `36`), obstacle-avoiding `auto` (with A* fallback), or explicit Orthogonal A* `astar` (Hanan grid + corridor separation) |
 | `elbow` `corner` | `elbow: true` (`corner: 10`) rounds 90° orthogonal bends with tangent arcs |
 | `bend` | Curve offset in units (use identical `bend` on opposite pair arrows) |
-| `step` `stepColor` `stepAt` | Circular numbered step badge on the edge (`① ②`) |
+| `step` `stepColor` `stepAt` | Circular numbered step badge on the edge (`① ②`); keeps off the arrow's own `text` unless `stepAt` places it |
 | `pill` `protocol` `labelStyle` | Rounded chip on wire (`protocol: "gRPC"`, `pill: "TLS"`, or `labelStyle: "pill"`); auto-docks beside `step` |
 | `double` `jump` | `double: true` dual-rail arrow (replication, mTLS); `jump: true` 6px crossing bridge arc |
 | `edgeKind` `traffic` | `edgeKind`: `sync` `async` `stream` `mtls` `encrypted` `realtime` `replication` `fallback` `error` (`mtls`/`encrypted` draws padlock glyph) · `traffic`: `high` (`3.5`) `medium` (`2.2`) `low` (`1.2`) |
@@ -239,7 +239,7 @@ Install console entry points once with `pipx install -e .` (or `uv tool install 
 
 ```bash
 python3 scripts/ve.py --check                         # verify Python, Node, bundle freshness, Playwright, Chromium
-python3 scripts/ve.py a.json --dry-run --strict       # instant pure-Python validation (<0.2s, no Chromium)
+python3 scripts/ve.py a.json --dry-run --strict       # instant pure-Python validation incl. how small the text gets (<0.2s, no Chromium)
 python3 scripts/ve.py a.json --fix [--fix-in-place | -o out.json] [--fix-aggressive] [--dry-run] [--json]
 python3 scripts/ve.py a.json b.json --out DIR         # batch render (reuses single warm Excalidraw tab)
 python3 scripts/ve.py --daemon-start                  # start warm Chromium daemon (--daemon-status / --daemon-stop)

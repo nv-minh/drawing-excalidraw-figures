@@ -175,7 +175,7 @@ def _scan_spec_id_lines(spec: dict, spec_text: str | None = None) -> dict[str, i
     return line_by_full
 
 
-_EXPORT_MARGIN = 10.0       # what Excalidraw leaves around an exported scene
+_EXPORT_MARGIN = _vc.LE_XUAT
 
 
 def _scene_origin_from_elements(els: list[dict]) -> tuple[float, float]:
@@ -1749,6 +1749,7 @@ button.has-warns{border-color:var(--warn);background:var(--fill-warn)}
 .imp-err{color:var(--err);font-size:12.5px;flex:1}
 .editor-pane{width:0;overflow:hidden;border-left:0 solid var(--line);background:var(--card);display:flex;flex-direction:column;transition:width .16s ease}
 .editor-pane.open{width:440px;border-left-width:1px}
+.editor-pane>*{min-width:439px}  /* at its final width while the panel slides open: the editor scrolls to a shape by line */
 .editor-head{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:8px 12px;border-bottom:1px solid var(--line);font-size:13px;font-weight:600}
 .editor-pane textarea{flex:1;width:100%;border:none;outline:none;resize:none;padding:12px;background:var(--pre-bg);color:var(--pre-fg);font-family:'IBM Plex Mono',monospace;font-size:12.5px;line-height:1.45;tab-size:2}
 .editor-foot{display:flex;gap:6px;align-items:center;padding:8px 12px;border-top:1px solid var(--line);background:var(--card)}

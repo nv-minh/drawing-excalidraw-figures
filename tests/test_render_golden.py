@@ -31,6 +31,8 @@ import zlib
 import pytest
 
 import theme as T
+import ve
+import ve_lint
 
 ROOT = pathlib.Path(__file__).resolve().parents[1]
 VE_PY = ROOT / 'scripts' / 've.py'
@@ -208,6 +210,13 @@ def test_examples_render_clean(tmp_path):
             pw, ph, _bd, _ct, _rgba = _png_info(png_path)
             if pw <= 0 or ph <= 0:
                 issues.append(f'{stem}-{theme_suf}.png: invalid dimensions {pw}x{ph}')
+
+        # 5. The size a dry run estimates is the size the browser measures
+        real_w, real_h = map(int, re.search(rf'✓ {re.escape(stem)}: .*? (\d+)×(\d+) ', r.stdout).groups())
+        built = ve.build_spec(f)
+        est_w, est_h, *_ = ve_lint.uoc_kich_thuoc(ve_lint._synth_conv(built['skeleton'], built['raw']))
+        if abs(est_w - real_w) > 0.04 * real_w or abs(est_h - real_h) > 3:
+            issues.append(f'{stem}: a dry run estimates {est_w:.0f}×{est_h:.0f}, the figure is {real_w}×{real_h}')
 
     assert not issues, '\n'.join(issues)
 

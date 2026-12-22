@@ -53,6 +53,7 @@ GOC_WEB = 'http://ve.local'      # pages load from here; no request leaves the b
 COT = 666            # content column width at the viewport precheck.py measures
 CHU_MIN = 8.0        # px on screen, same threshold as the precheck.py gate
 CHU_NEN = 12.0       # below this: reminder, not an error
+LE_XUAT = 10.0       # units Excalidraw leaves around an exported scene
 MAN_CAO = 900        # px on screen: one laptop screen
 MAN_RONG = 888       # units: COT / 0.75, past "about 800" by enough that text shrinks to 3/4
 
@@ -4195,7 +4196,10 @@ def _build_auto_legend_els(raw_els: list, expanded_els: list, pos, color_mode: s
             'frame': True, 'size': 14, 'gap': 22,
             'color': 'line', 'fill': 'soft', 'items': items,
         }
-        if est_row_w <= span_w + 80 and len(items) <= 5:
+        if color_mode == 'role':      # as few lines as fit under the figure: a wider legend would shrink all its text
+            ways = [{'dir': 'x'}] * (len(items) <= 5) + [{'cols': n} for n in range(min(4, len(items)), 1, -1)] + [{'dir': 'y'}]
+            leg_spec.update(next((way for way in ways if m_legend({**leg_spec, **way})[0]['w'] <= span_w), ways[-1]))
+        elif est_row_w <= span_w + 80 and len(items) <= 5:
             leg_spec['dir'] = 'x'
         else:
             leg_spec['cols'] = min(4, max(2, len(items)))
@@ -4644,6 +4648,8 @@ def _duong(e, a, b, than=None, *, existing_segments=None, hinh=None):
     ca, cb = tam(a), tam(b)
     eff_fs = e.get('fromSide') or a.get('portSide')
     eff_ts = e.get('toSide') or b.get('portSide')
+    if r in ('hv', 'vh'):
+        eff_fs, eff_ts = VCONN.corner_sides(r, a, b, eff_fs, eff_ts)
     p = mep(a, eff_fs, e.get('fromAt', .5)) if eff_fs else None
     q = mep(b, eff_ts, e.get('toAt', .5)) if eff_ts else None
     if p is None:
@@ -5001,13 +5007,9 @@ def dung(spec_els, *, ctx: RenderContext | None = None):
                     for d_el in deco_els:
                         out.append(_attach_ve_meta(d_el, ve_id, link=el_link, tooltip=el_tooltip))
                 if t == 'arrow' and e.get('text') and tu_do and not suppress_label:
-                    lx, ly, ngang = VCONN.point_along(pts, e.get('labelAt', 0.5), curved=cong)
-                    sz = e.get('size', 16)
-                    tw, th = rong_chu(e['text'], sz), (str(e['text']).count('\n') + 1) * sz * 1.35
-                    dx = e.get('labelDx', 0 if ngang else tw / 2 + 8)
-                    dy = e.get('labelDy', -(th / 2 + (7 if e.get('double') else 4)) if ngang else 0)
-                    out.append(_attach_ve_meta({'type': 'text', 'id': f'_lab{i}', 'x': lx + dx, 'y': ly + dy - th / 2, 'text': str(e['text']),
-                                'fontSize': sz, 'strokeColor': mau(e['labelColor']) if e.get('labelColor') else c,
+                    lx, ly, _, th = VCONN.label_box(e, pts, rong_chu, curved=cong)
+                    out.append(_attach_ve_meta({'type': 'text', 'id': f'_lab{i}', 'x': lx, 'y': ly - th / 2, 'text': str(e['text']),
+                                'fontSize': e.get('size', 16), 'strokeColor': mau(e['labelColor']) if e.get('labelColor') else c,
                                 'textAlign': 'center', 'opacity': e.get('opacity', 100)}, ve_id, link=el_link, tooltip=el_tooltip))
             elif t == 'text':
                 o = {'type': 'text', 'id': e.get('id') or f'_text{i}', 'x': e['x'], 'y': e['y'], 'text': str(e['text']),
