@@ -224,36 +224,28 @@ class TestBuildGalleryDemosUnit:
 
 
 @pytest.mark.slow
-def test_e2e_every_style_shows_on_its_own_palette_and_a_chosen_palette_stays():
-    import functools
-    import http.server
-    import threading
-
+def test_e2e_every_style_shows_on_its_own_palette_and_a_chosen_palette_stays(docs_url):
     from playwright.sync_api import sync_playwright
 
-    quiet = type('Quiet', (http.server.SimpleHTTPRequestHandler,), {'log_message': lambda *a: None})
-    with http.server.ThreadingHTTPServer(('127.0.0.1', 0), functools.partial(quiet, directory=str(ROOT / 'docs'))) as srv:
-        threading.Thread(target=srv.serve_forever, daemon=True).start()
-        with sync_playwright() as p:
-            browser = ve._vr._launch(p)
-            page = browser.new_page()
-            page.set_default_timeout(8000)
-            broken = []
-            page.on('pageerror', lambda e: broken.append(str(e)))
-            page.goto(f'http://127.0.0.1:{srv.server_port}/index.html')
+    with sync_playwright() as p:
+        browser = ve._vr._launch(p)
+        page = browser.new_page()
+        page.set_default_timeout(8000)
+        broken = []
+        page.on('pageerror', lambda e: broken.append(str(e)))
+        page.goto(docs_url)
 
-            def shown() -> tuple[str, str]:
-                return page.evaluate('() => [document.getElementById("pg-stage").dataset.palette, document.getElementById("pg-cmd").textContent]')
+        def shown() -> tuple[str, str]:
+            return page.evaluate('() => [document.getElementById("pg-stage").dataset.palette, document.getElementById("pg-cmd").textContent]')
 
-            for style in EXPECTED_STYLES:
-                page.click(f'[data-pg-style="{style}"]')
-                page.wait_for_function('s => !!document.querySelector(`#pg-canvas svg [id^="pg-cloud-vpc-${s}-"]`)', arg=style)
-                own = VCORE.RenderContext.from_spec({'style': style, 'elements': []}).palette['name']
-                palette, command = shown()
-                assert palette == own and f'--style {style}' in command and '--palette' not in command
-            page.click('[data-pg-palette="nord"]')
-            page.click('[data-pg-style="sketch"]')
-            assert shown()[0] == 'nord' and '--palette nord' in shown()[1]
-            assert not broken
-            browser.close()
-        srv.shutdown()
+        for style in EXPECTED_STYLES:
+            page.click(f'[data-pg-style="{style}"]')
+            page.wait_for_function('s => !!document.querySelector(`#pg-canvas svg [id^="pg-cloud-vpc-${s}-"]`)', arg=style)
+            own = VCORE.RenderContext.from_spec({'style': style, 'elements': []}).palette['name']
+            palette, command = shown()
+            assert palette == own and f'--style {style}' in command and '--palette' not in command
+        page.click('[data-pg-palette="nord"]')
+        page.click('[data-pg-style="sketch"]')
+        assert shown()[0] == 'nord' and '--palette nord' in shown()[1]
+        assert not broken
+        browser.close()
