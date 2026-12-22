@@ -13,6 +13,7 @@ The cases measure what it cannot: whether the figure says the right thing, and w
 | `kafka-lag-partition`, `mvcc-isolation-level`, `oom-killer-137` | Technical lesson | Developer | Does the figure show the mechanism with real values? |
 | `kien-truc-order-pipeline` | System architecture spec | Onboarding backend dev | Does the rendered PNG (`-light` & `-dark`) show distinct semantic shapes, embedded tech logos, real metrics, and sync vs async paths? |
 | `ghi-chu-ca-nhan`, `giang-day-khai-niem`, `quy-trinh-to-chuc`, `y-tuong-kinh-doanh` | Rough idea, note, process | Varies | Does the figure show the writer's idea in the writer's words? |
+| `de-bai-mo-ho` | Vague request with missing numbers | Not stated | Does the agent fill the gaps with stated assumptions, invent no number, and ask at most once? |
 | `nguoi-moi-mat-khau-salt` | Security-adjacent article | Newcomer (parents, high school students) | Can a reader who never programmed answer three questions from the image alone? |
 
 Two kinds of grader:

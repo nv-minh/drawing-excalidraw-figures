@@ -2950,6 +2950,18 @@ def chay(co, specs, *, ctx: RenderContext | None = None, engine_fn=None, legacy_
 
     schema_mod = legacy_mod if legacy_mod is not None else _vc
 
+    # ── The same figure in four styles, one picture (--looks) ──
+    if co.get('--looks'):
+        import ve_looks as _vlooks
+
+        _vlooks.refuse_clashes(co)
+
+        def _prepare_look(src, style):
+            return _prepare_spec(src, {**co, '--style': style}, cli_col, cli_pal, lang, strict, scale=scale, svg_only=True,
+                                 libs=eff_libs, base_ctx=eff_ctx, schema_mod=schema_mod, preloaded_spec=imported_specs.get(src))
+        return _vlooks.run(targets_list, _prepare_look, scale=scale, dry_run=dry_run, json_mode=json_mode,
+                           open_after=bool(co.get('--open')), engine_fn=engine_fn)
+
     # ── Progressive Storytelling Slides (--steps / --steps-pptx / --steps-apng / --steps-gif) ──
     if co.get('--steps') or co.get('--steps-pptx') or co.get('--steps-apng') or co.get('--steps-gif'):
         return _handle_steps_cli(
@@ -3556,7 +3568,7 @@ CO = {
     '--no-sync-size': 0, '--detach-relative': 0, '--no-pin-dag': 0,
     '--steps': 0, '--steps-dim': 0, '--steps-html': 0, '--no-steps-html': 0,
     '--steps-pptx': 0, '--steps-apng': 0, '--steps-gif': 0,
-    '--scan-render': 0, '--scan-html': 0, '--audit-visual': 0,
+    '--scan-render': 0, '--scan-html': 0, '--audit-visual': 0, '--looks': 0,
     '--upgrade-preview': 0, '--upgrade-fix': 0,
 }
 

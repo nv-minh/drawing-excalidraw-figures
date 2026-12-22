@@ -2,7 +2,24 @@
 
 Pick one `"strategy"` in Step 1 right after naming the reader. Set `"strategy"` and (when drawing from a file) `"source"` in the spec so `ve.py` applies strategy checks and flags numbers absent from the source.
 
-Contents: [Pick a strategy](#pick-a-strategy) · [Technical strategies](#technical-strategies) · [Knowledge, notes, life, ideas](#knowledge-notes-life-ideas) · [Medium and targets](#medium-and-targets) · [Automated checks](#automated-checks)
+Contents: [Ask before drawing](#ask-before-drawing) · [Pick a strategy](#pick-a-strategy) · [Technical strategies](#technical-strategies) · [Knowledge, notes, life, ideas](#knowledge-notes-life-ideas) · [Medium and targets](#medium-and-targets) · [Automated checks](#automated-checks)
+
+## Ask Before Drawing
+
+One round, at most 3 questions, only for points whose answer changes the figure. Look in the request, its files and the repo first: never ask what they already say. Write in the user's language.
+
+| Open point | Ask when | Suggestions to offer, recommended first | If nobody answers |
+|---|---|---|---|
+| **Reader** | Nothing says who will read it | A developer on the team · someone new to the topic · a manager or customer | Developer |
+| **Scope** | More than ~7 parts, or a system is named without a question about it | The main path end to end · an overview of every part · one part in depth (name it) | The main path |
+| **Numbers** | A timeout, size or count carries the figure and the source does not give it | The user's real value · leave it out · an example marked as an example | Leave it out; never invent one |
+| **Look** | The request hints at a look without naming one ("đẹp", "nhiều màu", "cho slide") | The look the figure type gets by default (`visual-language.md`) · the other looks in `docs/images/looks.png` | The default look |
+
+A good question names the options and what each one changes: *"Ai sẽ đọc hình này? 1) Dev trong team (nên chọn): giữ tên service và mã lỗi. 2) Người mới: thêm giải thích cho từng thuật ngữ. 3) Khách hàng: chỉ còn các bước họ thấy."* A bad one hands the work back: *"Bạn muốn hình trông thế nào?"*
+
+A second round is allowed only for the look: draw the draft, run `ve.py <spec.json> --looks`, send the picture and ask for a number from 1 to 4.
+
+At hand-over, list every assumption you made in one line each, so that the user can correct it with one reply.
 
 ## Pick a Strategy
 

@@ -2132,6 +2132,9 @@ _COMPACT_CHEATSHEET_MD = """# Excalidraw Figure Authoring Cheat Sheet (v7/v8)
 ## Core Rule
 Draw the **shape of the idea**, not identical boxes: time → length, data → cells, limits → dashed lines, failures → `err`, roles → semantic `preset` silhouettes.
 
+## Ask Once, Before Drawing
+Reader, scope, look or a key number unclear → one round of ≤3 questions, each with 2–4 suggestions, the recommended one first. Clear, or nobody to answer → draw, and list the assumptions at the end.
+
 ## Top-Level Spec Keys
 - `strategy`: `architecture` | `mechanism` | `process-flow` | `interaction` | `data-model` | `decision` | `incident` | `vulnerability` | `concept` | `knowledge-summary` | `note` | `life-problem` | `idea`
 - `style`: architecture/cloud/platform → `hatch` (hatched blocks, colored icon tiles) or `colorful` (pastel text boxes + legend); lessons/notes → `sketch`; also `clean` | `blueprint` | `modern-saas` | `whiteboard` | `polished`
@@ -2300,14 +2303,16 @@ def _get_prompt(name: str, arguments: dict) -> tuple[dict | None, tuple[int, str
                 return None, (-32602, 'layout must be a non-empty string')
             layout_s = layout.strip()
 
+        open_look = '' if style_s else 'the look (`hatch`, `colorful`, `sketch`, `polished`) '
         lines = [
             f'Draw a publication-grade Excalidraw figure explaining: {topic_s}',
             '',
             'Follow this closed-loop workflow using the drawing-excalidraw-figures MCP tools & resources:',
-            '1. Read `ve://strategies` and `ve://cheatsheet` if needed, then pick the matching visual strategy and reader level.',
-            '2. Call `get_template` (list or fuzzy search) to start from an idiomatic template rather than a blank spec.',
-            '3. Call `search_presets` to choose real semantic presets/logos/icons (never draw databases, queues, caches, or gateways as generic boxes).',
-            '4. Author a self-contained spec JSON with concrete real values and crisp edge labels. Architecture, cloud and platform figures: `"style": "hatch"` (blocks with icons) or `"colorful"` (text boxes) and a `category` per block, one hue per category. Other figures: `ink` + <=3 accents (`hot`, `l4`, `node`, `warn`, `err`).',
+            f'1. If the reader, the scope, {open_look}or a number that carries the figure is unclear, ask the user once, before drawing: at most 3 questions, each with 2-4 concrete suggestions, the recommended one first. If all is clear, or nobody can answer, go on with the recommended options and list them as assumptions at the end.',
+            '2. Read `ve://strategies` and `ve://cheatsheet` if needed, then pick the matching visual strategy and reader level.',
+            '3. Call `get_template` (list or fuzzy search) to start from an idiomatic template rather than a blank spec.',
+            '4. Call `search_presets` to choose real semantic presets/logos/icons (never draw databases, queues, caches, or gateways as generic boxes).',
+            '5. Author a self-contained spec JSON with concrete real values and crisp edge labels. Architecture, cloud and platform figures: `"style": "hatch"` (blocks with icons) or `"colorful"` (text boxes) and a `category` per block, one hue per category. Other figures: `ink` + <=3 accents (`hot`, `l4`, `node`, `warn`, `err`).',
         ]
         if layout_s:
             lines.append(f'   - Use layout: `"{layout_s}"`.')
@@ -2316,8 +2321,8 @@ def _get_prompt(name: str, arguments: dict) -> tuple[dict | None, tuple[int, str
         if style_s:
             lines.append(f'   - Render with style: `"{style_s}"`.')
         lines.extend([
-            '5. Call `polish_and_render` (with `audit_visual=true` and `include_images=true`) to auto-fix geometric warnings, render via the warm daemon, and inspect the attached Light & Dark PNGs.',
-            '6. If `visual_qa.ok` is false or anything looks cramped in the PNGs, refine the spec and call `polish_and_render` once more.',
+            '6. Call `polish_and_render` (with `audit_visual=true` and `include_images=true`) to auto-fix geometric warnings, render via the warm daemon, and inspect the attached Light & Dark PNGs.',
+            '7. If `visual_qa.ok` is false or anything looks cramped in the PNGs, refine the spec and call `polish_and_render` once more.',
         ])
         return {
             'description': prompt_meta['description'],

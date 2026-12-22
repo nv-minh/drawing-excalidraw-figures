@@ -16,8 +16,11 @@ Turn time into length, data into cells holding real values, limits into dashed l
 
 ## Workflow (6 Steps in Order)
 
-### 1. Name reader, strategy & one sentence
-1. **Pick reader** (ask if unspecified; state assumption if unattended):
+### 1. Ask what is unclear, then name reader, strategy & one sentence
+
+**Ask once, before drawing.** When the reader, the scope, the look or a number is open *and* the answer would change the figure, ask one round of **≤3 questions** (`AskUserQuestion` if you have it, else a numbered list), each with 2–4 concrete suggestions taken from the request, the recommended one first (question bank: `references/strategies.md`). For the look, show `docs/images/looks.png`, or `--looks` once a draft exists. Clear request → draw right away. Nobody to answer → take the recommended options and list them as assumptions at hand-over.
+
+1. **Pick reader:**
    - **Newcomer** → *Explainer mode*: everyday example/metaphor (`08`, `30`), gloss every term, 3–5 clusters, split via `extends` (`17a`/`17b`).
    - **Developer** → *Compact mode*, glossing anything outside daily coding.
    - **Specialist** → *Compact mode*, native terms and real numbers.
@@ -75,6 +78,7 @@ Specs accept `.json`, `.yaml`/`.yml`, or compact `.ve` DSL (`--emit-dsl`), plus 
 ```bash
 python3 <skill-dir>/scripts/ve.py <spec.json> --dry-run --strict            # instant pure-Python lint (<0.2s)
 python3 <skill-dir>/scripts/ve.py <spec.json> --fix --fix-in-place          # auto-repair geometric lint warnings
+python3 <skill-dir>/scripts/ve.py <spec.json> --looks --out DIR             # one picture, four styles: the user picks by eye
 python3 <skill-dir>/scripts/ve.py <spec.json> --out DIR --audit-visual      # render (.excalidraw/.svg/PNGs) + pixel QA
 python3 <skill-dir>/scripts/ve.py <spec.json> --daemon --out DIR            # warm Chromium daemon (5-8x faster)
 ```
@@ -100,7 +104,7 @@ Keep `<name>.json` beside its outputs:
 
 | File | Read when |
 |---|---|
-| `references/strategies.md` | Step 1: rules and pitfalls for the 13 strategies |
+| `references/strategies.md` | Step 1: question bank, rules and pitfalls for the 13 strategies |
 | `references/figure-types.md` | Step 3: rules & gotchas for all 58 templates + rare types |
 | `references/component-catalog.md` | Technical/cloud/AI figures: 22 domains, 21 families, 414 presets, 294 logos |
 | `references/spec.md` | Exact JSON/DSL syntax, layout/connectors, full CLI/MCP flags, lint rules |
