@@ -1879,6 +1879,8 @@ def _render_via_daemon_batch(jobs_targets, co, cli_col, cli_pal, lang, scale, sv
                     resp = _vd.render_via_daemon(spec_arg, **daemon_kw)
                 else:
                     raise
+            if resp.get('code') == 'BUSY':
+                raise _vd.DaemonError(str(resp.get('error') or 'Server busy'))
         except (OSError, _vd.DaemonError, TimeoutError) as exc:
             if strict:
                 msg = f'warm daemon failed: {exc}'

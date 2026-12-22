@@ -371,6 +371,20 @@ class TestDaemonIpcHardening:
             pong = VD.ping_daemon(socket_path=sock_path)
             assert pong is not None and pong['ok'] is True
 
+    def test_client_reads_busy_reply_when_server_hangs_up_before_reading_a_large_request(self, sock_path):
+        srv = VD.DaemonServer(socket_path=sock_path, idle_timeout=30.0, renderer=lambda req: {'ok': True})
+        with srv:
+            acquired = 0
+            while srv._conn_sem.acquire(blocking=False):
+                acquired += 1
+            try:
+                # Larger than any socket buffer, so the send is still in progress when the server closes
+                resp = VD.send_request(sock_path, {'cmd': 'ping', 'pad': 'x' * 4_000_000}, timeout=5.0)
+            finally:
+                for _ in range(acquired):
+                    srv._conn_sem.release()
+        assert resp == {'ok': False, 'error': 'Server busy', 'code': 'BUSY'}
+
     def test_title_and_caption_rpc_validation_and_forwarding(self, sock_path, tmp_path, monkeypatch):
         seen_reqs: list[dict] = []
         with VD.DaemonServer(
