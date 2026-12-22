@@ -438,7 +438,7 @@ def m_k8s(e, ctx):
         d = min(26, max(20, round(min(w, h) * 0.32)))
         out.extend(VC._place_badge(e, pid, x + w - 4, y + 4, d, c, ctx))
     else:
-        gc = _text_on_fill(f) if f != 'soft' else c
+        gc = c if f == 'soft' or ctx['surface'] == 'hatch' else _text_on_fill(f)
         out.extend(_gly_k8s_mark(pid, kind, x + w - 24, y + 7, 16, gc))
 
     # Centered title & optional sub (reserve bottom clearance when replicas pill is shown)
