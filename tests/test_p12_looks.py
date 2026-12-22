@@ -410,6 +410,18 @@ class TestTileNamesAndTags:
         assert into['y'] + into['points'][-1][1] <= min(tag['y'], name['y'], p['n~body']['y'])
         assert away['y'] >= max(self.bottom(tag), self.bottom(sub), self.bottom(p['n~body']))
 
+    def test_a_frame_that_ends_in_the_name_is_reported_wherever_it_ends(self):
+        def spec(h: float) -> dict:
+            return {'style': 'hatch', 'elements': [
+                {'t': 'frame', 'id': 'zone', 'x': 0, 'y': 0, 'w': 260, 'h': h, 'title': 'Zone'},
+                {'t': 'node', 'id': 'n', 'preset': 'redis', 'x': 90, 'y': 60, 'text': 'Redis\nTTL 1h'}]}
+
+        _, out, raw = compile_spec(spec(400))
+        name = next(e for e in VLINT._synth_conv(out, raw) if e.get('id') == 'n~lab')
+        first, last = math.ceil(name['y']) + 4, math.floor(self.bottom(name)) + 3
+        assert [h for h in range(first, last) if "the border of shape 'zone'" not in messages(spec(h))] == []
+        assert "the border of shape 'zone'" not in messages(spec(last + 4))
+
 
 class TestRoleLegend:
     def legend_text(self, spec: dict) -> list[str]:

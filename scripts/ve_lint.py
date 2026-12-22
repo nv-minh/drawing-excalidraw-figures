@@ -1096,14 +1096,14 @@ def soat(
                     },
                 )
             elif g >= 0.88 * dt and s['width'] >= 3 * f_ve['width'] and s['height'] >= 3 * f_ve['height'] \
-                    and not str(f['id']).startswith(f"{s['id']}."):
-                ke = min(f_ve['x'] - s['x'], f_ve['y'] - s['y'], s['x'] + s['width'] - f_ve['x'] - f_ve['width'],
-                         s['y'] + s['height'] - f_ve['y'] - f_ve['height'])
-                if -1 < ke < 4:
+                    and not str(f['id']).startswith(f"{s['id']}.") \
+                    and (ke := min(f_ve['x'] - s['x'], f_ve['y'] - s['y'], s['x'] + s['width'] - f_ve['x'] - f_ve['width'],
+                                   s['y'] + s['height'] - f_ve['y'] - f_ve['height'])) > -3:       # further out it "crosses", below
+                if ke < 4:
                     _add_warn(
                         'LABEL_COLLISION',
                         f"text “{f['text'][:22]}” touches the border of shape '{s['id']}' "
-                        f"({ke:.0f} units inside): keep 6+ units clear",
+                        f"({abs(ke):.0f} units {'inside' if ke >= 0 else 'outside'}): keep 6+ units clear",
                         element_id=f.get('id'),
                         target_id=s.get('id'),
                         patch={
