@@ -4945,6 +4945,13 @@ def dung(spec_els, *, ctx: RenderContext | None = None):
                             or e.get('_padlock')):
                         deco_els, suppress_label = VCONN.build_edge_decorations(
                             e, i, pts, c, mau, nen, rong_chu, TINT_TEXT_FAILS, ACCENT, curved=cong)
+                        halo = next((d for d in deco_els if d['id'].endswith('~gly~pl') and d['strokeColor'] == 'transparent'), None)
+                        line = VCONN.drawn_line(pts, cong)
+                        if halo and VCONN.line_in_box(line, halo, inset=8):     # 5 of padding and 3 of leading: the letters
+                            lint_arrows[lint_idx][4]['_halo'] = (halo['id'], line)      # it hides the line behind the words
+                        elif halo:                                              # the words are beside the line, which goes over the background
+                            deco_els.remove(halo)
+                            out.append(_attach_ve_meta(halo, ve_id, link=el_link, tooltip=el_tooltip))
                     if e.get('double') and e.get('text') and not suppress_label:
                         tu_do = True
                     if e.get('text') and not tu_do and not suppress_label:

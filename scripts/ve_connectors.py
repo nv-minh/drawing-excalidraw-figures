@@ -279,6 +279,39 @@ def point_along(pts, at=0.5, curved=False):
     return pts[0][0], pts[0][1], True
 
 
+def drawn_line(pts, curved=False):
+    """`pts` as Excalidraw draws them: a rounded line of three points is a curve that runs through the middle one."""
+    if not curved or len(pts) != 3:
+        return pts
+    a, m, b = pts
+    line = []
+    for p, q, before, after in ((a, m, a, b), (m, b, a, b)):
+        for t in (k / 12 for k in range(12)):
+            u = 1 - t
+            line.append(tuple(u ** 3 * p[i] + 3 * u * u * t * (p[i] + (q[i] - before[i]) / 6)
+                              + 3 * u * t * t * (q[i] - (after[i] - p[i]) / 6) + t ** 3 * q[i] for i in (0, 1)))
+    return [*line, b]
+
+
+def line_in_box(pts, box, inset=0):
+    """Distances along `pts` where the line enters and last leaves element `box`, shrunk by `inset` units; None when it stays outside."""
+    x0, y0 = box['x'] + inset, box['y'] + inset
+    x1, y1 = box['x'] + box['width'] - inset, box['y'] + box['height'] - inset
+    gone, inside = 0.0, []
+    for p, q in zip(pts, pts[1:]):
+        length, t0, t1 = math.dist(p, q), 0.0, 1.0
+        for a, d, lo, hi in ((p[0], q[0] - p[0], x0, x1), (p[1], q[1] - p[1], y0, y1)):
+            if abs(d) < 1e-9:
+                t1 = t1 if lo < a < hi else -1.0
+            else:
+                ta, tb = sorted(((lo - a) / d, (hi - a) / d))
+                t0, t1 = max(t0, ta), min(t1, tb)
+        if t0 < t1:
+            inside += [gone + t0 * length, gone + t1 * length]
+        gone += length
+    return (inside[0], inside[-1]) if inside else None
+
+
 def pick_clean_segment_point(pts, at=0.5, curved=False, corner_margin=18.0):
     """Return `(x, y, horiz)` along `pts`, snapping away from sharp corners (>45 deg) onto the longest straight leg.
 
@@ -1439,6 +1472,11 @@ def expand_high_level_connectors(els, hinh, mep, lui, chet, bung_fn):
 
 
 # ───────────────────────── edge decorations ─────────────────────────
+# Characters far from the average width of their kind in Nunito, in em, as Excalidraw measures them
+_NUNITO_EM = {ch: em for em, chars in ((0.32, "iíìỉĩịjlI.,:;'|!/\u00b7 "), (0.6, '0123456789'), (0.75, 'ADGHNOQUVĐ'), (0.86, 'mwM'), (1.1, 'W%@→'))
+              for ch in chars}
+
+
 def label_box(e, pts, rong_chu, curved=False):
     """`(center_x, center_y, w, h)` of the plain text of an arrow.
 
@@ -1506,9 +1544,9 @@ def build_edge_decorations(e, i, pts, c_hex, mau, nen, rong_chu, tint_fails, acc
     if pill_txt:
         sz = e.get('pillSize', min(e.get('size', 15), 15))
         lines = str(pill_txt).split('\n')
-        pad_x_p = 14 if is_label_halo else 24
-        pad_y_p = 6 if is_label_halo else 12
-        pw = max((sum(0.66 if ch.isupper() else 0.54 for ch in l) for l in lines), default=1) * sz + pad_x_p
+        # Excalidraw keeps 5 units around a text in a box: it breaks a wider word and grows a lower box. A pill has room to spare.
+        pad_x_p, pad_y_p, em = (14, 11, _NUNITO_EM) if is_label_halo else (24, 12, {})
+        pw = max((sum(em.get(ch, 0.66 if ch.isupper() else 0.54) for ch in l) for l in lines), default=1) * sz + pad_x_p
         ph = max(22 if is_label_halo else 26, round(len(lines) * sz * 1.35 + pad_y_p))
         default_at = 0.5 if (suppress_label or not e.get('text')) else 0.24
         at = e.get('pillAt', e.get('labelAt', default_at) if suppress_label else default_at)
