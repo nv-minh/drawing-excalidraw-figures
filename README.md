@@ -510,12 +510,13 @@ To see whether this generalizes, four new agents drew 13 other briefs, once each
 
 Default `ink` strokes, no fill.
 At most three accent colors per figure: `err` for what breaks, `node` for the correct result, `l4` for the thing under discussion, `warn` for the affected region, `hot` for the path of one request.
+`hatch` and `colorful` color by role instead: one hue per role, with no cap. Red blocks are security there, so a failure is a red dashed arrow or a `cross`.
 Colors accept token names only - the tool refuses hex codes - so a figure can never drift off the palette and flips correctly in dark mode.
 
 ## What the tool checks by itself
 
 Hard errors (`✗`): a box expanded by Excalidraw because its text did not fit, text overflowing its frame, text under 8px on screen, colors that are not tokens, spec errors (naming the element: index, `t`, `id`, start of its text).
-Soft reminders (`•`): an arrow crossing a box, a label as long as its arrow, an arrowhead landing on another arrow's start point, more than three accents, a figure that is only boxes and arrows, a technical component drawn as a generic plain box (or untyped `db` / untyped technical `sequence` actors), a figure taller than one screen or wider than the column.
+Soft reminders (`•`): an arrow crossing a box, a label as long as its arrow, an arrowhead landing on another arrow's start point, more than three accents (in `hatch` and `colorful`: one hue for two roles), a figure that is only boxes and arrows, a technical component drawn as a generic plain box (or untyped `db` / untyped technical `sequence` actors), a figure taller than one screen or wider than the column.
 Many reminders carry the fix: a crossing arrow gets a `route`/`bend` already tested to clear it, overlapping text gets a new `y`, a too-tall figure gets the place where it splits.
 The reading path is checked too: a side panel not joined to what it explains, badge numbers that skip, a multi-part figure with no numbers (for ordered strategies), unlabelled arrows (for knowledge summaries, life problems, ideas), and text that looks like an attack payload (a hard error under `vulnerability`).
 Text in a figure such as `lỗi #1480` is never mistaken for a color code.

@@ -510,12 +510,13 @@ Bấm vào hình để đọc đề bài.
 
 Mặc định nét `ink`, không tô nền.
 Tối đa ba màu nhấn một hình: `err` cho thứ hỏng, `node` cho kết quả đúng, `l4` cho thứ đang được bàn tới, `warn` cho vùng bị ảnh hưởng, `hot` cho đường đi của một request.
+`hatch` và `colorful` thì tô theo vai trò: mỗi vai trò một màu, không giới hạn số màu. Khối đỏ ở đó là vai trò bảo mật, nên thứ hỏng được vẽ bằng mũi tên đỏ nét đứt hoặc `cross`.
 Màu chỉ nhận tên token, công cụ từ chối mã hex - nhờ vậy hình không bao giờ lệch palette và tự đảo đúng ở dark mode.
 
 ## Tool tự kiểm những gì
 
 Lỗi cứng (`✗`): hộp bị Excalidraw phình vì chữ không vừa, chữ tràn khung, chữ nhỏ hơn 8px trên màn hình, màu không phải token, lỗi spec (báo đích danh element: thứ tự, `t`, `id`, đầu dòng chữ).
-Nhắc nhẹ (`•`): mũi tên xuyên hộp, nhãn dài bằng mũi tên, đầu mũi tên trùng điểm xuất phát của mũi tên khác, hơn ba màu nhấn, hình toàn hộp nối mũi tên, thành phần kỹ thuật bị vẽ thành hộp thường (hoặc `db` / actor `sequence` kỹ thuật thiếu phân loại hình khối), hình cao quá một màn hình hoặc rộng quá cột.
+Nhắc nhẹ (`•`): mũi tên xuyên hộp, nhãn dài bằng mũi tên, đầu mũi tên trùng điểm xuất phát của mũi tên khác, hơn ba màu nhấn (với `hatch` và `colorful`: một màu cho hai vai trò), hình toàn hộp nối mũi tên, thành phần kỹ thuật bị vẽ thành hộp thường (hoặc `db` / actor `sequence` kỹ thuật thiếu phân loại hình khối), hình cao quá một màn hình hoặc rộng quá cột.
 Nhiều nhắc nhẹ kèm luôn chỗ sửa: mũi tên xuyên hộp thì gợi ý `route`/`bend` cụ thể đã thử là thoát, chữ đè nhau thì gợi ý `y` mới, hình quá cao thì chỉ ra chỗ cắt đôi.
 Đường đọc cũng được kiểm: khung giải thích đứng rời không nối với phần nó giải thích, số thứ tự ① ② ③ nhảy cóc, hình nhiều phần mà không đánh số (với chiến lược có thứ tự), mũi tên không ghi quan hệ (với tổng hợp kiến thức, vấn đề đời sống, ý tưởng), và chuỗi trông như payload tấn công (lỗi cứng với chiến lược `vulnerability`).
 Chữ trong hình như `lỗi #1480` không bao giờ bị hiểu thành mã màu.

@@ -95,7 +95,7 @@ Measured on 438 Hello Interview figures:
 | Double-headed arrows | Hello Interview uses them; handbook-hld flags them | **One arrowhead per direction** (use `pair` for request/reply) so direction and payload stay explicit |
 | Arrow labels | handbook-hld: always; algomaster: when unclear | **Always when multiple arrows link two shapes**, and always in `knowledge-summary`/`life-problem`/`idea` |
 | Detail level | coleam00: real code/JSON; algomaster: strip everything | **By purpose**: conceptual figures stay stripped; technical figures carry real values/commands |
-| Color budget | karanpratapsingh: color per service; Hello Interview: near B&W | **Max 3 accents, 1 meaning each** (`ink` default); decorative color carries no signal |
+| Color budget | karanpratapsingh: color per service; Hello Interview: near B&W | **Max 3 accents, 1 meaning each** (`ink` default); decorative color carries no signal. In `hatch` and `colorful` **one hue per role**, so the color itself is the signal |
 | Progressive deltas | Hello Interview: unmarked; Everoot: colored new items | **`extends` auto-dims base to `muted`**, marks new items `l4` |
 
 ---
