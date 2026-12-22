@@ -2,6 +2,85 @@
 
 **English** · [Tiếng Việt](README.vi.md)
 
+Hand over a few lines of notes or a technical passage and get a hand-drawn Excalidraw figure back: drop it on excalidraw.com to keep editing, with the right colors in light and dark mode.
+
+<table>
+<tr>
+<td width="50%" valign="top"><a href="docs/images/reference/hatch-light.png"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/images/reference/hatch-dark.png"><img src="docs/images/reference/hatch-light.png" alt="Ride hailing backend: hatched zones, cross-hatched tiles with icons in their own hue" width="430"></picture></a><br><b><code>hatch</code></b> - hatched zones, icons in the hue of their tile - <a href="examples/56-ride-hailing-hatched.json">spec</a></td>
+<td width="50%" valign="top"><a href="docs/images/reference/colorful-light.png"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/images/reference/colorful-dark.png"><img src="docs/images/reference/colorful-light.png" alt="AI platform on Amazon EKS: pastel blocks colored by role, with a legend" width="430"></picture></a><br><b><code>colorful</code></b> - pastel blocks, one hue per role - <a href="examples/57-eks-ai-platform-colorful.json">spec</a></td>
+</tr>
+</table>
+
+More: [install](#install), [the spec in 30 seconds](#the-spec-in-30-seconds), [visual reference](#visual-reference), [change the style and palette on the live page](https://drawing-excalidraw-figures.vercel.app/#playground), [four AI models on the same eight briefs](https://drawing-excalidraw-figures.vercel.app/#so-sanh).
+
+## From a note to a figure
+
+An agent drew this figure with the skill from four sentences, while nobody was there to answer questions (note and labels translated from Vietnamese):
+
+> app calls the payment API, the API calls an external payment gateway. the gateway often times out, so there are a few retries. once that is done it sends an event to a queue, and both invoicing and accounting listen. at the end of the day a job reconciles with the gateway, and a mismatch alerts the on-call person.
+
+<p align="center"><a href="docs/images/reference/note-en-light.png"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/images/reference/note-en-dark.png"><img src="docs/images/reference/note-en-light.png" alt="The payment flow drawn from the note: take the payment, after the payment, end-of-day reconciliation" width="900"></picture></a></p>
+
+It took two renders. "A few retries" stayed as it is, because the note gives no number. The message that came with the figure said what the agent had assumed, and listed what the note leaves open, such as whether a retry can charge the customer twice.
+
+## Pick a look by eye
+
+<p align="center"><img src="docs/images/looks.png" alt="The same system in the hatch, colorful, sketch and polished styles" width="900"></p>
+
+`python3 scripts/ve.py fig.json --looks` puts the same figure in four styles on one picture; the agent sends it when you have not named a style, and asks at most three questions, each with suggestions, before it draws from a vague request.
+
+## 58 figure types with ready templates
+
+<p align="center"><a href="docs/images/reference/templates-hatch-light.png"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/images/reference/templates-hatch-dark.png"><img src="docs/images/reference/templates-hatch-light.png" alt="Twelve ready templates in the hatch style, with their file names" width="900"></picture></a></p>
+<p align="center"><a href="docs/images/reference/templates-colorful-light.png"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/images/reference/templates-colorful-dark.png"><img src="docs/images/reference/templates-colorful-light.png" alt="The same twelve templates in the colorful style" width="900"></picture></a></p>
+
+Each of the 58 templates in `examples/` takes either style, for example `python3 scripts/ve.py examples/45-aws-serverless-ecommerce.json --style hatch`. A template that sets its own palette, surface or colors keeps them.
+
+<table>
+<tr>
+<td width="50%" valign="top"><a href="examples/40-dag-code-line-anchors.json"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/images/showcase/40-dag-code-line-anchors-dark.png"><img src="docs/images/showcase/40-dag-code-line-anchors-light.png" alt="Smart code block with lineNumbers, diff, highlight and arrows anchored to line numbers" width="380"></picture></a><br><b>smart <code>code</code> line anchors &amp; diff</b> - <code>lineNumbers</code>, <code>diff</code>, <code>highlight</code>, and arrows anchored directly to <code>&lt;id&gt;.line.&lt;N&gt;</code> - <a href="examples/40-dag-code-line-anchors.json">spec</a></td>
+<td width="50%" valign="top"><a href="examples/41-distributed-trace-waterfall.json"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/images/showcase/41-distributed-trace-waterfall-dark.png"><img src="docs/images/showcase/41-distributed-trace-waterfall-light.png" alt="Distributed trace waterfall with nested spans and timeout callout" width="380"></picture></a><br><b>distributed trace waterfall (<code>trace</code>)</b> - nested OpenTelemetry spans, error timeout highlight, and span-anchored callout - <a href="examples/41-distributed-trace-waterfall.json">spec</a></td>
+</tr>
+<tr>
+<td width="50%" valign="top"><a href="examples/42-sankey-conversion-funnel.json"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/images/showcase/42-sankey-conversion-funnel-dark.png"><img src="docs/images/showcase/42-sankey-conversion-funnel-light.png" alt="Sankey weighted traffic ribbons paired with tapered conversion funnel" width="380"></picture></a><br><b>sankey &amp; conversion funnel (<code>sankey</code> + <code>funnel</code>)</b> - proportional flow ribbons paired with auto-computed <code>%</code> drop-off badges - <a href="examples/42-sankey-conversion-funnel.json">spec</a></td>
+<td width="50%" valign="top"><a href="examples/43-priority-matrix-wireframe.json"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/images/showcase/43-priority-matrix-wireframe-dark.png"><img src="docs/images/showcase/43-priority-matrix-wireframe-light.png" alt="2x2 priority matrix linked to a browser UI wireframe with sub-anchor callout" width="380"></picture></a><br><b>2x2 matrix &amp; UI wireframe (<code>matrix</code> + <code>wireframe</code>)</b> - quadrant chips linked directly into a low-fi browser mockup and sub-anchors - <a href="examples/43-priority-matrix-wireframe.json">spec</a></td>
+</tr>
+<tr>
+<td width="50%" valign="top"><a href="examples/35-dag-microservices-k8s.json"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/images/showcase/35-dag-microservices-k8s-dark.png"><img src="docs/images/showcase/35-dag-microservices-k8s-light.png" alt="Auto-DAG microservices architecture on Kubernetes with zero manual coordinates" width="380"></picture></a><br><b>auto-DAG Kubernetes microservices (<code>dag-auto</code>)</b> - zero manual coordinates, K8s namespace, scaled deployments, Postgres/Kafka/Redis - <a href="examples/35-dag-microservices-k8s.json">spec</a></td>
+<td width="50%" valign="top"><a href="examples/36-dag-rag-agent-pipeline.json"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/images/showcase/36-dag-rag-agent-pipeline-dark.png"><img src="docs/images/showcase/36-dag-rag-agent-pipeline-light.png" alt="RAG and tool-calling AI agent pipeline inside a GCP VPC cloudzone" width="380"></picture></a><br><b>RAG &amp; tool-calling AI agent (<code>dag-lr</code> + <code>cloudzone</code>)</b> - guardrails, vector DB, LLM orchestrator, MCP tool server, and GCP VPC boundary - <a href="examples/36-dag-rag-agent-pipeline.json">spec</a></td>
+</tr>
+<tr>
+<td width="50%" valign="top"><a href="examples/31-cloud-vpc-zones.json"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/images/examples/31-cloud-vpc-zones-en-dark.png"><img src="docs/images/examples/31-cloud-vpc-zones-en-light.png" alt="Cloud VPC with auto-fit DMZ and subnet zones, trust boundary, and callout zoom" width="380"></picture></a><br><b>cloud VPC zones &amp; callout zoom</b> - auto-fit <code>frame</code>/<code>cloudzone</code> subnets, trust <code>boundary</code>, and detail zoom cone - <a href="examples/31-cloud-vpc-zones.json">spec</a></td>
+<td width="50%" valign="top"><a href="examples/32-event-mesh-pipeline.json"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/images/examples/32-event-mesh-pipeline-en-dark.png"><img src="docs/images/examples/32-event-mesh-pipeline-en-light.png" alt="Event mesh pipeline with fanout, fanin, pair, double connectors, and line jumps" width="380"></picture></a><br><b>event mesh smart connectors</b> - <code>fanout</code>, <code>fanin</code>, request/response <code>pair</code>, <code>double</code> arrows, and line-jump bridges - <a href="examples/32-event-mesh-pipeline.json">spec</a></td>
+</tr>
+<tr>
+<td width="50%" valign="top"><a href="examples/33-sequence-activations.json"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/images/examples/33-sequence-activations-en-dark.png"><img src="docs/images/examples/33-sequence-activations-en-light.png" alt="Sequence diagram with typed semantic actors and activation bars" width="380"></picture></a><br><b>typed sequence &amp; activations</b> - semantic DB/gateway/queue actors paired with lifeline activation bars - <a href="examples/33-sequence-activations.json">spec</a></td>
+<td width="50%" valign="top"><a href="examples/34-clean-slide-blueprint.json"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/images/examples/34-clean-slide-blueprint-en-dark.png"><img src="docs/images/examples/34-clean-slide-blueprint-en-light.png" alt="Clean presentation slide blueprint rendered with crisp geometric strokes" width="380"></picture></a><br><b>clean slide style (<code>--style clean</code>)</b> - crisp presentation aesthetic (not only hand-drawn sketch), relative layout, and preset swimlanes - <a href="examples/34-clean-slide-blueprint.json">spec</a></td>
+</tr>
+</table>
+
+`examples/` holds **58 templates** across **102 element types**: request flow, anatomy, byte cells, timeline, threshold, before/after, two views, physical metaphor, failure branch, decision tree, sequence (including `alt`/`opt`/`loop` and `33-sequence-activations`), state machine, ER table, hash ring, code evidence, layer lanes, progressive series, layer stack, curve, icon, swimlane, composite state, ER crow's foot, system two flows, causal loop, 2x2 matrix, funnel, concept map, explained step-by-step flow, `31-cloud-vpc-zones` (VPC/subnet/DMZ auto-fit zones, boundaries, callout zoom), `32-event-mesh-pipeline` (`fanout`/`fanin`/`pair`/`double`/line jumps), `34-clean-slide-blueprint` (`clean` slide layout, relative placement, preset swimlane), `35`–`44` (auto-layout for cloud, RAG, C4, saga and GitOps, `code` line anchors, `trace`, `sankey`, `matrix`, `wireframe`), `45`–`50` (AWS, GCP, Azure, multi-cloud, isometric stack, shape sampler), `51`–`55` (metric cards, agentic RAG, packet and B+Tree, isometric VPC, bento and tech radar), and `56`–`57` (hatched zones with colored icons, pastel blocks by role).
+
+Each template is a runnable JSON spec with Vietnamese labels and a `"strategy"` field; `--extract-labels en` and `--lang en` render it in English without editing it.
+
+## Not only for engineering
+
+A business pitch, a concept that needs teaching, a tangled 2 a.m. note, an internal process: every idea has its own shape.
+
+<table>
+<tr><td width="50%" valign="top"><a href="evals/ghi-chu-ca-nhan/prompt.md"><img src="docs/images/y-tuong/ghi-chu-light.png" alt="A quitting-decision note drawn as a timeline" width="380"></a><br><b>personal note</b> (reader: the writer, re-reading a week later)<br>quitting to join a startup: the real fear is five static years, not eight months of savings · <a href="evals/ghi-chu-ca-nhan/prompt.md">brief</a></td><td width="50%" valign="top"><a href="evals/giang-day-khai-niem/prompt.md"><img src="docs/images/y-tuong/giang-day-light.png" alt="Industrial moths drawn as four countable moth rows" width="380"></a><br><b>teaching a concept</b> (reader: a student meeting evolution for the first time)<br>industrial moths: no moth changes colour, the population's ratio does · <a href="evals/giang-day-khai-niem/prompt.md">brief</a></td></tr>
+<tr><td width="50%" valign="top"><a href="evals/quy-trinh-to-chuc/prompt.md"><img src="docs/images/y-tuong/quy-trinh-light.png" alt="Expense approval as a three-role swimlane" width="380"></a><br><b>organizational process</b> (reader: an employee filing a first expense claim)<br>expense approval: team lead, accountant, a 2 million threshold and a red invoice · <a href="evals/quy-trinh-to-chuc/prompt.md">brief</a></td><td width="50%" valign="top"><a href="evals/y-tuong-kinh-doanh/prompt.md"><img src="docs/images/y-tuong/kinh-doanh-light.png" alt="Cut the price or hold it: which branch has a loop" width="380"></a><br><b>business idea</b> (reader: the coffee-shop owner, before the pricing meeting)<br>a rival cuts 10k a cup: hold the price because the regulars loop runs on its own · <a href="evals/y-tuong-kinh-doanh/prompt.md">brief</a></td></tr>
+</table>
+
+For a rough idea, the skill first writes one sentence - "this idea really says that..." - lists the concepts, relations and tensions in the writer's own words, then picks the figure type from the idea's structure: causal loop, 2x2 matrix, funnel, concept map, timeline, swimlane.
+When there is someone to ask, the skill shows the first draft and asks "is this what you meant?" before polishing.
+
+The four cases above live in `evals/`, with results and lessons in `references/lessons-from-runs.md`.
+The `nguoi-moi-mat-khau-salt` case measures whether a newcomer understands the figure: the judge looks at the PNG as a parent who never programmed and answers three questions from the image alone.
+Run it as a controlled comparison (with and without the skill, reported as `Δ`) as described in `evals/README.md`.
+
+## What you get
+
 <p align="center"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/images/examples/11-sequence-en-dark.png"><img src="docs/images/examples/11-sequence-en-light.png" alt="Sequence figure drawn by the skill" width="620"></picture></p>
 
 Turn a technical passage, or a rough idea that exists only as words, into a hand-drawn Excalidraw figure - not a row of boxes joined by arrows, but a figure where time becomes length, data becomes cells with real values, and a limit becomes a line.
@@ -13,66 +92,6 @@ fig.svg          static SVG, colors as var(--token), correct in light and dark m
 fig-light.png    preview in the 666px reading column, light theme
 fig-dark.png     preview, dark theme
 ```
-
-**Why it is worth using:**
-
-- **Keeps editing smoothly & syncs back** - `.excalidraw` opens on excalidraw.com with composite components grouped (`groupIds`), reciprocal native arrow bindings (`startBinding`/`endBinding`), deterministic seeds, and `customData.veId` tags so dragging any node moves its parts and arrows together — and `--sync-layout` (or Live Studio v3 drag-to-move & corner resize) writes manual edits back into the JSON spec
-- **Two correct themes, 8 visual styles, surface depth, 13 WCAG palettes & semantic `colorMode`** - SVG colored by **15 WCAG AA accent tokens + intuitive/cloud aliases** (plus scoped `--standalone-svg` using `svg[data-ve-fig]`), `--style hatch` (hatched zones, colored icon tiles) and `--style colorful` (pastel blocks, one hue per role, automatic legend) next to `sketch | clean | blueprint | modern-saas | whiteboard | polished`, tokenized `--surface flat | gradient | glass | hatch`, true SVG silhouette `--elevation 0..3`, focal `glow`, `--font-preset auto | sketch | technical | editorial | mono-tech`, `--palette default | warm | slate | ocean | pastel | cloud-vivid | nord | catppuccin | tokyo-night | solarized | forest | okabe-ito | excalidraw | <custom.json>`, `--color-mode minimal | role | cloud | provider | tier`, `--canvas-bg plain | dot-grid | grid | blueprint`, `--variant silhouette | tile | card | badge | iso`, `header`/`footer`, `autoLegend`, `--target article | docs | slide | wide | og`, `--scale 2` HiDPI Retina PNGs, and repo-wide defaults via `ve.config.json` / `.verc.json` (`--config`)
-- **Auto-layout (`dag-auto`, `radial`, `grid`, `bento`), Orthogonal A* & Cubic S-Spline routing, compact `.ve` DSL & 102 element types** - author specs in JSON, YAML, or `.ve` DSL (`--emit-dsl`), omit coordinates with compound cluster-aware Sugiyama (`dag-auto`/`dag-lr`/`dag-tb`), concentric `radial`, balanced `grid`, or 12-column asymmetric `bento` (`colSpan`/`rowSpan`), route with Orthogonal A* (`route: "astar"`), smooth Cubic S-Splines (`route: "spline"`), or Metro Trunk-Bus (`t: "trunk"`), wire named interface `ports` (`api:gRPC -> orders:gRPC`) and field-level ER anchors (`orders.user_id -> users.id`), enrich cards with `metrics`, `statusDot`, `tech` pills, `ribbon`, and universal `replicas`, plus **extended, geometric & systems primitives**: `cloudsvc`, `isoscene` (true 2.5D dimetric multi-tier cloud scenes), `context_window` (LLM token budget), `packet` (bit-level protocol dissector), `radar` (Tech Radar), `datastruct` (B+Tree/LSM/ring-buffer/linked-list/hash-table), `isostack`, `actor`, `comparison`, `hexagon`, `octagon`, `parallelogram`, `trapezoid`, `chevron`, `stadium`, `cylinder`, `banner`, `c4`, `k8s`, `cloudzone` (**26 hierarchical zones**), `uml`, `state`, `gantt`, `mindmap`, `bar`, `donut`, `matrix`, `funnel`, `trace`, `sankey`, and `wireframe`
-- **21 semantic technical & cloud shape families, 414 presets & 294 offline brand logos** - AWS, GCP, and Azure services render with unmistakable **provider-native visual idioms** (**132 cloud presets**), alongside **14 bespoke AI/Agentic silhouettes** (`llm-core`, `ai-agent`, `vector-db`, `tensor`, `mcp-server`, `rag-chunker`, `eval-judge`, `gpu-cluster`, ...), **10 Hardware/Edge silhouettes** (`laptop`, `tablet`, `desktop`, `firewall-wall`, `satellite`, ...), databases, caches, queues, streams, LBs, racks, Cisco L2/L3 network symbols, EIP, DevOps, lakehouse/BI, blockchain/WAL, CNCF, and event buses — **414 one-line `node` presets across 22 domains** and typed sequence actors
-- **Repo Scanner, 13+1 Importers (9 Mermaid types), Batch Upgrade, Interactive Explorer, Pure-Python APNG/GIF & 5 MD Dialects** - scan any local repository into a Living Architecture Pack + `ARCHITECTURE.md` + multi-view offline HTML Explorer (`--scan <repo> --scan-html`), audit and upgrade repo diagrams with Groups A/B/C/D cost reports (`--upgrade-dir <repo>`), convert **13 formats** (9 Mermaid diagram types, Docker Compose, SQL DDL, Kubernetes YAML, GitHub Actions, Prisma, OpenAPI/Swagger, Terraform, OpenTelemetry/Jaeger traces, Excalidraw, Draw.io XML, Graphviz DOT, and DBML) directly into specs (`--from ...`), auto-repair geometric/layout warnings (`--fix` v2), visualize architectural changes across files, git refs, or PRs (`--diff` / `--diff-git` + GitHub Action [`action.yml`](docs/github-action.md)), keep Markdown docs synced across 5 dialects (`--sync-md --md-dialect github|obsidian|slidev|marp|docusaurus`), export single-file clickable Interactive HTML Explorers (`--interactive`), and build progressive HTML decks, native PowerPoint `.pptx` slides (`--steps --steps-pptx`), pure-Python APNG/GIF89a animations (`--steps-apng` / `--steps-gif`), or CSS-animated SVGs (`--animate flow|pulse|steps|packets`)
-- **Pixel Visual QA, Warm Daemon, Studio v3, Zero-Node Wheels & Warm Multimodal MCP v3** - audit rendered PNGs for edge clipping, whitespace balance, and real WCAG 2.1 contrast (`--audit-visual`), gate single-image (`--visual-diff`) or batch directory (`--visual-diff-dir`) visual regressions with CI Visual QA Gate, consume structured `Diagnostic` records + pure-stdlib `ve_metrics.py` telemetry, install `ve` & `ve-mcp` via `pipx` or Zero-Node prebuilt wheels (`.github/workflows/release.yml`, ready-made configs in [`configs/mcp/`](configs/mcp/README.md)), keep Chromium warm (`--daemon`), edit visually in Live Studio v3 (`--studio`), validate in <0.2s without Chromium via `--dry-run` / `--strict` + `assets/spec.schema.json`, or call `ve-mcp` over stdio JSON-RPC 2.0 (**10 tools** including daemon-backed `render_diagram` with `include_images` base64 PNG blocks, `get_template`, and `polish_and_render`, plus MCP Resources & Prompts)
-- **Fully offline after setup & interactive gallery** - engine, fonts, 294 brand SVG logos, and 188 vector icons live in the repo; try live style, palette, and theme switching in the [Interactive Gallery Playground](https://drawing-excalidraw-figures.vercel.app/#playground)
-- **A gatekeeping tool** - blocks overflowing text, arrows through boxes, off-token colors, and schema typos (`did you mean?`) at render time, catches pixel-level clipping/contrast regressions with `--audit-visual` / `--visual-diff`, and auto-fixes most geometric collisions with `--fix`; the rest is your eye's call
-
-**Pick a look by eye.** `python3 scripts/ve.py fig.json --looks` puts the same figure in four styles on one picture; the agent sends it when you have not named a style, and asks at most three questions, each with suggestions, before it draws from a vague request:
-
-<p align="center"><img src="docs/images/looks.png" alt="The same system in the hatch, colorful, sketch and polished styles" width="900"></p>
-
-Try live style, palette, and theme switching in the [Interactive Gallery Playground](https://drawing-excalidraw-figures.vercel.app/#playground), or see what happens when four AI models race on the same brief: [32 figures, eight cases](https://drawing-excalidraw-figures.vercel.app/#so-sanh).
-
-## Not only for engineering
-
-A business pitch, a concept that needs teaching, a tangled 2 a.m. note, an internal process: every idea has its own shape.
-For a rough idea, the skill first writes one sentence - "this idea really says that..." - lists the concepts, relations and tensions in the writer's own words, then picks the figure type from the idea's structure: causal loop, 2x2 matrix, funnel, concept map, timeline, swimlane.
-When there is someone to ask, the skill shows the first draft and asks "is this what you meant?" before polishing.
-
-<table>
-<tr><td width="50%" valign="top"><a href="evals/ghi-chu-ca-nhan/prompt.md"><img src="docs/images/y-tuong/ghi-chu-light.png" alt="A quitting-decision note drawn as a timeline" width="380"></a><br><b>personal note</b> (reader: the writer, re-reading a week later)<br>quitting to join a startup: the real fear is five static years, not eight months of savings · <a href="evals/ghi-chu-ca-nhan/prompt.md">brief</a></td><td width="50%" valign="top"><a href="evals/giang-day-khai-niem/prompt.md"><img src="docs/images/y-tuong/giang-day-light.png" alt="Industrial moths drawn as four countable moth rows" width="380"></a><br><b>teaching a concept</b> (reader: a student meeting evolution for the first time)<br>industrial moths: no moth changes colour, the population's ratio does · <a href="evals/giang-day-khai-niem/prompt.md">brief</a></td></tr>
-<tr><td width="50%" valign="top"><a href="evals/quy-trinh-to-chuc/prompt.md"><img src="docs/images/y-tuong/quy-trinh-light.png" alt="Expense approval as a three-role swimlane" width="380"></a><br><b>organizational process</b> (reader: an employee filing a first expense claim)<br>expense approval: team lead, accountant, a 2 million threshold and a red invoice · <a href="evals/quy-trinh-to-chuc/prompt.md">brief</a></td><td width="50%" valign="top"><a href="evals/y-tuong-kinh-doanh/prompt.md"><img src="docs/images/y-tuong/kinh-doanh-light.png" alt="Cut the price or hold it: which branch has a loop" width="380"></a><br><b>business idea</b> (reader: the coffee-shop owner, before the pricing meeting)<br>a rival cuts 10k a cup: hold the price because the regulars loop runs on its own · <a href="evals/y-tuong-kinh-doanh/prompt.md">brief</a></td></tr>
-</table>
-
-The four cases above live in `evals/`, with results and lessons in `references/lessons-from-runs.md`.
-The `nguoi-moi-mat-khau-salt` case measures whether a newcomer understands the figure: the judge looks at the PNG as a parent who never programmed and answers three questions from the image alone.
-Run it as a controlled comparison (with and without the skill, reported as `Δ`) as described in `evals/README.md`.
-
-## The rules that carry weight
-
-**Draw the SHAPE of an idea, not the list of its parts.**
-A row of rectangles joined by arrows only says "A calls B" - something one sentence already said.
-A good figure makes time into length, data into cells with real values, a limit into a line, an incident into a red stroke.
-
-The skill was distilled from about 600 real Excalidraw figures from Hello Interview plus the owner's own corpus:
-nothing guessed, every rule has its source recorded in `references/sources.md`.
-
-## The six-step workflow
-
-1. If something unclear would change the figure (reader, scope, look, numbers), ask once before drawing, with suggestions; draw right away when the request is clear; when nobody can answer, choose and state the assumption. Settle what the reader already knows (newcomer, developer, specialist), list the terms the figure must explain, and pick compact or newcomer-explainer mode. Then write exactly one sentence: "Looking at this figure, the reader SEES ... which the passage does not show." If you cannot write that sentence, do not draw.
-2. List the facts: actors, steps, failure branches, real numbers taken verbatim from the source. For a rough idea: concepts, relations, tensions, and what the writer wants the reader to believe.
-3. Pick the figure type by what must be seen (sequence, swimlane, state, ER, byte cells, timeline, threshold...).
-4. Write the JSON spec - copy a template from `examples/`, never start from scratch.
-5. Render with `ve.py`.
-6. Open both PNGs and look until the figure can say the sentence from step 1 to that reader. A green tool does not yet mean a readable figure.
-
-A figure can be right in every fact and still useless if it assumes the reader knows Base64, the heap or JIT: that is why step 1 asks about the reader first, and writes down what the reader surely knows.
-Having used a thing every day is not knowing how it works inside: a Java developer who calls `Base64.decode` all day may still not know that 4 characters turn into 3 bytes, so step 2 also lists what the figure takes for granted and never says.
-For newcomers the skill goes from an everyday example to the mechanism, puts a plain sentence beside each part, and has a ready "explained flow" type (`30-explained-flow`): a number, one line and a small example per step.
-For security topics it draws the mechanism and the defence, and stops before anything that works as attack instructions (details in `SKILL.md`).
-
-Each kind of content has its own strategy (`references/strategies.md`): process flow, interaction, incident, vulnerability, architecture, mechanism, data model, decision, concept, knowledge summary, note, everyday-life problem, rough idea.
-A strategy says how many figures to draw, in what order, which types, and which reading-path rules are mandatory; put `"strategy"` in the spec and the tool checks for that kind.
-Once the tool is clean, the skill hands the PNG to "fresh eyes" (a subagent that knows only the reader level, not the source) with four questions: where the eye starts, what the figure says, which words are unclear, which part seems unrelated.
-Then the reviewer changes role: it understands every word on the figure, so instead of only asking what it did not understand, the skill has it list what the figure takes for granted; whatever the reader does not know and the figure never says is a hole, worse than an unknown word.
 
 ## Install
 
@@ -195,56 +214,6 @@ Add `"$schema": "../assets/spec.schema.json"` to any spec for editor autocomplet
 
 A spec's `"caption"` (the step 1 sentence) is printed under its figure on the `--page` page and is translated with the labels.
 
-## 21 semantic technical shape families & 294 offline brand logos
-
-In technical and system-design figures, databases, caches, object buckets, queues, streams, load balancers, routers, CI/CD pipelines, lakehouses, and Kubernetes pods should never collapse into identical rectangles.
-Every component maps to one of **21 unmistakable hand-drawn shape families** (~65 visual silhouettes across **22 domains**) paired with **294 offline brand SVG logos** (`assets/tech-logos.json`) rendered on dark-mode-safe pills — plus typed `sequence` actors (`preset`/`kind`/`icon`) and `"iconStyle": "brand" | "vector" | "none"`.
-
-<table>
-<tr>
-<td width="50%" valign="top"><a href="references/component-catalog.md"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/images/components/core-12-dark.png"><img src="docs/images/components/core-12-light.png" alt="12 core technical shape families: clients, edge/LB, services, 3-disc SQL DB, RAM cache, S3 bucket, EIP queue, partitioned stream, observability, AI" width="380"></picture></a><br><b>12 core families (domains 1–9)</b><br><code>window</code> · <code>gateway</code> · <code>service</code> · <code>stack</code> · <code>db</code> (3-disc SQL, search, graph, vector, disk) · <code>cache</code> · <code>bucket</code> · <code>queue</code> · <code>pipe</code> · <code>cloud</code> · <code>monitor</code> · <code>ai</code></td>
-<td width="50%" valign="top"><a href="references/component-catalog.md"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/images/components/extended-8-dark.png"><img src="docs/images/components/extended-8-light.png" alt="8 extended technical shape families: hardware/GPU rack, Cisco router/switch/firewall/VPN, EIP patterns, DevOps Git/CI-CD/registry/flag, data warehouse/lakehouse/BI, blockchain/WAL/Merkle, K8s pod/fleet, event bus/WebSocket/ring buffer" width="380"></picture></a><br><b>8 extended families (domains 10–17)</b><br><code>rack</code> (server, GPU, VM, bastion) · <code>net</code> (router, switch, firewall, VPN, NAT) · <code>eip</code> (splitter, filter, wiretap, webhook) · <code>repo</code> (Git, CI/CD, registry, flag) · <code>lake</code> (warehouse, lakehouse, BI) · <code>ledger</code> (blockchain, WAL, Merkle) · <code>cluster</code> (pod, control plane, ASG) · <code>bus</code> (event bus, WebSocket, ring buffer)</td>
-</tr>
-</table>
-
-Use `{"t": "node", "preset": "..."}` to emit the right shape, subtype mark, and brand logo in one line (`python3 scripts/ve.py --presets` lists all **414 presets**; full guide in [references/component-catalog.md](references/component-catalog.md)):
-
-```json
-{"t":"node","preset":"nginx","id":"lb","x":0,"y":20}
-{"t":"node","preset":"nestjs","id":"api","x":160,"y":24,"replicas":3,"color":"l4"}
-{"t":"node","preset":"redis","id":"rd","x":360,"y":0,"sub":"TTL 60s"}
-{"t":"node","preset":"postgres","id":"pg","x":360,"y":100,"text":"orders"}
-```
-
-## 58 figure types with ready templates
-
-`examples/` holds **58 templates** across **102 element types**: request flow, anatomy, byte cells, timeline, threshold, before/after, two views, physical metaphor, failure branch, decision tree, sequence (including `alt`/`opt`/`loop` and `33-sequence-activations`), state machine, ER table, hash ring, code evidence, layer lanes, progressive series, layer stack, curve, icon, swimlane, composite state, ER crow's foot, system two flows, causal loop, 2x2 matrix, funnel, concept map, explained step-by-step flow, `31-cloud-vpc-zones` (VPC/subnet/DMZ auto-fit zones, boundaries, callout zoom), `32-event-mesh-pipeline` (`fanout`/`fanin`/`pair`/`double`/line jumps), `34-clean-slide-blueprint` (`clean` slide layout, relative placement, preset swimlane), `35`–`44` (auto-layout for cloud, RAG, C4, saga and GitOps, `code` line anchors, `trace`, `sankey`, `matrix`, `wireframe`), `45`–`50` (AWS, GCP, Azure, multi-cloud, isometric stack, shape sampler), `51`–`55` (metric cards, agentic RAG, packet and B+Tree, isometric VPC, bento and tech radar), and `56`–`57` (hatched zones with colored icons, pastel blocks by role).
-
-Each template is a runnable JSON spec with Vietnamese labels and a `"strategy"` field; `--extract-labels en` and `--lang en` render it in English without editing it.
-
-<table>
-<tr>
-<td width="50%" valign="top"><a href="examples/40-dag-code-line-anchors.json"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/images/showcase/40-dag-code-line-anchors-dark.png"><img src="docs/images/showcase/40-dag-code-line-anchors-light.png" alt="Smart code block with lineNumbers, diff, highlight and arrows anchored to line numbers" width="380"></picture></a><br><b>smart <code>code</code> line anchors &amp; diff</b> - <code>lineNumbers</code>, <code>diff</code>, <code>highlight</code>, and arrows anchored directly to <code>&lt;id&gt;.line.&lt;N&gt;</code> - <a href="examples/40-dag-code-line-anchors.json">spec</a></td>
-<td width="50%" valign="top"><a href="examples/41-distributed-trace-waterfall.json"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/images/showcase/41-distributed-trace-waterfall-dark.png"><img src="docs/images/showcase/41-distributed-trace-waterfall-light.png" alt="Distributed trace waterfall with nested spans and timeout callout" width="380"></picture></a><br><b>distributed trace waterfall (<code>trace</code>)</b> - nested OpenTelemetry spans, error timeout highlight, and span-anchored callout - <a href="examples/41-distributed-trace-waterfall.json">spec</a></td>
-</tr>
-<tr>
-<td width="50%" valign="top"><a href="examples/42-sankey-conversion-funnel.json"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/images/showcase/42-sankey-conversion-funnel-dark.png"><img src="docs/images/showcase/42-sankey-conversion-funnel-light.png" alt="Sankey weighted traffic ribbons paired with tapered conversion funnel" width="380"></picture></a><br><b>sankey &amp; conversion funnel (<code>sankey</code> + <code>funnel</code>)</b> - proportional flow ribbons paired with auto-computed <code>%</code> drop-off badges - <a href="examples/42-sankey-conversion-funnel.json">spec</a></td>
-<td width="50%" valign="top"><a href="examples/43-priority-matrix-wireframe.json"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/images/showcase/43-priority-matrix-wireframe-dark.png"><img src="docs/images/showcase/43-priority-matrix-wireframe-light.png" alt="2x2 priority matrix linked to a browser UI wireframe with sub-anchor callout" width="380"></picture></a><br><b>2x2 matrix &amp; UI wireframe (<code>matrix</code> + <code>wireframe</code>)</b> - quadrant chips linked directly into a low-fi browser mockup and sub-anchors - <a href="examples/43-priority-matrix-wireframe.json">spec</a></td>
-</tr>
-<tr>
-<td width="50%" valign="top"><a href="examples/35-dag-microservices-k8s.json"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/images/showcase/35-dag-microservices-k8s-dark.png"><img src="docs/images/showcase/35-dag-microservices-k8s-light.png" alt="Auto-DAG microservices architecture on Kubernetes with zero manual coordinates" width="380"></picture></a><br><b>auto-DAG Kubernetes microservices (<code>dag-auto</code>)</b> - zero manual coordinates, K8s namespace, scaled deployments, Postgres/Kafka/Redis - <a href="examples/35-dag-microservices-k8s.json">spec</a></td>
-<td width="50%" valign="top"><a href="examples/36-dag-rag-agent-pipeline.json"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/images/showcase/36-dag-rag-agent-pipeline-dark.png"><img src="docs/images/showcase/36-dag-rag-agent-pipeline-light.png" alt="RAG and tool-calling AI agent pipeline inside a GCP VPC cloudzone" width="380"></picture></a><br><b>RAG &amp; tool-calling AI agent (<code>dag-lr</code> + <code>cloudzone</code>)</b> - guardrails, vector DB, LLM orchestrator, MCP tool server, and GCP VPC boundary - <a href="examples/36-dag-rag-agent-pipeline.json">spec</a></td>
-</tr>
-<tr>
-<td width="50%" valign="top"><a href="examples/31-cloud-vpc-zones.json"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/images/examples/31-cloud-vpc-zones-en-dark.png"><img src="docs/images/examples/31-cloud-vpc-zones-en-light.png" alt="Cloud VPC with auto-fit DMZ and subnet zones, trust boundary, and callout zoom" width="380"></picture></a><br><b>cloud VPC zones &amp; callout zoom</b> - auto-fit <code>frame</code>/<code>cloudzone</code> subnets, trust <code>boundary</code>, and detail zoom cone - <a href="examples/31-cloud-vpc-zones.json">spec</a></td>
-<td width="50%" valign="top"><a href="examples/32-event-mesh-pipeline.json"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/images/examples/32-event-mesh-pipeline-en-dark.png"><img src="docs/images/examples/32-event-mesh-pipeline-en-light.png" alt="Event mesh pipeline with fanout, fanin, pair, double connectors, and line jumps" width="380"></picture></a><br><b>event mesh smart connectors</b> - <code>fanout</code>, <code>fanin</code>, request/response <code>pair</code>, <code>double</code> arrows, and line-jump bridges - <a href="examples/32-event-mesh-pipeline.json">spec</a></td>
-</tr>
-<tr>
-<td width="50%" valign="top"><a href="examples/33-sequence-activations.json"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/images/examples/33-sequence-activations-en-dark.png"><img src="docs/images/examples/33-sequence-activations-en-light.png" alt="Sequence diagram with typed semantic actors and activation bars" width="380"></picture></a><br><b>typed sequence &amp; activations</b> - semantic DB/gateway/queue actors paired with lifeline activation bars - <a href="examples/33-sequence-activations.json">spec</a></td>
-<td width="50%" valign="top"><a href="examples/34-clean-slide-blueprint.json"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/images/examples/34-clean-slide-blueprint-en-dark.png"><img src="docs/images/examples/34-clean-slide-blueprint-en-light.png" alt="Clean presentation slide blueprint rendered with crisp geometric strokes" width="380"></picture></a><br><b>clean slide style (<code>--style clean</code>)</b> - crisp presentation aesthetic (not only hand-drawn sketch), relative layout, and preset swimlanes - <a href="examples/34-clean-slide-blueprint.json">spec</a></td>
-</tr>
-</table>
-
 ## Visual reference
 
 The current code draws these pictures (`python3 scripts/build_reference_sheets.py`), so they show what you will get. Click one to open it at full size.
@@ -254,30 +223,6 @@ The current code draws these pictures (`python3 scripts/build_reference_sheets.p
 Set `"style"` in the spec or `--style <name>`. `hatch` and `colorful` bring their own palette, `excalidraw`; the others start from `default`. `--palette` changes it for any style.
 
 <p align="center"><a href="docs/images/reference/styles.png"><img src="docs/images/reference/styles.png" alt="One small system drawn in all eight styles: hatch, colorful, sketch, polished, clean, blueprint, modern-saas, whiteboard" width="900"></a></p>
-
-<table>
-<tr>
-<td width="50%" valign="top"><a href="docs/images/reference/hatch-light.png"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/images/reference/hatch-dark.png"><img src="docs/images/reference/hatch-light.png" alt="Ride hailing backend: hatched zones, cross-hatched tiles with icons in their own hue" width="430"></picture></a><br><b><code>hatch</code></b> - <a href="examples/56-ride-hailing-hatched.json">56-ride-hailing-hatched.json</a></td>
-<td width="50%" valign="top"><a href="docs/images/reference/colorful-light.png"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/images/reference/colorful-dark.png"><img src="docs/images/reference/colorful-light.png" alt="AI platform on Amazon EKS: pastel blocks colored by role, with a legend" width="430"></picture></a><br><b><code>colorful</code></b> - <a href="examples/57-eks-ai-platform-colorful.json">57-eks-ai-platform-colorful.json</a></td>
-</tr>
-</table>
-
-### Ready templates
-
-Each of the 58 templates in `examples/` takes either style, for example `python3 scripts/ve.py examples/45-aws-serverless-ecommerce.json --style hatch`. A template that sets its own palette, surface or colors keeps them.
-
-<p align="center"><a href="docs/images/reference/templates-hatch-light.png"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/images/reference/templates-hatch-dark.png"><img src="docs/images/reference/templates-hatch-light.png" alt="Twelve ready templates in the hatch style, with their file names" width="900"></picture></a></p>
-<p align="center"><a href="docs/images/reference/templates-colorful-light.png"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/images/reference/templates-colorful-dark.png"><img src="docs/images/reference/templates-colorful-light.png" alt="The same twelve templates in the colorful style" width="900"></picture></a></p>
-
-### From a note to a figure
-
-An agent drew this figure with the skill from four sentences, while nobody was there to answer questions (note and labels translated from Vietnamese):
-
-> app calls the payment API, the API calls an external payment gateway. the gateway often times out, so there are a few retries. once that is done it sends an event to a queue, and both invoicing and accounting listen. at the end of the day a job reconciles with the gateway, and a mismatch alerts the on-call person.
-
-<p align="center"><a href="docs/images/reference/note-en-light.png"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/images/reference/note-en-dark.png"><img src="docs/images/reference/note-en-light.png" alt="The payment flow drawn from the note: take the payment, after the payment, end-of-day reconciliation" width="900"></picture></a></p>
-
-It took two renders. "A few retries" stayed as it is, because the note gives no number. The message that came with the figure said what the agent had assumed, and listed what the note leaves open, such as whether a retry can charge the customer twice.
 
 ### Shapes
 
@@ -333,6 +278,77 @@ An icon is a line drawing in the hue of its tile. `"iconStyle": "brand"`, on one
 `python3 scripts/ve.py fig.json --studio` opens the figure in the browser. Select a shape to change its text, color, fill and size. Drag a dot on its edge onto another shape to connect the two, then type the label. The toolbar has undo and redo, all 13 import formats, and downloads as `.png`, `.svg`, `.excalidraw` or `.json`.
 
 <p align="center"><a href="docs/images/reference/studio-light.png"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/images/reference/studio-dark.png"><img src="docs/images/reference/studio-light.png" alt="Live Studio with one tile selected: label, 17 colors, fill style, size, and the spec beside the figure" width="900"></picture></a></p>
+
+## 21 semantic technical shape families & 294 offline brand logos
+
+In technical and system-design figures, databases, caches, object buckets, queues, streams, load balancers, routers, CI/CD pipelines, lakehouses, and Kubernetes pods should never collapse into identical rectangles.
+Every component maps to one of **21 unmistakable hand-drawn shape families** (~65 visual silhouettes across **22 domains**) paired with **294 offline brand SVG logos** (`assets/tech-logos.json`) rendered on dark-mode-safe pills — plus typed `sequence` actors (`preset`/`kind`/`icon`) and `"iconStyle": "brand" | "vector" | "none"`.
+
+<table>
+<tr>
+<td width="50%" valign="top"><a href="references/component-catalog.md"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/images/components/core-12-dark.png"><img src="docs/images/components/core-12-light.png" alt="12 core technical shape families: clients, edge/LB, services, 3-disc SQL DB, RAM cache, S3 bucket, EIP queue, partitioned stream, observability, AI" width="380"></picture></a><br><b>12 core families (domains 1–9)</b><br><code>window</code> · <code>gateway</code> · <code>service</code> · <code>stack</code> · <code>db</code> (3-disc SQL, search, graph, vector, disk) · <code>cache</code> · <code>bucket</code> · <code>queue</code> · <code>pipe</code> · <code>cloud</code> · <code>monitor</code> · <code>ai</code></td>
+<td width="50%" valign="top"><a href="references/component-catalog.md"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/images/components/extended-8-dark.png"><img src="docs/images/components/extended-8-light.png" alt="8 extended technical shape families: hardware/GPU rack, Cisco router/switch/firewall/VPN, EIP patterns, DevOps Git/CI-CD/registry/flag, data warehouse/lakehouse/BI, blockchain/WAL/Merkle, K8s pod/fleet, event bus/WebSocket/ring buffer" width="380"></picture></a><br><b>8 extended families (domains 10–17)</b><br><code>rack</code> (server, GPU, VM, bastion) · <code>net</code> (router, switch, firewall, VPN, NAT) · <code>eip</code> (splitter, filter, wiretap, webhook) · <code>repo</code> (Git, CI/CD, registry, flag) · <code>lake</code> (warehouse, lakehouse, BI) · <code>ledger</code> (blockchain, WAL, Merkle) · <code>cluster</code> (pod, control plane, ASG) · <code>bus</code> (event bus, WebSocket, ring buffer)</td>
+</tr>
+</table>
+
+Use `{"t": "node", "preset": "..."}` to emit the right shape, subtype mark, and brand logo in one line (`python3 scripts/ve.py --presets` lists all **414 presets**; full guide in [references/component-catalog.md](references/component-catalog.md)):
+
+```json
+{"t":"node","preset":"nginx","id":"lb","x":0,"y":20}
+{"t":"node","preset":"nestjs","id":"api","x":160,"y":24,"replicas":3,"color":"l4"}
+{"t":"node","preset":"redis","id":"rd","x":360,"y":0,"sub":"TTL 60s"}
+{"t":"node","preset":"postgres","id":"pg","x":360,"y":100,"text":"orders"}
+```
+
+## The rules that carry weight
+
+**Draw the SHAPE of an idea, not the list of its parts.**
+A row of rectangles joined by arrows only says "A calls B" - something one sentence already said.
+A good figure makes time into length, data into cells with real values, a limit into a line, an incident into a red stroke.
+
+The skill was distilled from about 600 real Excalidraw figures from Hello Interview plus the owner's own corpus:
+nothing guessed, every rule has its source recorded in `references/sources.md`.
+
+## The six-step workflow
+
+1. If something unclear would change the figure (reader, scope, look, numbers), ask once before drawing, with suggestions; draw right away when the request is clear; when nobody can answer, choose and state the assumption. Settle what the reader already knows (newcomer, developer, specialist), list the terms the figure must explain, and pick compact or newcomer-explainer mode. Then write exactly one sentence: "Looking at this figure, the reader SEES ... which the passage does not show." If you cannot write that sentence, do not draw.
+2. List the facts: actors, steps, failure branches, real numbers taken verbatim from the source. For a rough idea: concepts, relations, tensions, and what the writer wants the reader to believe.
+3. Pick the figure type by what must be seen (sequence, swimlane, state, ER, byte cells, timeline, threshold...).
+4. Write the JSON spec - copy a template from `examples/`, never start from scratch.
+5. Render with `ve.py`.
+6. Open both PNGs and look until the figure can say the sentence from step 1 to that reader. A green tool does not yet mean a readable figure.
+
+A figure can be right in every fact and still useless if it assumes the reader knows Base64, the heap or JIT: that is why step 1 asks about the reader first, and writes down what the reader surely knows.
+Having used a thing every day is not knowing how it works inside: a Java developer who calls `Base64.decode` all day may still not know that 4 characters turn into 3 bytes, so step 2 also lists what the figure takes for granted and never says.
+For newcomers the skill goes from an everyday example to the mechanism, puts a plain sentence beside each part, and has a ready "explained flow" type (`30-explained-flow`): a number, one line and a small example per step.
+For security topics it draws the mechanism and the defence, and stops before anything that works as attack instructions (details in `SKILL.md`).
+
+Each kind of content has its own strategy (`references/strategies.md`): process flow, interaction, incident, vulnerability, architecture, mechanism, data model, decision, concept, knowledge summary, note, everyday-life problem, rough idea.
+A strategy says how many figures to draw, in what order, which types, and which reading-path rules are mandatory; put `"strategy"` in the spec and the tool checks for that kind.
+Once the tool is clean, the skill hands the PNG to "fresh eyes" (a subagent that knows only the reader level, not the source) with four questions: where the eye starts, what the figure says, which words are unclear, which part seems unrelated.
+Then the reviewer changes role: it understands every word on the figure, so instead of only asking what it did not understand, the skill has it list what the figure takes for granted; whatever the reader does not know and the figure never says is a hole, worse than an unknown word.
+
+## Thirteen strategies, one sample each
+
+Each kind of content has its own way to be told: a process goes step by step, an incident goes along time, a concept needs a familiar picture.
+Step 1 of the skill picks the strategy from the content; details in `references/strategies.md`.
+The thirteen figures below each have their own brief (made up, except the real Java4Shell incident) and their own reader.
+Each went through at least three review rounds: each round a new reviewer, given only the image and the reader's level, retold what the figure says and listed the words it could not follow.
+A figure stopped when the reviewer retold the main point correctly.
+A Java developer on the team then still said the Java4Shell figures "do not make sense, they lack information about JDK, Base64 and padding", although every term on them had a gloss.
+So the reviewer now also changes role and lists what the figure takes for granted; the vulnerability sample is a set of two figures, the first showing the normal case and pointing to the second.
+Click a figure to read its brief (in Vietnamese).
+To see whether this generalizes, four new agents drew 13 other briefs, once each, with no feedback: 8 of 13 passed a strict reviewer on the first look, and the rest need the fresh-eyes step of step 6 (details in `references/lessons-from-runs.md`).
+
+<table>
+<tr><td width="50%" valign="top"><a href="docs/images/chien-luoc/process-flow/de-bai.md"><img src="docs/images/chien-luoc/process-flow/process-flow-en-light.png" alt="process flow: a return across 4 roles, refund without waiting for the shelf" width="380"></a><br><b>process flow</b> (reader: a new online shop assistant)<br>a return across 4 roles, refund without waiting for the shelf · <a href="docs/images/chien-luoc/process-flow/de-bai.md">brief</a></td><td width="50%" valign="top"><a href="docs/images/chien-luoc/interaction/de-bai.md"><img src="docs/images/chien-luoc/interaction/interaction-en-light.png" alt="interaction: the token is swapped backend to Google, with PKCE" width="380"></a><br><b>interaction</b> (reader: a web dev new to Google sign-in)<br>the token is swapped backend to Google, with PKCE · <a href="docs/images/chien-luoc/interaction/de-bai.md">brief</a></td></tr>
+<tr><td width="50%" valign="top"><a href="docs/images/chien-luoc/architecture/de-bai.md"><img src="docs/images/chien-luoc/architecture/architecture-en-light.png" alt="architecture: 9 reads in 10 stop at the fast copy" width="380"></a><br><b>architecture</b> (reader: a first-year economics student)<br>9 reads in 10 stop at the fast copy · <a href="docs/images/chien-luoc/architecture/de-bai.md">brief</a></td><td width="50%" valign="top"><a href="docs/images/chien-luoc/data-model/de-bai.md"><img src="docs/images/chien-luoc/data-model/data-model-en-light.png" alt="data model: which primary key lets a playlist repeat a song" width="380"></a><br><b>data model</b> (reader: a PostgreSQL DBA)<br>which primary key lets a playlist repeat a song · <a href="docs/images/chien-luoc/data-model/de-bai.md">brief</a></td></tr>
+<tr><td width="50%" valign="top"><a href="docs/images/chien-luoc/incident/de-bai.md"><img src="docs/images/chien-luoc/incident/incident-en-light.png" alt="incident: one config line fills the Postgres disk in 8 hours" width="380"></a><br><b>incident</b> (reader: a backend dev who is not on call)<br>one config line fills the Postgres disk in 8 hours · <a href="docs/images/chien-luoc/incident/de-bai.md">brief</a></td><td width="50%" valign="top"><a href="docs/images/chien-luoc/mechanism/de-bai.md"><img src="docs/images/chien-luoc/mechanism/mechanism-en-light.png" alt="mechanism: TCP Reno: 3 dup ACKs and a timeout leave different marks" width="380"></a><br><b>mechanism</b> (reader: a TCP specialist)<br>TCP Reno: 3 dup ACKs and a timeout leave different marks · <a href="docs/images/chien-luoc/mechanism/de-bai.md">brief</a></td></tr>
+<tr><td width="50%" valign="top"><a href="docs/images/chien-luoc/vulnerability/de-bai.md"><img src="docs/images/chien-luoc/vulnerability/vulnerability-en-light.png" alt="vulnerability: Java4Shell: a 62-byte write past the array" width="380"></a><br><b>vulnerability</b> (reader: a Java dev with little security background)<br>Java4Shell: a 62-byte write past the array · <a href="docs/images/chien-luoc/vulnerability/de-bai.md">brief</a> · <a href="docs/images/chien-luoc/vulnerability/vulnerability-2-vi-sao-en-light.png">figure 2: why</a></td><td width="50%" valign="top"><a href="docs/images/chien-luoc/decision/de-bai.md"><img src="docs/images/chien-luoc/decision/decision-en-light.png" alt="decision: a bonus goes through three questions in order" width="380"></a><br><b>decision</b> (reader: an accountant who has never invested)<br>a bonus goes through three questions in order · <a href="docs/images/chien-luoc/decision/de-bai.md">brief</a></td></tr>
+<tr><td width="50%" valign="top"><a href="docs/images/chien-luoc/concept/de-bai.md"><img src="docs/images/chien-luoc/concept/concept-en-light.png" alt="concept: compound interest: the interest on interest grows" width="380"></a><br><b>concept</b> (reader: a first-job saver)<br>compound interest: the interest on interest grows · <a href="docs/images/chien-luoc/concept/de-bai.md">brief</a></td><td width="50%" valign="top"><a href="docs/images/chien-luoc/knowledge-summary/de-bai.md"><img src="docs/images/chien-luoc/knowledge-summary/knowledge-summary-en-light.png" alt="knowledge summary: Newton's three laws answer one question: what a force does" width="380"></a><br><b>knowledge summary</b> (reader: a 10th grader revising)<br>Newton's three laws answer one question: what a force does · <a href="docs/images/chien-luoc/knowledge-summary/de-bai.md">brief</a></td></tr>
+<tr><td width="50%" valign="top"><a href="docs/images/chien-luoc/note/de-bai.md"><img src="docs/images/chien-luoc/note/note-en-light.png" alt="note: the latest night is the night the phone came in" width="380"></a><br><b>note</b> (reader: the writer, a week later)<br>the latest night is the night the phone came in · <a href="docs/images/chien-luoc/note/de-bai.md">brief</a></td><td width="50%" valign="top"><a href="docs/images/chien-luoc/life-problem/de-bai.md"><img src="docs/images/chien-luoc/life-problem/life-problem-en-light.png" alt="life problem: short of money, charged interest, shorter still, and the break" width="380"></a><br><b>life problem</b> (reader: the couple themselves)<br>short of money, charged interest, shorter still, and the break · <a href="docs/images/chien-luoc/life-problem/de-bai.md">brief</a></td></tr>
+<tr><td width="50%" valign="top"><a href="docs/images/chien-luoc/idea/de-bai.md"><img src="docs/images/chien-luoc/idea/idea-en-light.png" alt="idea: a shared cabinet only pays for costly, rarely used tools" width="380"></a><br><b>idea</b> (reader: the building management board)<br>a shared cabinet only pays for costly, rarely used tools · <a href="docs/images/chien-luoc/idea/de-bai.md">brief</a></td></tr>
+</table>
 
 ## Complete Feature Guide
 
@@ -482,6 +498,17 @@ python3 scripts/ve.py spec.json --audit-visual --strict && python3 scripts/ve.py
 python3 scripts/ve.py --daemon-start && python3 scripts/ve.py spec.json --studio --port 4321
 ```
 
+**Why it is worth using:**
+
+- **Keeps editing smoothly & syncs back** - `.excalidraw` opens on excalidraw.com with composite components grouped (`groupIds`), reciprocal native arrow bindings (`startBinding`/`endBinding`), deterministic seeds, and `customData.veId` tags so dragging any node moves its parts and arrows together — and `--sync-layout` (or Live Studio v3 drag-to-move & corner resize) writes manual edits back into the JSON spec
+- **Two correct themes, 8 visual styles, surface depth, 13 WCAG palettes & semantic `colorMode`** - SVG colored by **15 WCAG AA accent tokens + intuitive/cloud aliases** (plus scoped `--standalone-svg` using `svg[data-ve-fig]`), `--style hatch` (hatched zones, colored icon tiles) and `--style colorful` (pastel blocks, one hue per role, automatic legend) next to `sketch | clean | blueprint | modern-saas | whiteboard | polished`, tokenized `--surface flat | gradient | glass | hatch`, true SVG silhouette `--elevation 0..3`, focal `glow`, `--font-preset auto | sketch | technical | editorial | mono-tech`, `--palette default | warm | slate | ocean | pastel | cloud-vivid | nord | catppuccin | tokyo-night | solarized | forest | okabe-ito | excalidraw | <custom.json>`, `--color-mode minimal | role | cloud | provider | tier`, `--canvas-bg plain | dot-grid | grid | blueprint`, `--variant silhouette | tile | card | badge | iso`, `header`/`footer`, `autoLegend`, `--target article | docs | slide | wide | og`, `--scale 2` HiDPI Retina PNGs, and repo-wide defaults via `ve.config.json` / `.verc.json` (`--config`)
+- **Auto-layout (`dag-auto`, `radial`, `grid`, `bento`), Orthogonal A* & Cubic S-Spline routing, compact `.ve` DSL & 102 element types** - author specs in JSON, YAML, or `.ve` DSL (`--emit-dsl`), omit coordinates with compound cluster-aware Sugiyama (`dag-auto`/`dag-lr`/`dag-tb`), concentric `radial`, balanced `grid`, or 12-column asymmetric `bento` (`colSpan`/`rowSpan`), route with Orthogonal A* (`route: "astar"`), smooth Cubic S-Splines (`route: "spline"`), or Metro Trunk-Bus (`t: "trunk"`), wire named interface `ports` (`api:gRPC -> orders:gRPC`) and field-level ER anchors (`orders.user_id -> users.id`), enrich cards with `metrics`, `statusDot`, `tech` pills, `ribbon`, and universal `replicas`, plus **extended, geometric & systems primitives**: `cloudsvc`, `isoscene` (true 2.5D dimetric multi-tier cloud scenes), `context_window` (LLM token budget), `packet` (bit-level protocol dissector), `radar` (Tech Radar), `datastruct` (B+Tree/LSM/ring-buffer/linked-list/hash-table), `isostack`, `actor`, `comparison`, `hexagon`, `octagon`, `parallelogram`, `trapezoid`, `chevron`, `stadium`, `cylinder`, `banner`, `c4`, `k8s`, `cloudzone` (**26 hierarchical zones**), `uml`, `state`, `gantt`, `mindmap`, `bar`, `donut`, `matrix`, `funnel`, `trace`, `sankey`, and `wireframe`
+- **21 semantic technical & cloud shape families, 414 presets & 294 offline brand logos** - AWS, GCP, and Azure services render with unmistakable **provider-native visual idioms** (**132 cloud presets**), alongside **14 bespoke AI/Agentic silhouettes** (`llm-core`, `ai-agent`, `vector-db`, `tensor`, `mcp-server`, `rag-chunker`, `eval-judge`, `gpu-cluster`, ...), **10 Hardware/Edge silhouettes** (`laptop`, `tablet`, `desktop`, `firewall-wall`, `satellite`, ...), databases, caches, queues, streams, LBs, racks, Cisco L2/L3 network symbols, EIP, DevOps, lakehouse/BI, blockchain/WAL, CNCF, and event buses — **414 one-line `node` presets across 22 domains** and typed sequence actors
+- **Repo Scanner, 13+1 Importers (9 Mermaid types), Batch Upgrade, Interactive Explorer, Pure-Python APNG/GIF & 5 MD Dialects** - scan any local repository into a Living Architecture Pack + `ARCHITECTURE.md` + multi-view offline HTML Explorer (`--scan <repo> --scan-html`), audit and upgrade repo diagrams with Groups A/B/C/D cost reports (`--upgrade-dir <repo>`), convert **13 formats** (9 Mermaid diagram types, Docker Compose, SQL DDL, Kubernetes YAML, GitHub Actions, Prisma, OpenAPI/Swagger, Terraform, OpenTelemetry/Jaeger traces, Excalidraw, Draw.io XML, Graphviz DOT, and DBML) directly into specs (`--from ...`), auto-repair geometric/layout warnings (`--fix` v2), visualize architectural changes across files, git refs, or PRs (`--diff` / `--diff-git` + GitHub Action [`action.yml`](docs/github-action.md)), keep Markdown docs synced across 5 dialects (`--sync-md --md-dialect github|obsidian|slidev|marp|docusaurus`), export single-file clickable Interactive HTML Explorers (`--interactive`), and build progressive HTML decks, native PowerPoint `.pptx` slides (`--steps --steps-pptx`), pure-Python APNG/GIF89a animations (`--steps-apng` / `--steps-gif`), or CSS-animated SVGs (`--animate flow|pulse|steps|packets`)
+- **Pixel Visual QA, Warm Daemon, Studio v3, Zero-Node Wheels & Warm Multimodal MCP v3** - audit rendered PNGs for edge clipping, whitespace balance, and real WCAG 2.1 contrast (`--audit-visual`), gate single-image (`--visual-diff`) or batch directory (`--visual-diff-dir`) visual regressions with CI Visual QA Gate, consume structured `Diagnostic` records + pure-stdlib `ve_metrics.py` telemetry, install `ve` & `ve-mcp` via `pipx` or Zero-Node prebuilt wheels (`.github/workflows/release.yml`, ready-made configs in [`configs/mcp/`](configs/mcp/README.md)), keep Chromium warm (`--daemon`), edit visually in Live Studio v3 (`--studio`), validate in <0.2s without Chromium via `--dry-run` / `--strict` + `assets/spec.schema.json`, or call `ve-mcp` over stdio JSON-RPC 2.0 (**10 tools** including daemon-backed `render_diagram` with `include_images` base64 PNG blocks, `get_template`, and `polish_and_render`, plus MCP Resources & Prompts)
+- **Fully offline after setup & interactive gallery** - engine, fonts, 294 brand SVG logos, and 188 vector icons live in the repo; try live style, palette, and theme switching in the [Interactive Gallery Playground](https://drawing-excalidraw-figures.vercel.app/#playground)
+- **A gatekeeping tool** - blocks overflowing text, arrows through boxes, off-token colors, and schema typos (`did you mean?`) at render time, catches pixel-level clipping/contrast regressions with `--audit-visual` / `--visual-diff`, and auto-fixes most geometric collisions with `--fix`; the rest is your eye's call
+
 ### Warm Multimodal MCP v3 (`ve-mcp`)
 
 Run `ve-mcp` (or `python3 scripts/mcp_server.py`) over stdio JSON-RPC 2.0 (auto-detects NDJSON and LSP `Content-Length` framing). Renders route through the warm Chromium daemon by default (`use_daemon: true`, with automatic direct fallback; set `VE_MCP_NO_DAEMON=1` to strictly disable daemon usage), support inline multimodal base64 `image/png` blocks (`include_images`, `image_themes`, `max_image_bytes`) and localization (`lang`, `labels`), and enforce strict filesystem confinement (`VE_MCP_ALLOWED_OUT_ROOTS`, `VE_MCP_ALLOWED_SCAN_ROOTS`). Ready-made configs for Claude Desktop, Cursor, Antigravity, and VS Code live in [`configs/mcp/README.md`](configs/mcp/README.md).
@@ -516,28 +543,6 @@ Run `ve-mcp` (or `python3 scripts/mcp_server.py`) over stdio JSON-RPC 2.0 (auto-
 | `draw-figure` | `topic` (required), `style`, `layout` | Plan, author, self-heal, and render a publication-grade Excalidraw figure. |
 | `fresh-eyes-review` | `topic`, `spec_path` | Run a fresh-eyes structural and Light/Dark visual critique of a figure. |
 | `architecture-diff` | `base_ref`, `head_ref`, `source_path` | Compare two architecture states into a color-coded diff diagram and Markdown summary. |
-
-## Thirteen strategies, one sample each
-
-Each kind of content has its own way to be told: a process goes step by step, an incident goes along time, a concept needs a familiar picture.
-Step 1 of the skill picks the strategy from the content; details in `references/strategies.md`.
-The thirteen figures below each have their own brief (made up, except the real Java4Shell incident) and their own reader.
-Each went through at least three review rounds: each round a new reviewer, given only the image and the reader's level, retold what the figure says and listed the words it could not follow.
-A figure stopped when the reviewer retold the main point correctly.
-A Java developer on the team then still said the Java4Shell figures "do not make sense, they lack information about JDK, Base64 and padding", although every term on them had a gloss.
-So the reviewer now also changes role and lists what the figure takes for granted; the vulnerability sample is a set of two figures, the first showing the normal case and pointing to the second.
-Click a figure to read its brief (in Vietnamese).
-To see whether this generalizes, four new agents drew 13 other briefs, once each, with no feedback: 8 of 13 passed a strict reviewer on the first look, and the rest need the fresh-eyes step of step 6 (details in `references/lessons-from-runs.md`).
-
-<table>
-<tr><td width="50%" valign="top"><a href="docs/images/chien-luoc/process-flow/de-bai.md"><img src="docs/images/chien-luoc/process-flow/process-flow-en-light.png" alt="process flow: a return across 4 roles, refund without waiting for the shelf" width="380"></a><br><b>process flow</b> (reader: a new online shop assistant)<br>a return across 4 roles, refund without waiting for the shelf · <a href="docs/images/chien-luoc/process-flow/de-bai.md">brief</a></td><td width="50%" valign="top"><a href="docs/images/chien-luoc/interaction/de-bai.md"><img src="docs/images/chien-luoc/interaction/interaction-en-light.png" alt="interaction: the token is swapped backend to Google, with PKCE" width="380"></a><br><b>interaction</b> (reader: a web dev new to Google sign-in)<br>the token is swapped backend to Google, with PKCE · <a href="docs/images/chien-luoc/interaction/de-bai.md">brief</a></td></tr>
-<tr><td width="50%" valign="top"><a href="docs/images/chien-luoc/architecture/de-bai.md"><img src="docs/images/chien-luoc/architecture/architecture-en-light.png" alt="architecture: 9 reads in 10 stop at the fast copy" width="380"></a><br><b>architecture</b> (reader: a first-year economics student)<br>9 reads in 10 stop at the fast copy · <a href="docs/images/chien-luoc/architecture/de-bai.md">brief</a></td><td width="50%" valign="top"><a href="docs/images/chien-luoc/data-model/de-bai.md"><img src="docs/images/chien-luoc/data-model/data-model-en-light.png" alt="data model: which primary key lets a playlist repeat a song" width="380"></a><br><b>data model</b> (reader: a PostgreSQL DBA)<br>which primary key lets a playlist repeat a song · <a href="docs/images/chien-luoc/data-model/de-bai.md">brief</a></td></tr>
-<tr><td width="50%" valign="top"><a href="docs/images/chien-luoc/incident/de-bai.md"><img src="docs/images/chien-luoc/incident/incident-en-light.png" alt="incident: one config line fills the Postgres disk in 8 hours" width="380"></a><br><b>incident</b> (reader: a backend dev who is not on call)<br>one config line fills the Postgres disk in 8 hours · <a href="docs/images/chien-luoc/incident/de-bai.md">brief</a></td><td width="50%" valign="top"><a href="docs/images/chien-luoc/mechanism/de-bai.md"><img src="docs/images/chien-luoc/mechanism/mechanism-en-light.png" alt="mechanism: TCP Reno: 3 dup ACKs and a timeout leave different marks" width="380"></a><br><b>mechanism</b> (reader: a TCP specialist)<br>TCP Reno: 3 dup ACKs and a timeout leave different marks · <a href="docs/images/chien-luoc/mechanism/de-bai.md">brief</a></td></tr>
-<tr><td width="50%" valign="top"><a href="docs/images/chien-luoc/vulnerability/de-bai.md"><img src="docs/images/chien-luoc/vulnerability/vulnerability-en-light.png" alt="vulnerability: Java4Shell: a 62-byte write past the array" width="380"></a><br><b>vulnerability</b> (reader: a Java dev with little security background)<br>Java4Shell: a 62-byte write past the array · <a href="docs/images/chien-luoc/vulnerability/de-bai.md">brief</a> · <a href="docs/images/chien-luoc/vulnerability/vulnerability-2-vi-sao-en-light.png">figure 2: why</a></td><td width="50%" valign="top"><a href="docs/images/chien-luoc/decision/de-bai.md"><img src="docs/images/chien-luoc/decision/decision-en-light.png" alt="decision: a bonus goes through three questions in order" width="380"></a><br><b>decision</b> (reader: an accountant who has never invested)<br>a bonus goes through three questions in order · <a href="docs/images/chien-luoc/decision/de-bai.md">brief</a></td></tr>
-<tr><td width="50%" valign="top"><a href="docs/images/chien-luoc/concept/de-bai.md"><img src="docs/images/chien-luoc/concept/concept-en-light.png" alt="concept: compound interest: the interest on interest grows" width="380"></a><br><b>concept</b> (reader: a first-job saver)<br>compound interest: the interest on interest grows · <a href="docs/images/chien-luoc/concept/de-bai.md">brief</a></td><td width="50%" valign="top"><a href="docs/images/chien-luoc/knowledge-summary/de-bai.md"><img src="docs/images/chien-luoc/knowledge-summary/knowledge-summary-en-light.png" alt="knowledge summary: Newton's three laws answer one question: what a force does" width="380"></a><br><b>knowledge summary</b> (reader: a 10th grader revising)<br>Newton's three laws answer one question: what a force does · <a href="docs/images/chien-luoc/knowledge-summary/de-bai.md">brief</a></td></tr>
-<tr><td width="50%" valign="top"><a href="docs/images/chien-luoc/note/de-bai.md"><img src="docs/images/chien-luoc/note/note-en-light.png" alt="note: the latest night is the night the phone came in" width="380"></a><br><b>note</b> (reader: the writer, a week later)<br>the latest night is the night the phone came in · <a href="docs/images/chien-luoc/note/de-bai.md">brief</a></td><td width="50%" valign="top"><a href="docs/images/chien-luoc/life-problem/de-bai.md"><img src="docs/images/chien-luoc/life-problem/life-problem-en-light.png" alt="life problem: short of money, charged interest, shorter still, and the break" width="380"></a><br><b>life problem</b> (reader: the couple themselves)<br>short of money, charged interest, shorter still, and the break · <a href="docs/images/chien-luoc/life-problem/de-bai.md">brief</a></td></tr>
-<tr><td width="50%" valign="top"><a href="docs/images/chien-luoc/idea/de-bai.md"><img src="docs/images/chien-luoc/idea/idea-en-light.png" alt="idea: a shared cabinet only pays for costly, rarely used tools" width="380"></a><br><b>idea</b> (reader: the building management board)<br>a shared cabinet only pays for costly, rarely used tools · <a href="docs/images/chien-luoc/idea/de-bai.md">brief</a></td></tr>
-</table>
 
 ## Color is meaning
 
