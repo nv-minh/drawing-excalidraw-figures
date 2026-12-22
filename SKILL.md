@@ -54,20 +54,20 @@ Read the matching section of `references/figure-types.md` before authoring. Neve
 
 ### 4. Author the spec (copy a template, never start blank)
 
-Specs accept `.json`, `.yaml`/`.yml`, or compact `.ve` DSL (`--emit-dsl`), plus repo defaults in `ve.config.json`. Core rules:
+Look things up, do not read whole references: `ve.py --explain arrow frame layout` prints just those types, keys or sections of `spec.md`; `ve.py --presets <word>` and `--icons <word>` search the catalog. Specs accept `.json`, `.yaml`/`.yml`, or `.ve` DSL (`--emit-dsl`), plus repo defaults in `ve.config.json`. Core rules:
 1. **Layout & smart routing:** Use `"layout": "dag-auto" | "dag-lr" | "dag-tb" | "radial" | "grid" | "bento"` (`colSpan`/`rowSpan`), or relative anchors (`rightOf`/`below`/`centerX`), auto-fit `frame`/`cloudzone` (`contains`), `boundary` (`between`), `callout`, `route: "auto" | "astar" | "spline" | "u-top" | "u-bottom"`, `fanout`/`fanin`/`trunk` (metro bus)/`pair`, `labelStyle: "auto-halo"`, named `ports` (`api:gRPC -> orders:gRPC`), ER field anchors (`orders.user_id -> users.id`), `jumps: true`, and `--animate flow|pulse|steps|packets`.
 2. **Semantic shapes & anatomy:** Use `{"t":"node","preset":"..."}` (**414 presets / 22 domains** incl. 132 AWS/GCP/Azure + 24 AI/Hardware, **294 offline logos**, **188 vector icons**; `references/component-catalog.md`), 5 variants (`silhouette`/`tile`/`card`/`badge`/`iso`), card anatomy (`metrics`, `statusDot`, `tech`, `ribbon`, `replicas`, `badgePos`), and systems macros (`context_window`, `packet`, `radar`, `datastruct`, `isoscene`).
 3. **Real values:** `user:1`, `429`, `POST /orders`, `TTL 60s` — never placeholders.
 4. **Look & color:** Architecture, cloud and platform figures are colorful by default: `"style": "hatch"` when blocks carry icons (hatched zones, colored icon tiles), `"style": "colorful"` when they are mostly text boxes (pastel blocks, dashed nested frames, automatic legend). Give each block a `category`: **one hue, one meaning**, no cap. Add `"iconStyle": "brand"` when the products themselves matter. Lessons, mechanisms and notes stay in `sketch` with `ink` + ≤3 accents (`colorMode: "minimal"`). Also: `clean`, `blueprint`, `modern-saas`, `whiteboard`, `polished`; `colorMode: "cloud"|"provider"|"tier"` (≤8 accents); **13 WCAG palettes**; `surface` (`flat`/`gradient`/`glass`/`hatch`), `elevation` (`0..3`), `glow`, `fontPreset`, `edgeKind`, `canvasBg`, `header`/`footer`, `autoLegend`.
 5. **Guide the eye:** Number multi-region stories ① ② ③; connect side panels with one dashed pointer; gloss terms.
-6. **Target width:** Default `article` column = `666px` (plan content ≤ ~800u; stack instead of shrinking). Wider targets: `--target docs|slide|wide|og`.
+6. **Target width:** a document, README, lesson or report is `article` (default, `666px`; stack instead of shrinking). Only a page as wide as the figure is `--target docs`; also `slide|wide|og`.
 
 **9-line pre-render checklist:**
 1. Every arrow carries a real fact; drop empty replies.
 2. No unrequested actors unless a step needs a receiver.
 3. Tallest column ≤ 7 rows (else 2 columns or split).
 4. Decisions: one outgoing edge per side; place targets on those sides.
-5. Width ≤ 780u (`article`); keep ≥48–60u corridors between blocks sharing parallel wires.
+5. Width ≤ 780u (`article`); ≥48–60u between blocks; a labelled arrow needs `8u × characters + 55` between its shapes (76u when stacked).
 6. Free labels sit on straight segments, ≥12u clear of frames, lifelines, axes.
 7. ≤3 accents and `muted` frames, or one hue per category (`hatch`/`colorful`); `err` marks what is broken.
 8. Every term/premise is explained, replaced, or on the "surely knows" list.
@@ -106,8 +106,8 @@ Keep `<name>.json` beside its outputs:
 |---|---|
 | `references/strategies.md` | Step 1: question bank, rules and pitfalls for the 13 strategies |
 | `references/figure-types.md` | Step 3: rules & gotchas for all 58 templates + rare types |
-| `references/component-catalog.md` | Technical/cloud/AI figures: 22 domains, 21 families, 414 presets, 294 logos |
-| `references/spec.md` | Exact JSON/DSL syntax, layout/connectors, full CLI/MCP flags, lint rules |
+| `references/component-catalog.md` | When `--presets <word>` is not enough: 22 domains, 21 families, 414 presets, 294 logos |
+| `references/spec.md` | When `--explain` is not enough: full CLI/MCP flags, lint rules |
 | `references/visual-language.md` | Shape semantics, color tokens, 13 palettes, 8 styles, arrow rules |
 | `references/review.md` | Step 6: 3-pass checklist, Fresh-eyes prompt, common fixes |
 | `references/lessons-from-runs.md` | Distilled empirical rules & pre-render checklist |

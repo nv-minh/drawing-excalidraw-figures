@@ -110,7 +110,8 @@ Two kinds at once (e.g., incident caused by vulnerability): draw the primary que
 
 ## Medium and Targets
 
-- **Article / docs (`--target article` 666px default, or `docs` 1040px):** stay ≤800u wide (`article`) and ≤1 screen tall (900px).
+- **A document, README, lesson, report or wiki page (`--target article`, 666px, the default):** the figure sits in a column of text. Stay ≤780u wide and ≤1 screen tall (900px).
+- **A page as wide as the figure (`--target docs`, 1040px):** design doc or architecture page without a side column. Stay ≤1200u wide; ask only if the user named neither.
 - **Slides (`--target slide` 1180×680, `--style clean --transparent --scale 2`):** 1 figure/slide, numbered regions ① ② ③, consistent accent meanings and slide headers (`Hình 1 của 2`), check `-dark.png` for dark decks; bundle handouts with `--page deck.pdf`.
 - **Wide wiki (`--target wide` 1200px or `--col 1100`):** never use `--col` to hide small text meant for a 666px column.
 

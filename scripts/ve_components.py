@@ -264,13 +264,7 @@ def _badge_icon(pid, name, cx, cy, d, color, style, mau_fn, nen_fn, nap_vector, 
         return []
     res = _giai_icon(name, style, nap_vector, engine_icons) or _giai_icon(name, 'brand', nap_vector, engine_icons)
     if res is None:
-        # Suggest closest logo or vector icon name
-        pool = list(_nap_logos().get('icons', {}).keys()) + list(_nap_logos().get('aliases', {}).keys())
-        if nap_vector is not None:
-            pool += list(nap_vector().keys())
-        near = difflib.get_close_matches(str(name).strip().lower(), pool, n=4, cutoff=0.45)
-        hint = f" Did you mean: {', '.join(near)}?" if near else " Run `ve.py --icons` or `ve.py --presets`."
-        chet_fn(f"icon/logo '{name}' on '{pid}' does not exist.{hint}")
+        chet_fn(f"icon/logo '{name}' on '{pid}' does not exist.{name_hint(str(name), 'icon', _icon_names(nap_vector))}")
 
     pad_d = d * 0.64
     if res['mode'] == 'brand':
@@ -2470,6 +2464,39 @@ def preset_meta(name):
     return None
 
 
+def _near_names(word: str, names) -> list[str]:
+    """Up to three names that are a misspelling of `word`, or share a whole part with it (`cdn-edge`: `cdn`)."""
+    word = word.strip().lower()
+    parts = set(word.split('-'))
+
+    def score(name: str) -> float:
+        related = parts & set(name.split('-')) or name.startswith(word) or word.startswith(name)
+        return difflib.SequenceMatcher(None, word, name).ratio() + 0.3 * bool(related)
+
+    ranked = sorted(((score(n), n) for n in set(names)), key=lambda it: (-it[0], it[1]))
+    return [n for s, n in ranked[:3] if s >= 0.72]
+
+
+def name_hint(word: str, kind: str, icons) -> str:
+    """What to write instead of a preset or an icon (`kind`) called `word` that does not exist."""
+    presets = [*PRESETS, *PRESET_ALIASES]
+    if near := _near_names(word, presets if kind == 'preset' else icons):
+        return f" Did you mean: {', '.join(near)}?"
+    if kind == 'preset':
+        if near := _near_names(word, icons):
+            return f' There is an icon: {{"t":"service","icon":"{near[0]}"}}.'
+        return ' No product is called that; a shape without a logo: {"t":"service"} (its kinds: ve.py --explain service).'
+    if near := _near_names(word, presets):
+        return f' There is a preset: {{"t":"node","preset":"{near[0]}"}}.'
+    return ' No logo or icon is called that: leave it out.'
+
+
+def _icon_names(nap_vector) -> list[str]:
+    """Every name that `icon` takes: the logos, their aliases and the line icons."""
+    logos = _nap_logos()
+    return [*logos.get('icons', {}), *logos.get('aliases', {}), *(nap_vector() if nap_vector is not None else ())]
+
+
 def resolve_preset(name, chet_fn=None):
     """Resolve preset name or alias -> (canonical_key, entry_tuple) or raise via chet_fn."""
     raw = str(name or '').strip().lower()
@@ -2481,10 +2508,7 @@ def resolve_preset(name, chet_fn=None):
     if key2 in PRESETS:
         return key2, PRESETS[key2]
     if chet_fn:
-        pool = list(PRESETS) + list(PRESET_ALIASES)
-        near = difflib.get_close_matches(raw, pool, n=4, cutoff=0.45)
-        hint = f" Did you mean: {', '.join(near)}?" if near else " Run `ve.py --presets` to list all presets."
-        chet_fn(f"preset '{name}' is not known.{hint}")
+        chet_fn(f"preset '{name}' is not known.{name_hint(raw, 'preset', _icon_names(None))}")
     return None, None
 
 
@@ -2524,11 +2548,21 @@ def m_node(e, ctx):
     return [out]
 
 
-def format_presets_cli():
+def format_presets_cli(words=()):
+    """The preset catalog, or only the presets whose name, label, kind or alias holds one of `words`."""
+    words = [w.lower() for w in words]
+    aliases: dict[str, list[str]] = {}
+    for alias, key in PRESET_ALIASES.items():
+        aliases.setdefault(key, []).append(alias)
     groups = {}
     for k, (t, w, h, lab, props, grp) in PRESETS.items():
-        groups.setdefault(grp, []).append((k, t, props.get('kind', ''), props.get('icon', '')))
-    lines = [f'{len(PRESETS)} technical presets (`{{"t":"node","preset":"<name>",...}}`):']
+        text = ' '.join((k, lab, props.get('kind', ''), *aliases.get(k, ()))).lower()
+        if not words or any(x in text for x in words):
+            groups.setdefault(grp, []).append((k, t, props.get('kind', ''), props.get('icon', '')))
+    count = sum(map(len, groups.values()))
+    if not count:
+        return ''
+    lines = [f'{count} technical presets (`{{"t":"node","preset":"<name>",...}}`):']
     for grp, rows in groups.items():
         lines.append(f'\n  [{grp}]')
         for k, t, kind, ic in rows:

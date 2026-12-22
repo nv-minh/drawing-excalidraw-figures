@@ -148,8 +148,9 @@ Vài tiện ích đi kèm (gom theo từng luồng việc; xem [Hướng dẫn �
 
 ```bash
 # Tra cứu preset & tài nguyên offline
-python3 scripts/ve.py --presets                              # xem 414 preset kỹ thuật qua 22 miền
-python3 scripts/ve.py --icons                                # xem 294 logo công nghệ SVG + 188 icon nét vẽ tay
+python3 scripts/ve.py --explain arrow frame layout           # chỉ in phần tài liệu về các loại, khoá hoặc mục này
+python3 scripts/ve.py --presets redis                        # tìm trong 414 preset kỹ thuật (không gõ từ nào: in tất cả)
+python3 scripts/ve.py --icons mail                           # tìm trong 294 logo công nghệ SVG + 188 icon nét vẽ tay
 
 # Viết spec (.json / .yaml / .ve), kiểm lỗi & Auto-Fix v2
 python3 scripts/ve.py arch.ve --config ve.config.json --out /tmp/fig --open
@@ -459,7 +460,7 @@ Chạy `ve-mcp` (hoặc `python3 scripts/mcp_server.py`) qua stdio JSON-RPC 2.0 
 | `validate_spec` | Kiểm schema nghiêm ngặt, biên dịch macro/auto-layout và lint hình học thuần Python (không mở Chromium). |
 | `search_presets` | Tra cứu đủ **414** preset ngữ nghĩa, **294** logo SVG thương hiệu offline, **188** icon và **21** nhóm hình khối. |
 | `import_source` | Chuyển đổi bất kỳ định dạng nào trong **13** nguồn (`mermaid`, `compose`, `sql`, `k8s`, `gha`, `prisma`, `openapi`, `terraform`, `otel`, `excalidraw`, `drawio`, `dot`, `dbml` hoặc `auto`) sang spec JSON hợp lệ. |
-| `render_diagram` | Render qua warm daemon (có dự phòng trực tiếp) ra `.excalidraw`, `.svg` chuẩn token (standalone/animated), PNG Sáng/Tối, tùy chọn trả ảnh base64 `include_images`, `lang`/`labels` và `audit_visual`. |
+| `render_diagram` | Render qua warm daemon (có dự phòng trực tiếp) ra `.excalidraw`, `.svg` chuẩn token (standalone/animated), PNG Sáng/Tối, tùy chọn trả ảnh base64 `include_images`, `lang`/`labels` và `audit_visual`. Trả về đường dẫn file (trong thư mục tạm mới nếu không đưa `out_dir`); thêm `include_svg` nếu cần nội dung SVG. |
 | `autofix_spec` | Tự động vá lặp các cảnh báo hình học (hộp chật, chồng đè, kẹt nhãn) không cần Chromium. |
 | `diff_diagrams` | So sánh hai spec hoặc hai nguồn kiến trúc thành sơ đồ diff tô màu, tóm tắt cấu trúc và báo cáo Markdown. |
 | `scan_repository` | Quét repo thuần Python tạo Living Architecture Pack (`overview`, `module-deps`, `erd`, `ci-cd`, `infra`, `api`) và `ARCHITECTURE.md`. |
@@ -540,7 +541,7 @@ scripts/ve.py       CLI entrypoint & facade tương thích ngược trên kiến
                     ve_lint.py (kiểm hình học & đường đọc + Diagnostic có cấu trúc), ve_metrics.py (đo chữ chuẩn hoá & telemetry sơ đồ),
                     ve_render.py (render_spec, CLI hợp nhất gồm --config/--emit-dsl/--upgrade-dir/--interactive/--scan-html/--steps-apng/--steps-gif/--md-dialect, Playwright dual-page renderer),
                     ve_schema.py (JSON Schema validator cho 102 loại phần tử, radial/grid/astar/og/link/tooltip & 13 bảng màu WCAG), ve_autolayout.py (Auto-DAG theo cụm vùng, dag-auto, radial & grid),
-                    ve_config.py (`ve.config.json`/`.verc.json`), ve_dsl.py (`.ve` DSL gọn & trình đọc YAML), ve_upgrade.py (đánh giá & báo cáo `--upgrade-dir`),
+                    ve_explain.py (`--explain`: một loại, khoá hoặc mục của tài liệu), ve_config.py (`ve.config.json`/`.verc.json`), ve_dsl.py (`.ve` DSL gọn & trình đọc YAML), ve_upgrade.py (đánh giá & báo cáo `--upgrade-dir`),
                     ve_extended.py (khối mở rộng: c4/k8s/cloudzone/uml/state/gantt/mindmap/bar/donut/brace/sticky/bubble/matrix/funnel/trace/sankey/wireframe),
                     ve_importers.py + ve_importers_infra.py + ve_importers_diagrams.py (13+1 bộ nhập: 9 loại Mermaid, Compose/SQL/K8s/GHA/Prisma/OpenAPI/Terraform/OTel/Excalidraw/Draw.io/DOT/DBML),
                     ve_autofix.py (Auto-Fix v2 sửa theo Diagnostic có cấu trúc), ve_daemon.py (daemon Chromium ấm),

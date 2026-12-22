@@ -569,14 +569,13 @@ class TestMcpServerAuditFixes:
 
     def test_render_diagram_catches_loi_and_cleans_temp_dir(self, monkeypatch):
         created_dirs: list[pathlib.Path] = []
-        orig_td = tempfile.TemporaryDirectory
+        orig_mkdtemp = tempfile.mkdtemp
 
-        class _TrackedTD(orig_td):
-            def __init__(self, *a, **kw):
-                super().__init__(*a, **kw)
-                created_dirs.append(pathlib.Path(self.name))
+        def _tracked_mkdtemp(*a, **kw):
+            created_dirs.append(pathlib.Path(orig_mkdtemp(*a, **kw)))
+            return str(created_dirs[-1])
 
-        monkeypatch.setattr(tempfile, 'TemporaryDirectory', _TrackedTD)
+        monkeypatch.setattr(tempfile, 'mkdtemp', _tracked_mkdtemp)
         monkeypatch.setattr(_vr, 'render_spec', lambda *_a, **_kw: (_ for _ in ()).throw(_vc.Loi('✗ playwright missing')))
 
         srv = mcp_server.MCPServer()

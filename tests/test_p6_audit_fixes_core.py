@@ -162,7 +162,7 @@ class TestLiveBundleDirServingAndCheck:
             def set_viewport_size(self, _vp):
                 pass
 
-            def goto(self, _url):
+            def goto(self, _url, **_kw):
                 pass
 
             def wait_for_function(self, _fn, timeout=None):

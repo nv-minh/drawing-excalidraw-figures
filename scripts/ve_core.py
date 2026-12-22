@@ -989,10 +989,11 @@ def m_frame(e):
         out.append(_khung({'x': cursor_x, 'y': e['y'] + 3, 'w': pw, 'h': ph + 8,
                            'text': ptxt, 'size': 13, 'color': 'ink'}))
         cursor_x += pw + 10
-    if e.get('title'):
+    title = e.get('title') or e.get('text')
+    if title:
         s = e.get('size', 16)
         tcol = e.get('titleColor') or ('ink' if col == 'warn' else col)
-        out.append({'t': 'text', 'x': cursor_x, 'y': e['y'] + 8, 'text': e['title'], 'size': s,
+        out.append({'t': 'text', 'x': cursor_x, 'y': e['y'] + 8, 'text': title, 'size': s,
                     'color': tcol})
     raw_tag = e.get('tag')
     tag_txt = raw_tag if isinstance(raw_tag, str) else (raw_tag.get('text') if isinstance(raw_tag, dict) else None)

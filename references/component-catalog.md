@@ -2,7 +2,7 @@
 
 Never draw PostgreSQL, Redis, Kafka, Nginx, S3, AWS Lambda, GCP BigQuery, Azure Cosmos DB, a router, a CI/CD pipeline, a lakehouse, and a K8s Pod as identical rectangles. Every component maps to **1 of 21 hand-drawn silhouette families** (including provider-native **AWS / GCP / Azure `cloudsvc`** visual idioms) paired with **294 offline brand SVG logos** (`assets/tech-logos.json`, 125 aliases for logos) or **188 hand-drawn vector icons** (`assets/icons.json`).
 
-Live CLI catalogs: `python3 scripts/ve.py --presets` (414 presets) · `python3 scripts/ve.py --icons`.
+Search instead of reading this file: `python3 scripts/ve.py --presets <word>` · `python3 scripts/ve.py --icons <word>` (without a word they list all 414 presets, 294 logos and 188 icons).
 
 ## Usage Rules
 

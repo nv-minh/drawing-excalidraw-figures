@@ -30,6 +30,7 @@ Covers:
 from __future__ import annotations
 
 import base64
+import errno
 import io
 import json
 import os
@@ -380,6 +381,31 @@ class TestDaemonIpcHardening:
             try:
                 # Larger than any socket buffer, so the send is still in progress when the server closes
                 resp = VD.send_request(sock_path, {'cmd': 'ping', 'pad': 'x' * 4_000_000}, timeout=5.0)
+            finally:
+                for _ in range(acquired):
+                    srv._conn_sem.release()
+        assert resp == {'ok': False, 'error': 'Server busy', 'code': 'BUSY'}
+
+    @pytest.mark.parametrize('code', [errno.EPIPE, errno.ECONNRESET, errno.ENOTCONN])
+    def test_client_reads_busy_reply_when_server_hung_up_before_the_request(self, sock_path, monkeypatch, code):
+        """Which of the three errors the late client gets depends on the system and on timing."""
+        real_sendall = socket.socket.sendall
+
+        def send_late(conn, data):
+            if threading.current_thread() is not threading.main_thread():
+                return real_sendall(conn, data)
+            time.sleep(0.15)                                  # the server has answered and closed by now
+            raise OSError(code, os.strerror(code))
+
+        srv = VD.DaemonServer(socket_path=sock_path, idle_timeout=30.0, renderer=lambda req: {'ok': True})
+        with srv:
+            acquired = 0
+            while srv._conn_sem.acquire(blocking=False):
+                acquired += 1
+            try:
+                with monkeypatch.context() as patch:
+                    patch.setattr(socket.socket, 'sendall', send_late, raising=False)
+                    resp = VD.send_request(sock_path, {'cmd': 'ping'}, timeout=5.0)
             finally:
                 for _ in range(acquired):
                     srv._conn_sem.release()

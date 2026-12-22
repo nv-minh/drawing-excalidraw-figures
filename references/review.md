@@ -39,14 +39,14 @@ The reader of Part A is played by you, who understands every word, so Part A can
 5. Walk the figure in reading order. At each step, write what the reader must already accept for the step to make sense: a term, a rule of how a part normally works, a relation between two things the figure names, a convention or a sign.
 6. For each item, quote the words of the figure that state it, or write ASSUMED when the figure uses it without saying it.
 7. For each ASSUMED item write ON LIST when it follows from what the reader surely knows, and NOT ON LIST otherwise. Do not excuse an item because the reader probably knows it: what is not on the list is NOT ON LIST.
-8. For each NOT ON LIST item write BLOCKS when a step of the figure cannot be followed without it (a number that cannot be checked, a step whose reason is missing), and DETAIL when the figure still reads without it.
+8. For each NOT ON LIST item write BLOCKS when a step of the figure cannot be followed without it (a number that cannot be checked, a step whose reason is missing), and DETAIL when the figure still reads without it. After BLOCKS add FIGURE when a clearer word, label or arrow would close it, or AUTHOR when only the author can: a number, a reason or a name that the figure does not have.
 
-Answer in <the figure's language>, briefly: the four answers of Part A; then for Part B one line per item (step, what it assumes, STATED with its quote or ASSUMED, ON LIST or NOT ON LIST, and BLOCKS or DETAIL); then the BLOCKS items in the order the reader meets them, each as one line of plain words that would close the gap.
+Answer in <the figure's language>, briefly: the four answers of Part A; then for Part B one line per item (step, what it assumes, STATED with its quote or ASSUMED, ON LIST or NOT ON LIST, and BLOCKS FIGURE, BLOCKS AUTHOR or DETAIL); then the BLOCKS items in the order the reader meets them, each as one line of plain words that would close the gap.
 ```
 
 **Acting on results:**
 - **Part A misses the Step 1 sentence / wrong order:** fix structure, badges, or joining arrows; gloss/replace unknown words; join or drop unrelated parts.
-- **Part B `BLOCKS` items:** close each in one plain body-size line beside its step, drop the non-essential step, or name source-unanswerable gaps in hand-off (never invent). Reserve `BLOCKS` for real domain gaps/unverifiable numbers; standard diagram conventions belong in `DETAIL`.
+- **Part B `BLOCKS FIGURE` items:** close all of them in one edit, each with one plain body-size line beside its step, or drop the non-essential step. **`BLOCKS AUTHOR` items:** ask the user for all of them in one message, or list them at hand-off; never invent an answer, and do not redraw for them. Reserve `BLOCKS` for real domain gaps/unverifiable numbers; standard diagram conventions belong in `DETAIL`.
 - **Splitting rule:** if round 2 still surfaces deeper `BLOCKS` layers ("the reason of the reason"), split into two figures rather than cramming tiny footnotes. For multi-figure decks, review all PNGs together in order and keep slide headers/accents/ranges consistent.
 - After any structural edit, use a **new** reviewer.
 
@@ -66,7 +66,7 @@ Answer in <the figure's language>, briefly: the four answers of Part A; then for
 
 ## When to Stop
 
-Stop when: (1) the image retells the Step 1 sentence without a caption and has zero open `BLOCKS` items (except source gaps listed in hand-off), (2) zero Pass 2/3 defects remain, and (3) you can hand it over with no "except this bit".
+Stop when: (1) the image retells the Step 1 sentence without a caption and has zero open `BLOCKS FIGURE` items (`BLOCKS AUTHOR` items are listed in hand-off), (2) zero Pass 2/3 defects remain, and (3) you can hand it over with no "except this bit".
 
 ## Quick Symptom → Fix Table
 

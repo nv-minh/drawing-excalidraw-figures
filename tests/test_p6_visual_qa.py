@@ -26,7 +26,9 @@ from __future__ import annotations
 
 import ast
 import json
+import math
 import pathlib
+import random
 import struct
 import subprocess
 import sys
@@ -255,6 +257,52 @@ def test_png_decode_all_five_scanline_filters_rgba(filter_seq):
     assert img.height == h
     assert img.rgba == expected
     assert img.pixel_at(0, 0) == (11, 71, 193, 128)
+
+
+@pytest.mark.parametrize('bpp', [1, 2, 3, 4])
+@pytest.mark.parametrize('filter_seq', [[1], [2], [3], [4], [4, 2], [4, 1, 3]])
+def test_unfilter_a_drawing_with_flat_areas_and_edges(filter_seq, bpp):
+    """Flat areas, borders, a slanted line and noise: what a drawing has, and where the decoder takes its shortcuts."""
+    w, h = 61, 40
+    paper, fill, ink = bytes((250, 251, 255, 255))[:bpp], bytes((231, 245, 9, 255))[:bpp], bytes((25, 113, 194, 128))[:bpp]
+    rows = []
+    for y in range(h):
+        px = [paper] * w
+        if 5 <= y <= 30:
+            px[8:41] = [ink] + [ink if y in (5, 30) else fill] * 31 + [ink]
+        px[(y * 3) % w] = ink
+        if y > 33:
+            px[20:50] = [bytes((x * 7 * (c + 1) + y * 13) & 0xFF for c in range(bpp)) for x in range(30)]
+        rows.append(b''.join(px))
+    raw = _apply_png_filter(rows, bpp, filter_seq)
+    assert bytes(qa._unfilter_scanlines(raw, w, h, bpp)) == b''.join(rows)
+
+
+def test_content_box_counts_every_pixel_that_differs_from_paper():
+    """A rounded card with a dot grid: the box and the share of ink follow from the plain definition, pixel by pixel."""
+    rng, w, h = random.Random(4), 90, 70
+    bg, dot = (250, 251, 255), (228, 232, 240)
+    frame = qa._CanvasFrame(framed=True, bg_rgb=bg, border_rgb=(200, 200, 200), outer_bg_rgb=bg, top_b=1, bot_b=h - 2,
+                             left_b=1, right_b=w - 2, corner_pad=9, pattern_rgbs=(dot,))
+    px = {(x, y): bg for x in range(w) for y in range(h)}
+    px |= {(x, y): dot for x in range(5, w, 10) for y in range(5, h, 10)}
+    px |= {(rng.randrange(w), rng.randrange(h)): tuple(rng.randrange(256) for _ in 'rgb') for _ in range(60)}
+    px |= {(30, y): tuple(c - d for c in bg) for y, d in ((20, 4), (21, 5))}      # one step below and at the tolerance
+
+    def active(x, y):
+        return 3 <= x <= w - 4 and 3 <= y <= h - 4 and (10 <= y <= h - 11 or 10 <= x <= w - 11)
+
+    def is_ink(c):
+        return max(abs(a - b) for a, b in zip(c, bg)) >= 5 and not qa._is_pattern_px(c, bg, (dot,))
+
+    ink = [(x, y) for (x, y), c in px.items() if active(x, y) and is_ink(c)]
+    xs, ys = zip(*ink)
+    rgb = bytearray(b''.join(bytes(px[x, y]) for y in range(h) for x in range(w)))
+    box, blank, _cover, bal_x, bal_y, count = qa._measure_content_and_balance(w, h, rgb, frame)
+    assert box == (min(xs), min(ys), max(xs), max(ys)) and count == len(ink) > 30
+    assert blank == round(1 - len(ink) / sum(active(x, y) for x, y in px), 4)
+    assert bal_x == round((min(xs) - 3 - (w - 4 - max(xs))) / (w - 6), 4)
+    assert bal_y == round((min(ys) - 3 - (h - 4 - max(ys))) / (h - 6), 4)
 
 
 def test_png_encode_decode_roundtrip(tmp_path):
@@ -519,6 +567,36 @@ def test_wcag_contrast_checks_text_against_local_tinted_box_fill():
     assert res_good.low_contrast_pct == 0.0
     assert res_good.wcag_aa_ok is True
     assert res_good.ok is True
+
+
+def _hatch(c: _Canvas, box, color, *, gap: float, cross: bool = False) -> None:
+    """Fill `box` with thin anti-aliased strokes the way Excalidraw does: 49 degrees up to the right, plus the normal for `cross`."""
+    x0, y0, x1, y1 = box
+    slant = [(math.sin(math.radians(49)), math.cos(math.radians(49)))]
+    slant += [(-slant[0][1], slant[0][0])] if cross else []
+    for y in range(y0, y1 + 1):
+        for x in range(x0, x1 + 1):
+            cover = max(max(0.0, 1.05 - abs((x * nx + y * ny) % gap - gap / 2)) for nx, ny in slant)
+            i = (y * c.w + x) * 4
+            c.rgba[i:i + 3] = bytes(round(a + (b - a) * min(1.0, cover)) for a, b in zip(c.rgba[i:i + 3], color))
+
+
+@pytest.mark.parametrize('paper, ink, pale', [((255, 255, 255), (30, 30, 30), (165, 216, 255)),
+                                              ((18, 18, 18), (222, 226, 230), (20, 58, 92))])
+@pytest.mark.parametrize('cross', [False, True])
+def test_hatching_is_a_fill_and_not_faint_text(cross, paper, ink, pale):
+    """The strokes of a hatched block are pale on purpose; faint text next to it is still reported."""
+    c = _Canvas(420, 260, (*paper, 255))
+    _hatch(c, (20, 20, 250, 170), pale, gap=11 if cross else 8, cross=cross)
+    c.fill_rect(40, 60, 200, 84, (*paper, 255))
+    c.draw_glyph_row(46, 66, 9, (*ink, 255))
+    fine = audit_png(c.to_png())
+    assert fine.ok and fine.low_contrast_pct < 12 and fine.median_contrast > 10
+
+    for y in (184, 226):
+        c.draw_glyph_row(24, y, 23, (*pale, 255))
+    faint = audit_png(c.to_png())
+    assert not faint.ok and faint.low_contrast_pct > 60
 
 
 def test_blank_canvas_and_transparent_png_handling():

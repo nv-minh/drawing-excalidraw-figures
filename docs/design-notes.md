@@ -18,6 +18,7 @@ A figure can be factually true in every detail and still teach nothing when it l
   - Step 2 adds a **Premises** checklist: any normal-case rule not on the "surely knows" list goes on the figure in body-size `ink` text, and normal behaviour appears before the fault.
   - Fresh eyes adds **Part B**: the reviewer walks the figure in reading order, lists every assumption (`STATED`/`ASSUMED` → `ON LIST`/`NOT ON LIST` → `BLOCKS`/`DETAIL`), and stops only when zero `BLOCKS` items remain.
   - Testing Part B on the old Java4Shell figure immediately caught the 2 `BLOCKS` items (Base64 decoding rule, CPU condition) on round 1. Five iterative rounds on a single figure went `4 → 2 → 1 → 2 → 2` deeper `BLOCKS` items and pushed answers into tiny text, proving the rule: **if round 2 still surfaces deeper `BLOCKS` layers, split into two figures** (effect + normal case first; deep mechanism second).
+  - `BLOCKS` now names who can close the item: `BLOCKS FIGURE` (a clearer word, label or arrow) is fixed in one edit; `BLOCKS AUTHOR` (a number, a reason or a name only the author has) is asked or listed at hand-off. In a trial run on a five-line note, all 5 `BLOCKS` items were facts only the author had, and nothing in the answer format said so.
   - Running Part B across a 5-slide deck also caught cross-slide contradictions (a footer citing JDK 17 vs. another slide claiming older JDKs were unaffected).
 
 ---

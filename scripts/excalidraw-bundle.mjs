@@ -2,7 +2,7 @@
 /** Build-time browser bundles for `scripts/ve.py` and `engine/excalidraw.py`.
  *
  *  Produces two minified ESM bundles in `.cache/`:
- *    - `.cache/ve.bundle.js`   slim bundle for `ve.py` (no mermaid-to-excalidraw)
+ *    - `.cache/ve.bundle.js`   slim bundle for `ve.py`: only what draws and exports a scene
  *    - `.cache/exca.bundle.js` full bundle for `engine/excalidraw.py` (includes __m2e)
  *
  *  Re-run after `npm install` (`npm run bundle`). `_ensure_bundle()` invokes it automatically.
@@ -26,6 +26,14 @@ const common = {
   logLevel: 'error',
 };
 
+// What the editor loads on demand (mermaid, interface languages, font subsetting) is never reached from `ve.py`.
+const leaveOutLazyParts = {
+  name: 'leave-out-lazy-parts',
+  setup(b) {
+    b.onResolve({ filter: /.*/ }, (a) => (a.kind === 'dynamic-import' ? { path: a.path, external: true } : undefined));
+  },
+};
+
 const veOut = path.join(cache, 've.bundle.js');
 const fullOut = path.join(cache, 'exca.bundle.js');
 
@@ -44,6 +52,7 @@ Object.assign(window, {
 });
 `,
     },
+    plugins: [leaveOutLazyParts],
     outfile: veOut,
   }),
   build({

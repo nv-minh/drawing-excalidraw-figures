@@ -21,6 +21,7 @@ from __future__ import annotations
 
 import argparse
 from collections import Counter
+from collections.abc import Sequence
 from dataclasses import dataclass, field
 import functools
 import importlib
@@ -28,6 +29,7 @@ import json
 import math
 import os
 import pathlib
+import re
 import stat
 import struct
 import sys
@@ -59,6 +61,7 @@ __all__ = [
 # ═══════════════════════════ CONSTANTS & WCAG LUT ═══════════════════════════
 
 _PNG_SIGNATURE = b'\x89PNG\r\n\x1a\n'
+_NOT_ZERO = re.compile(rb'[^\0]')
 
 # Safety caps against decompression bombs / absurd IHDR dimensions (~5000x5000)
 MAX_PIXELS = 25_000_000
@@ -180,87 +183,74 @@ def _read_png_bytes(data_or_path: bytes | bytearray | memoryview | str | os.Path
     raise TypeError(f'Expected PNG bytes or file path, got {type(data_or_path).__name__}')
 
 
+def _unfilter_paeth(row: bytes, above: bytes, bpp: int) -> bytearray:
+    """Undo the Paeth filter run by run: about nine in ten bytes of a drawing are just what the filter predicts."""
+    stride = len(row)
+    out = bytearray(row)
+    for c in range(bpp):
+        out[c] = (row[c] + above[c]) & 0xFF
+    packed = int.from_bytes(above, 'little')
+    edges = (packed ^ (packed << (8 * bpp))).to_bytes(stride + bpp, 'little')      # not zero where the row above changes color
+    i = stop = bpp
+    while i < stride:
+        if i >= stop:
+            hit = _NOT_ZERO.search(row, i)
+            stop = hit.start() // bpp * bpp if hit else stride
+        if i < stop:                                                                # predicted exactly from here to `stop`
+            left = out[i - bpp:i]
+            if left == above[i - bpp:i]:
+                out[i:stop] = above[i:stop]
+                i = stop
+                continue
+            hit = _NOT_ZERO.search(edges, i, stop)
+            flat = hit.start() // bpp * bpp if hit else stop
+            if flat > i:
+                out[i:flat] = left * ((flat - i) // bpp)
+                i = flat
+                continue
+        for k in range(i, i + bpp):
+            a, b, c = out[k - bpp], above[k], above[k - bpp]
+            pa, pb, pc = abs(b - c), abs(a - c), abs(a + b - c - c)
+            out[k] = (row[k] + (a if pa <= pb and pa <= pc else b if pb <= pc else c)) & 0xFF
+        i += bpp
+    return out
+
+
 def _unfilter_scanlines(raw: bytes, width: int, height: int, bpp: int) -> bytearray:
-    """Reconstruct raw pixel rows by reversing PNG scanline filters 0..4 (pure stdlib, fast path)."""
+    """Reconstruct raw pixel rows by reversing PNG scanline filters 0..4 (pure stdlib).
+
+    A row is added to another as one big integer, so the per-byte work stays in C.
+    """
     stride = width * bpp
-    recon = bytearray(height * stride)
+    low7, high = int.from_bytes(b'\x7f' * stride, 'little'), int.from_bytes(b'\x80' * stride, 'little')
+    full = low7 | high
+
+    def add(a: int, b: int) -> int:
+        return ((a & low7) + (b & low7)) ^ ((a ^ b) & high)      # byte by byte, modulo 256
+
+    recon = bytearray()
     prev = bytes(stride)
-    zero_row = prev
-    mv = memoryview(raw)
-    step = stride + 1
     for y in range(height):
-        src = y * step
-        ft = raw[src]
-        src += 1
-        off = y * stride
-        if ft == 0:  # None
-            row_b = mv[src:src + stride].tobytes()
-            recon[off:off + stride] = row_b
-            prev = row_b
+        start = y * (stride + 1) + 1
+        ft, row = raw[start - 1], bytes(raw[start:start + stride])
+        if ft == 1:  # Sub: a running sum per channel, doubled up in log2(width) steps
+            total, shift = int.from_bytes(row, 'little'), 8 * bpp
+            while shift < 8 * stride:
+                total, shift = add(total, (total << shift) & full), shift * 2
+            row = total.to_bytes(stride, 'little')
         elif ft == 2:  # Up
-            row_mv = mv[src:src + stride]
-            if row_mv == zero_row:
-                recon[off:off + stride] = prev
-            else:
-                cur = list(row_mv)
-                pr = prev
-                for i in range(stride):
-                    cur[i] = (cur[i] + pr[i]) & 0xFF
-                row_b = bytes(cur)
-                recon[off:off + stride] = row_b
-                prev = row_b
-        elif ft == 1:  # Sub
-            cur = list(mv[src:src + stride])
-            for i in range(bpp, stride):
-                cur[i] = (cur[i] + cur[i - bpp]) & 0xFF
-            row_b = bytes(cur)
-            recon[off:off + stride] = row_b
-            prev = row_b
+            row = add(int.from_bytes(row, 'little'), int.from_bytes(prev, 'little')).to_bytes(stride, 'little')
         elif ft == 3:  # Average
-            cur = list(mv[src:src + stride])
-            pr = prev
-            for i in range(bpp):
-                cur[i] = (cur[i] + (pr[i] >> 1)) & 0xFF
-            for i in range(bpp, stride):
-                cur[i] = (cur[i] + ((cur[i - bpp] + pr[i]) >> 1)) & 0xFF
-            row_b = bytes(cur)
-            recon[off:off + stride] = row_b
-            prev = row_b
-        elif ft == 4:  # Paeth (RFC 2083 §6.6 with bit-exact b==c / a==c fast branches)
-            cur = list(mv[src:src + stride])
-            pr = prev
-            for i in range(bpp):
-                cur[i] = (cur[i] + pr[i]) & 0xFF
-            for i in range(bpp, stride):
-                a = cur[i - bpp]
-                b = pr[i]
-                c = pr[i - bpp]
-                if b == c:
-                    pred = a
-                elif a == c:
-                    pred = b
-                else:
-                    pa = b - c
-                    pb = a - c
-                    pc = pa + pb
-                    if pa < 0:
-                        pa = -pa
-                    if pb < 0:
-                        pb = -pb
-                    if pc < 0:
-                        pc = -pc
-                    if pa <= pb and pa <= pc:
-                        pred = a
-                    elif pb <= pc:
-                        pred = b
-                    else:
-                        pred = c
-                cur[i] = (cur[i] + pred) & 0xFF
-            row_b = bytes(cur)
-            recon[off:off + stride] = row_b
-            prev = row_b
-        else:
+            cur = bytearray(row)
+            for i in range(stride):
+                cur[i] = (cur[i] + (((cur[i - bpp] if i >= bpp else 0) + prev[i]) >> 1)) & 0xFF
+            row = bytes(cur)
+        elif ft == 4:
+            row = bytes(_unfilter_paeth(row, prev, bpp))
+        elif ft != 0:
             raise ValueError(f'Unsupported PNG scanline filter type: {ft} at row {y}')
+        recon += row
+        prev = row
     return recon
 
 
@@ -1042,6 +1032,26 @@ def _detect_edge_clipping(
     return clipped
 
 
+def _ink_mask(rgb: bytearray, frame: _CanvasFrame, tol: int) -> bytes:
+    """One byte per pixel: 1 where a channel is `tol` or more off the paper color and the color is not the canvas pattern."""
+    channels = [bytes(rgb[c::3]) for c in range(3)]
+    count = len(channels[0])
+
+    def within(low: Sequence[int], high: Sequence[int]) -> int:
+        """The pixels whose three channels all lie in `low..high`, as one integer with a byte per pixel."""
+        found = -1
+        for values, lo, hi in zip(channels, low, high):
+            found &= int.from_bytes(values.translate(bytes(lo <= v <= hi for v in range(256))), 'little')
+        return found
+
+    bg = frame.bg_rgb
+    skip = within([v - tol + 1 for v in bg], [v + tol - 1 for v in bg])
+    for pat in frame.pattern_rgbs:                         # the two boxes of `_is_pattern_px`
+        skip |= within([v - 12 for v in pat], [v + 12 for v in pat])
+        skip |= within([min(p, v) - 8 for p, v in zip(pat, bg)], [max(p, v) + 8 for p, v in zip(pat, bg)])
+    return (int.from_bytes(b'\1' * count, 'little') ^ skip).to_bytes(count, 'little')
+
+
 def _measure_content_and_balance(
     w: int,
     h: int,
@@ -1055,10 +1065,6 @@ def _measure_content_and_balance(
     Uses `fg_delta_tol = 5` (catching even subtle low-contrast text like `#1A1D24` on `#14171F`)
     while masking out the 1px rounded card border & corners when `frame.framed` is `True`.
     """
-    br, bg, bb = frame.bg_rgb
-    w3 = w * 3
-    pat_rgbs = frame.pattern_rgbs
-
     if frame.framed:
         ax0 = min(w - 1, frame.left_b + 2)
         ax1 = max(ax0, frame.right_b - 2)
@@ -1079,86 +1085,25 @@ def _measure_content_and_balance(
     active_w = max(1, ax1 - ax0 + 1)
     active_h = max(1, ay1 - ay0 + 1)
 
+    ink = _ink_mask(rgb, frame, fg_delta_tol)
     fg_pixels = 0
     active_pixels = 0
     min_x, min_y = w, h
     max_x, max_y = -1, -1
-
-    # Row-level fast scan: skip all-background rows in C using exact byte match when possible
-    bg_row_chunk = bytes((br, bg, bb)) * active_w
-    use_corner_mask = frame.framed
-    bg_tuple = (br, bg, bb)
-    pat_cache: dict[int, bool] = {}
-
     for y in range(ay0, ay1 + 1):
-        in_corner_y = use_corner_mask and (y < c_top or y > c_bot)
-        row_start = y * w3 + ax0 * 3
-        if not in_corner_y:
-            active_pixels += active_w
-            if rgb[row_start:row_start + active_w * 3] == bg_row_chunk:
+        x0, x1 = ax0, ax1
+        if frame.framed and (y < c_top or y > c_bot):      # leave out the rounded corners
+            x0, x1 = max(ax0, c_left), min(ax1, c_right)
+            if x1 < x0:
                 continue
-            x_start, x_end = ax0, ax1
-        else:
-            x_start = max(ax0, c_left)
-            x_end = min(ax1, c_right)
-            if x_end < x_start:
-                continue
-            span = x_end - x_start + 1
-            active_pixels += span
-            seg_start = y * w3 + x_start * 3
-            if rgb[seg_start:seg_start + span * 3] == bg_row_chunk[:span * 3]:
-                continue
-
-        row_base = y * w3
-        row_min_x = -1
-        row_max_x = -1
-        i = row_base + x_start * 3
-        for x in range(x_start, x_end + 1):
-            r = rgb[i]
-            g = rgb[i + 1]
-            b = rgb[i + 2]
-            i += 3
-            if r == br and g == bg and b == bb:
-                continue
-            dr = r - br
-            if dr < 0:
-                dr = -dr
-            if dr >= fg_delta_tol:
-                is_fg = True
-            else:
-                dg = g - bg
-                if dg < 0:
-                    dg = -dg
-                if dg >= fg_delta_tol:
-                    is_fg = True
-                else:
-                    db = b - bb
-                    if db < 0:
-                        db = -db
-                    is_fg = db >= fg_delta_tol
-            if is_fg and pat_rgbs:
-                ck = (r << 16) | (g << 8) | b
-                is_pat = pat_cache.get(ck)
-                if is_pat is None:
-                    is_pat = _is_pattern_px((r, g, b), bg_tuple, pat_rgbs)
-                    pat_cache[ck] = is_pat
-                if is_pat:
-                    is_fg = False
-            if is_fg:
-                fg_pixels += 1
-                if row_min_x == -1:
-                    row_min_x = x
-                row_max_x = x
-
-        if row_min_x != -1:
-            if row_min_x < min_x:
-                min_x = row_min_x
-            if row_max_x > max_x:
-                max_x = row_max_x
-            if y < min_y:
-                min_y = y
-            if y > max_y:
-                max_y = y
+        active_pixels += x1 - x0 + 1
+        start, end = y * w + x0, y * w + x1 + 1
+        found = ink.count(1, start, end)
+        if found:
+            fg_pixels += found
+            min_x = min(min_x, ink.find(1, start) - y * w)
+            max_x = max(max_x, ink.rfind(1, start, end) - y * w)
+            min_y, max_y = min(min_y, y), y
 
     active_pixels = max(1, active_pixels)
     whitespace_ratio = round(1.0 - (fg_pixels / active_pixels), 4)
@@ -1180,6 +1125,39 @@ def _measure_content_and_balance(
     return (bbox, whitespace_ratio, content_coverage, balance_x, balance_y, fg_pixels)
 
 
+def _hachure_probes(row: int, scale: int) -> list[tuple[list[tuple[int, ...]], ...]]:
+    """Where a hachure stroke through a pixel goes on: byte offsets every 3 CSS px, three pixels across, both ways.
+
+    Excalidraw draws hachure 49 degrees up to the right, and adds the normal to it for cross-hatch.
+    """
+    probes = []
+    for dx, dy in ((0.656, -0.755), (0.755, 0.656)):
+        probes.append(tuple([
+            tuple(round(way * t * dx - k * dy) * 3 + round(way * t * dy + k * dx) * row for k in (0, -scale, scale))
+            for t in range(3 * scale, 13 * scale, 3 * scale)
+        ] for way in (1, -1)))
+    return probes
+
+
+def _on_hachure(rgb: bytearray, i: int, delta: tuple[int, int, int], strength: int, bg: tuple[int, int, int], probes) -> bool:
+    """True when the stroke at byte `i` runs on for 9 CSS px at a hachure angle, about as strong all along."""
+    c = max(range(3), key=lambda k: abs(delta[k]))
+    weak, strong = strength * 0.4, strength * 2.5
+    if delta[c] < 0:
+        weak, strong = -strong, -weak
+    low, high, end = bg[c] + weak, bg[c] + strong, len(rgb)
+    for both_ways in probes:
+        reach = 0
+        for steps in both_ways:
+            for across in steps:
+                if not any(0 <= i + o + c < end and low <= rgb[i + o + c] <= high for o in across):
+                    break
+                reach += 1
+        if reach >= 3:
+            return True
+    return False
+
+
 def _sample_wcag_contrast(
     w: int,
     h: int,
@@ -1197,9 +1175,9 @@ def _sample_wcag_contrast(
          flanks. When both opposite flanks agree and are locally flat (representing the true local
          background — including tinted box fills!) and the center pixel is a 2D crest standing out
          from that local background (suppressing anti-aliasing fringe halos), records true WCAG 2.1
-         contrast `(L1 + 0.05) / (L2 + 0.05)`. Long unbroken straight guide rules and diagonal
-         hachure fill stripes are excluded geometrically so decorative hatching/dividers do not
-         masquerade as unreadable text.
+         contrast `(L1 + 0.05) / (L2 + 0.05)`. Long unbroken straight guide rules and the strokes of
+         hatched fills are excluded geometrically so decorative hatching/dividers do not masquerade
+         as unreadable text.
       2. Fallback pass (step-edge local contrast):
          If fewer than 8 ridge samples exist (e.g., tiny images or pure solid-filled blocks with
          no thin strokes), samples local gradient transitions using the ±4px min/max luminance span.
@@ -1230,34 +1208,7 @@ def _sample_wcag_contrast(
         nbrs = (
             -w3 - 3, -w3, -w3 + 3, -3, 3, w3 - 3, w3, w3 + 3,
         )
-        ne_pts = (
-            -5 * s_int * w3 + 9 * s_int,
-            -5 * s_int * w3 + 12 * s_int,
-            -4 * s_int * w3 + 12 * s_int,
-            -4 * s_int * w3 + 15 * s_int,
-            -3 * s_int * w3 + 15 * s_int,
-        )
-        sw_pts = (
-            5 * s_int * w3 - 9 * s_int,
-            5 * s_int * w3 - 12 * s_int,
-            4 * s_int * w3 - 12 * s_int,
-            4 * s_int * w3 - 15 * s_int,
-            3 * s_int * w3 - 15 * s_int,
-        )
-        nw_pts = (
-            -5 * s_int * w3 - 9 * s_int,
-            -5 * s_int * w3 - 12 * s_int,
-            -4 * s_int * w3 - 12 * s_int,
-            -4 * s_int * w3 - 15 * s_int,
-            -3 * s_int * w3 - 15 * s_int,
-        )
-        se_pts = (
-            5 * s_int * w3 + 9 * s_int,
-            5 * s_int * w3 + 12 * s_int,
-            4 * s_int * w3 + 12 * s_int,
-            4 * s_int * w3 + 15 * s_int,
-            3 * s_int * w3 + 15 * s_int,
-        )
+        slants = _hachure_probes(w3, s_int)
 
         area = (inner_x1 - inner_x0 + 1) * (inner_y1 - inner_y0 + 1)
         css_area = area / (scale_est * scale_est)
@@ -1418,46 +1369,12 @@ def _sample_wcag_contrast(
                                 if iso_v:
                                     continue
 
-                    # Exclude periodic diagonal hachure fill stripes (Excalidraw ~±41°..45° hatching)
-                    ne_hit = False
-                    for off in ne_pts:
-                        j = i + off
-                        if 0 <= j and j + 2 < nbytes:
-                            if abs(rgb[j] - r) <= same_tol and abs(rgb[j + 1] - g) <= same_tol and abs(rgb[j + 2] - b) <= same_tol:
-                                ne_hit = True
-                                break
-                    if ne_hit:
-                        sw_hit = False
-                        for off in sw_pts:
-                            j = i + off
-                            if 0 <= j and j + 2 < nbytes:
-                                if abs(rgb[j] - r) <= same_tol and abs(rgb[j + 1] - g) <= same_tol and abs(rgb[j + 2] - b) <= same_tol:
-                                    sw_hit = True
-                                    break
-                        if sw_hit:
-                            continue
-
-                    nw_hit = False
-                    for off in nw_pts:
-                        j = i + off
-                        if 0 <= j and j + 2 < nbytes:
-                            if abs(rgb[j] - r) <= same_tol and abs(rgb[j + 1] - g) <= same_tol and abs(rgb[j + 2] - b) <= same_tol:
-                                nw_hit = True
-                                break
-                    if nw_hit:
-                        se_hit = False
-                        for off in se_pts:
-                            j = i + off
-                            if 0 <= j and j + 2 < nbytes:
-                                if abs(rgb[j] - r) <= same_tol and abs(rgb[j + 1] - g) <= same_tol and abs(rgb[j + 2] - b) <= same_tol:
-                                    se_hit = True
-                                    break
-                        if se_hit:
-                            continue
-
                     lc = 0.2126 * srgb[r] + 0.7152 * srgb[g] + 0.0722 * srgb[b]
                     lb = 0.2126 * srgb[bgr] + 0.7152 * srgb[bgg] + 0.0722 * srgb[bgb]
                     cr = (lc + 0.05) / (lb + 0.05) if lc >= lb else (lb + 0.05) / (lc + 0.05)
+                    # The strokes of a hatched fill are pale on purpose and are no text
+                    if cr < 3.0 and _on_hachure(rgb, i, (r - bgr, g - bgg, b - bgb), cdiff, (bgr, bgg, bgb), slants):
+                        continue
                     if cr > best_cr:
                         best_cr = cr
 

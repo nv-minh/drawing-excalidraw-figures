@@ -39,6 +39,7 @@ import math
 import os
 import pathlib
 import re
+import shutil
 import stat
 import sys
 import tempfile
@@ -152,7 +153,7 @@ TOOLS: list[dict] = [
             'type': 'object',
             'properties': {
                 'spec': {'description': 'Spec JSON object or string.', 'oneOf': [{'type': 'object'}, {'type': 'string'}]},
-                'out_dir': {'type': 'string', 'description': 'Output directory (defaults to temp dir).'},
+                'out_dir': {'type': 'string', 'description': 'Output directory (default: a new temp dir).'},
                 'name': {'type': 'string', 'default': 'figure', 'description': 'Output filename stem.'},
                 'style': {'type': 'string', 'enum': list(STYLES), 'description': 'Visual style override.'},
                 'palette': {'description': 'Palette name (13 WCAG palettes) or custom object.', 'oneOf': [{'type': 'string'}, {'type': 'object'}]},
@@ -174,7 +175,7 @@ TOOLS: list[dict] = [
                 },
                 'dry_run': {'type': 'boolean', 'default': False, 'description': 'Validate + static lint without Chromium.'},
                 'strict': {'type': 'boolean', 'default': False, 'description': 'Fail on warnings or unknown keys.'},
-                'include_svg': {'type': 'boolean', 'default': True, 'description': 'Include raw SVG string in response.'},
+                'include_svg': {'type': 'boolean', 'default': False, 'description': 'Also return the SVG text (large; its path is in "outputs").'},
                 'use_daemon': {'type': 'boolean', 'default': True, 'description': 'Use warm ve_daemon (falls back directly; VE_MCP_NO_DAEMON=1 disables).'},
                 'include_images': {'type': 'boolean', 'default': False, 'description': 'Attach Light/Dark PNGs as MCP image blocks.'},
                 'image_themes': {'type': 'array', 'items': {'type': 'string', 'enum': ['light', 'dark']}, 'default': ['light', 'dark'], 'description': 'Themes to attach.'},
@@ -187,7 +188,7 @@ TOOLS: list[dict] = [
     },
     {
         'name': 'autofix_spec',
-        'description': 'Iteratively auto-repair geometric lint warnings (overlaps, tight boxes, crossings, colliding labels) without Chromium.',
+        'description': 'Iteratively auto-repair geometric lint warnings (overlaps, tight boxes, crossings, colliding labels) without Chromium. Returns "spec" only if it changed.',
         'inputSchema': {
             'type': 'object',
             'properties': {
@@ -253,14 +254,14 @@ TOOLS: list[dict] = [
     },
     {
         'name': 'polish_and_render',
-        'description': 'Single-shot agent pipeline: validate -> autofix -> warm render -> Light/Dark Visual QA -> inline PNG blocks.',
+        'description': 'Single-shot agent pipeline: validate -> autofix (returns "spec" only if it changed) -> warm render -> Light/Dark Visual QA -> inline PNG blocks.',
         'inputSchema': {
             'type': 'object',
             'properties': {
                 'spec': {'description': 'Spec JSON object or string.', 'oneOf': [{'type': 'object'}, {'type': 'string'}]},
                 'spec_path': {'type': 'string', 'description': 'Local spec .json path (alternative to inline spec).'},
                 'name': {'type': 'string', 'default': 'diagram', 'description': 'Output filename stem.'},
-                'out_dir': {'type': 'string', 'description': 'Optional output directory within allowed roots.'},
+                'out_dir': {'type': 'string', 'description': 'Output directory (default: a new temp dir).'},
                 'max_iters': {'type': 'integer', 'minimum': 1, 'maximum': 5, 'default': 3, 'description': 'Max autofix rounds (1..5).'},
                 'aggressive': {'type': 'boolean', 'default': False, 'description': 'Allow larger autofix nudges.'},
                 'style': {'type': 'string', 'enum': list(STYLES), 'description': 'Visual style override.'},
@@ -1229,6 +1230,18 @@ def _load_confined_spec_json(raw_spec_path) -> tuple[dict, pathlib.Path]:
     return obj, resolved
 
 
+def _may_keep_temp_files(out_dir: pathlib.Path, outputs: dict, warnings: list[str]) -> bool:
+    """A figure rendered without `out_dir` stays in its temp folder, unless the server's owner allows other places only."""
+    if not outputs:
+        return False
+    try:
+        _validate_mcp_out_dir(str(out_dir))
+    except ValueError:
+        warnings.append('the files were not kept: pass "out_dir" (a folder this server may write to) to keep them')
+        return False
+    return True
+
+
 def _tool_render_diagram(args: dict) -> tuple[dict, bool]:
     if 'spec' not in args:
         return {'ok': False, 'errors': ['missing required argument: spec']}, True
@@ -1253,7 +1266,7 @@ def _tool_render_diagram(args: dict) -> tuple[dict, bool]:
     strict = bool(args.get('strict', False))
     standalone = bool(args.get('standalone', args.get('standalone_svg', False)))
     svg_only = bool(args.get('svg_only', False))
-    include_svg = bool(args.get('include_svg', True))
+    include_svg = bool(args.get('include_svg', False))
     do_audit_visual = bool(args.get('audit_visual', False))
 
     try:
@@ -1322,16 +1335,14 @@ def _tool_render_diagram(args: dict) -> tuple[dict, bool]:
         msg = str(exc)[2:] if str(exc).startswith('✗ ') else str(exc)
         return {'ok': False, 'name': name, 'errors': [msg], 'warnings': []}, True
 
-    tmp_obj = None
-    has_out_dir = 'out_dir' in args and args['out_dir'] is not None
-    if has_out_dir:
+    keep_files = args.get('out_dir') is not None
+    if keep_files:
         try:
             out_dir = _validate_mcp_out_dir(args['out_dir'])
         except ValueError as exc:
             return {'ok': False, 'name': name, 'errors': [str(exc)], 'warnings': []}, True
     else:
-        tmp_obj = tempfile.TemporaryDirectory(prefix='ve-mcp-')
-        out_dir = pathlib.Path(tmp_obj.name)
+        out_dir = pathlib.Path(tempfile.mkdtemp(prefix='ve-mcp-'))
 
     try:
         try:
@@ -1360,6 +1371,8 @@ def _tool_render_diagram(args: dict) -> tuple[dict, bool]:
             return {'ok': False, 'name': name, 'errors': [f'{type(exc).__name__}: {exc}'], 'warnings': []}, True
 
         rec_outputs = dict(rec.get('outputs') or {})
+        warnings = list(rec.get('warnings') or [])
+        keep_files = keep_files or _may_keep_temp_files(out_dir, rec_outputs, warnings)
         payload: dict = {
             'ok': bool(rec.get('ok')),
             'name': rec.get('name', name),
@@ -1369,8 +1382,8 @@ def _tool_render_diagram(args: dict) -> tuple[dict, bool]:
             'style': rec.get('style', ctx.style),
             'palette': rec.get('palette', (ctx.palette or {}).get('name', 'default')),
             'errors': _extract_render_errors(rec),
-            'warnings': list(rec.get('warnings') or []),
-            'outputs': rec_outputs if has_out_dir else {},
+            'warnings': warnings,
+            'outputs': rec_outputs if keep_files else {},
         }
         for k in ('width', 'height', 'scale', 'smallestText'):
             if k in rec:
@@ -1404,8 +1417,8 @@ def _tool_render_diagram(args: dict) -> tuple[dict, bool]:
                 payload['_mcp_images'] = img_b
         return payload, bool(not payload['ok'] and rec.get('code') == 'INVALID_PARAMS')
     finally:
-        if tmp_obj is not None:
-            tmp_obj.cleanup()
+        if not keep_files:
+            shutil.rmtree(out_dir, ignore_errors=True)
 
 
 def _guard_mcp_in_memory_spec(spec_dict: dict) -> None:
@@ -1469,7 +1482,7 @@ def _tool_autofix_spec(args: dict) -> tuple[dict, bool]:
 
     return {
         'ok': True,
-        'spec': res.spec,
+        **({'spec': res.spec} if res.changed else {}),
         'actions': [a.to_dict() for a in res.actions],
         'warnings_before': list(res.warnings_before),
         'warnings_after': list(res.warnings_after),
@@ -1950,9 +1963,8 @@ def _tool_polish_and_render(args: dict) -> tuple[dict, bool]:
             'spec': polished_spec,
         }, True
 
-    tmp_obj = None
-    has_out_dir = 'out_dir' in args and args['out_dir'] is not None
-    if has_out_dir:
+    keep_files = args.get('out_dir') is not None
+    if keep_files:
         try:
             out_dir = _validate_mcp_out_dir(args['out_dir'])
         except ValueError as exc:
@@ -1964,8 +1976,7 @@ def _tool_polish_and_render(args: dict) -> tuple[dict, bool]:
                 'spec': polished_spec,
             }, True
     else:
-        tmp_obj = tempfile.TemporaryDirectory(prefix='ve-mcp-polish-')
-        out_dir = pathlib.Path(tmp_obj.name)
+        out_dir = pathlib.Path(tempfile.mkdtemp(prefix='ve-mcp-'))
 
     try:
         # Step 2: Render polished spec (warm daemon with transparent direct fallback)
@@ -2008,6 +2019,7 @@ def _tool_polish_and_render(args: dict) -> tuple[dict, bool]:
 
         rec_outputs = dict(rec.get('outputs') or {})
         extra_warnings: list[str] = []
+        keep_files = keep_files or _may_keep_temp_files(out_dir, rec_outputs, extra_warnings)
 
         # Step 3: Pixel-level Visual QA on Light/Dark PNG pair
         visual_qa: dict | None = None
@@ -2046,7 +2058,7 @@ def _tool_polish_and_render(args: dict) -> tuple[dict, bool]:
 
         render_ok = bool(rec.get('ok'))
         overall_ok = render_ok and (visual_qa['ok'] if visual_qa is not None else True)
-        files_out = rec_outputs if has_out_dir else {}
+        files_out = rec_outputs if keep_files else {}
         payload: dict = {
             'ok': overall_ok,
             'name': rec.get('name', name),
@@ -2060,8 +2072,9 @@ def _tool_polish_and_render(args: dict) -> tuple[dict, bool]:
             'visual_qa': visual_qa,
             'errors': _extract_render_errors(rec),
             'warnings': list(rec.get('warnings') or []) + extra_warnings,
-            'spec': polished_spec,
         }
+        if af_res.changed:
+            payload['spec'] = polished_spec
         for k in ('width', 'height', 'scale', 'smallestText'):
             if k in rec:
                 payload[k] = rec[k]
@@ -2075,8 +2088,8 @@ def _tool_polish_and_render(args: dict) -> tuple[dict, bool]:
             payload['_mcp_images'] = img_blocks
         return payload, (not render_ok)
     finally:
-        if tmp_obj is not None:
-            tmp_obj.cleanup()
+        if not keep_files:
+            shutil.rmtree(out_dir, ignore_errors=True)
 
 
 _FALLBACK_STRATEGIES_MD = (
@@ -2547,7 +2560,7 @@ class MCPServer:
                         and isinstance(img.get('mimeType'), str)
                     ]
 
-            content: list[dict] = [{'type': 'text', 'text': json.dumps(payload, ensure_ascii=False, indent=2)}]
+            content: list[dict] = [{'type': 'text', 'text': json.dumps(payload, ensure_ascii=False, separators=(',', ':'))}]
             content.extend(images)
 
             return self._ok(req_id, {

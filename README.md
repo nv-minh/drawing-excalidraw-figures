@@ -148,8 +148,9 @@ A few utilities come with it (grouped by workflow; see the [Complete Feature Gui
 
 ```bash
 # Discover presets & offline assets
-python3 scripts/ve.py --presets                              # list 414 technical presets across 22 domains
-python3 scripts/ve.py --icons                                # list 294 offline brand SVG logos + 188 vector icons
+python3 scripts/ve.py --explain arrow frame layout           # only the parts of the reference about these types, keys or sections
+python3 scripts/ve.py --presets redis                        # search the 414 technical presets (no word: list them all)
+python3 scripts/ve.py --icons mail                           # search the 294 offline brand SVG logos + 188 vector icons
 
 # Authoring (.json / .yaml / .ve), validation & Auto-Fix v2
 python3 scripts/ve.py arch.ve --config ve.config.json --out /tmp/fig --open
@@ -459,7 +460,7 @@ Run `ve-mcp` (or `python3 scripts/mcp_server.py`) over stdio JSON-RPC 2.0 (auto-
 | `validate_spec` | Strict schema validation, macro/auto-layout compilation, and pure-Python geometric lint (zero Chromium). |
 | `search_presets` | Search all **414** semantic presets, **294** offline brand SVG logos, **188** vector icons, and **21** shape families. |
 | `import_source` | Convert any of **13** source formats (`mermaid`, `compose`, `sql`, `k8s`, `gha`, `prisma`, `openapi`, `terraform`, `otel`, `excalidraw`, `drawio`, `dot`, `dbml`, or `auto`) into a validated spec JSON. |
-| `render_diagram` | Warm daemon-backed render (direct fallback) to `.excalidraw`, tokenized `.svg` (standalone/animated), Light/Dark PNGs, optional `include_images` base64 PNG blocks, `lang`/`labels`, and optional `audit_visual`. |
+| `render_diagram` | Warm daemon-backed render (direct fallback) to `.excalidraw`, tokenized `.svg` (standalone/animated), Light/Dark PNGs, optional `include_images` base64 PNG blocks, `lang`/`labels`, and optional `audit_visual`. Answers with file paths (in a new temp folder unless you pass `out_dir`); add `include_svg` for the SVG text. |
 | `autofix_spec` | Iteratively auto-repair geometric lint warnings (tight boxes, overlaps, collisions) without Chromium. |
 | `diff_diagrams` | Diff two specs or architecture sources into a color-coded diff spec, structured summary, and Markdown report. |
 | `scan_repository` | Pure-Python repository scanner producing a Living Architecture Pack (`overview`, `module-deps`, `erd`, `ci-cd`, `infra`, `api`) and `ARCHITECTURE.md`. |
@@ -540,7 +541,7 @@ scripts/ve.py       CLI entrypoint & backward-compatible facade over modular pac
                     ve_lint.py (static & reading-path checks + structured Diagnostic), ve_metrics.py (canonical text metrics & diagram telemetry),
                     ve_render.py (render_spec, unified CLI incl. --config/--emit-dsl/--upgrade-dir/--interactive/--scan-html/--steps-apng/--steps-gif/--md-dialect, dual-page Playwright renderer),
                     ve_schema.py (JSON Schema validator for 102 element types, radial/grid/astar/og/link/tooltip & 13 WCAG palettes), ve_autolayout.py (compound cluster-aware DAG, dag-auto, radial & grid layouts),
-                    ve_config.py (`ve.config.json`/`.verc.json`), ve_dsl.py (compact `.ve` DSL & YAML loader), ve_upgrade.py (`--upgrade-dir` batch assessment & reports),
+                    ve_explain.py (`--explain`: one type, key or section of the reference), ve_config.py (`ve.config.json`/`.verc.json`), ve_dsl.py (compact `.ve` DSL & YAML loader), ve_upgrade.py (`--upgrade-dir` batch assessment & reports),
                     ve_extended.py (extended primitives: c4/k8s/cloudzone/uml/state/gantt/mindmap/bar/donut/brace/sticky/bubble/matrix/funnel/trace/sankey/wireframe),
                     ve_importers.py + ve_importers_infra.py + ve_importers_diagrams.py (13+1 importers: 9 Mermaid types, Compose/SQL/K8s/GHA/Prisma/OpenAPI/Terraform/OTel/Excalidraw/Draw.io/DOT/DBML),
                     ve_autofix.py (Auto-Fix v2 structured Diagnostic repair), ve_daemon.py (warm Playwright daemon),
