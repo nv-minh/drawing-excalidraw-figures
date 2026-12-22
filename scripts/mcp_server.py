@@ -2170,7 +2170,7 @@ Reader, scope, look or a key number unclear → one round of ≤3 questions, eac
 ## 9-Line Pre-Render Checklist
 1. Every arrow carries a real fact; drop empty replies.
 2. No unrequested actors unless needed by a step.
-3. Tallest column ≤ 7 rows; width ≤ 780u (`article`) or use `wide`/`docs`.
+3. Tallest column ≤ 7 rows; width ≤ 700u (`article`) or use `wide`/`docs`.
 4. Decisions: 1 outgoing edge per side; targets on those sides.
 5. Keep ≥48–60u corridors between blocks sharing parallel wires.
 6. Free labels on straight segments, ≥12u clear of frames/lifelines/axes.

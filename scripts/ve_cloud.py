@@ -1194,7 +1194,7 @@ def _tile_icon(pid: str, icon: str | None, cx: float, cy: float, d: float, c: st
             line = VC._giai_icon(name, 'vector', nap)
     if line:
         raw, _, _ = VC._scale_vector_icon(VC.unframed_icon(line), cx - d * .36, cy - d * .36, d * .72, d * .72,
-                                          c, c, ctx['mau'], ctx['nen'])
+                                          c, VC._safe_fill(c, 'soft'), ctx['mau'], ctx['nen'])
         return [{'t': 'raw', 'elements': raw}]
     return [{**g, 'fillStyle': 'solid'} if g.get('fill') else g
             for g in _draw_service_glyph(pid, glyph or 'cpu', cx - d * .5, cy - d * .5, d, d, c)]
@@ -1206,15 +1206,16 @@ def _hatch_tile(e: dict, ctx: dict, *, pid: str, label: str, icon: str | None, g
     x, y = float(e['x']), float(e['y'])
     w, h = float(e.get('w', 64)), float(e.get('h', 64))
     c = e.get('color', 'l4')
+    tint = VC._safe_fill(c, 'soft')
     style = e.get('iconStyle', ctx.get('icon_style', 'vector'))
     solid = e.get('fillStyle') == 'solid'
     box = {'t': 'box', 'x': x, 'y': y, 'w': w, 'h': h, 'sharp': True, 'color': c}
     out: list[dict] = []
     if not solid:
-        out.append({**box, 'id': f'{pid}~gly~hatch', 'fill': VC._safe_fill(c, 'l4'), 'fillStyle': e.get('fillStyle', 'cross-hatch'),
+        out.append({**box, 'id': f'{pid}~gly~hatch', 'fill': tint, 'fillStyle': e.get('fillStyle', 'cross-hatch'),
                     'weight': 1.25, 'opacity': 42, '_hatch': 'tile', '_no_accent': True})
     out.append({**box, 'id': f'{pid}~body', 'weight': e.get('weight', 2), 'dashed': e.get('dashed'),
-                **({'fill': e.get('fill', c), 'fillStyle': 'solid'} if solid else {})})
+                **({'fill': e.get('fill', tint), 'fillStyle': 'solid'} if solid else {})})
     anc = {'t': 'anchor', 'id': pid, 'x': x, 'y': y, 'w': w, 'h': h}
     out.append(anc)
     if style != 'none':

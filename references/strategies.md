@@ -69,7 +69,7 @@ Two kinds at once (e.g., incident caused by vulnerability): draw the primary que
 ### `architecture`
 - **Question:** which parts exist, and which path does a request/event take?
 - **Set:** 1 overview (`25`, `31`, `32`, `34`) + optional zoom (`callout` or second figure).
-- **Mandatory:** ≤7 clusters; active path in `hot` or numbered `step`s, off-path `muted`; every tech component uses its semantic shape + logo (`node` `preset` or a family macro); show real payload/key examples (`aZ3k9Qx → https://...`), never bare `k → v`.
+- **Mandatory:** ≤7 clusters; active path in `hot` or numbered `step`s, off-path `muted`; every tech component uses its semantic shape + logo (`node` `preset` or a family macro); show the real payloads and keys the source gives (`aZ3k9Qx → https://...`), never bare `k → v` and never invented ones.
 - **Pitfall:** drawing every service the company owns instead of only what serves the claim.
 
 ### `mechanism`
@@ -110,7 +110,7 @@ Two kinds at once (e.g., incident caused by vulnerability): draw the primary que
 
 ## Medium and Targets
 
-- **A document, README, lesson, report or wiki page (`--target article`, 666px, the default):** the figure sits in a column of text. Stay ≤780u wide and ≤1 screen tall (900px).
+- **A document, README, lesson, report or wiki page (`--target article`, 666px, the default):** the figure sits in a column of text. Stay ≤700u wide and ≤1 screen tall (900px); a template copied for it may carry `"target": "docs"`: drop that key.
 - **A page as wide as the figure (`--target docs`, 1040px):** design doc or architecture page without a side column. Stay ≤1200u wide; ask only if the user named neither.
 - **Slides (`--target slide` 1180×680, `--style clean --transparent --scale 2`):** 1 figure/slide, numbered regions ① ② ③, consistent accent meanings and slide headers (`Hình 1 của 2`), check `-dark.png` for dark decks; bundle handouts with `--page deck.pdf`.
 - **Wide wiki (`--target wide` 1200px or `--col 1100`):** never use `--col` to hide small text meant for a 666px column.

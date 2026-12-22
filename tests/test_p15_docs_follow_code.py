@@ -29,7 +29,7 @@ COUNTS = {
     'vector icons': (len(json.loads((ROOT / 'assets' / 'icons.json').read_text(encoding='utf-8'))), r'(?:(?:hand-drawn|theme-aware|vector) )*icons?\b(?! librar)'),
     'shape families': (len({p[0] for p in VC.PRESETS.values()} - {'person'} | {'stack'}),      # `stack` is what replicas draw
                        r'(?:(?:semantic|technical|hand-drawn|unmistakable|silhouette|shape|cloud|&) )*(?:families|family macros|họ hình|nhóm hình)\b(?!(?: khối)?(?: kỹ thuật)? (?:lõi|cốt lõi|mở rộng|hạ tầng))'),
-    'templates': (len(TEMPLATES), r'(?:built-in )?(?:templates?|figure types|mẫu)\b'),
+    'templates': (len(TEMPLATES), r'(?:(?:built-in|runnable) )?(?:templates?|figure types|mẫu)\b'),
     'element types': (len(TYPES), r'(?:element types|loại phần tử)\b'),
     'styles': (len(ve.STYLE_PRESETS), r'(?:(?:visual|rendering) )*(?:styles?|phong cách)\b'),
     'palettes': (len(VS.PALETTES), r'(?:(?:built-in|WCAG) )*(?:palettes?|bảng màu)\b'),

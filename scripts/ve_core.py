@@ -37,6 +37,7 @@ import ve_extended as VEXT  # noqa: E402
 import ve_fs_guard as VFS  # noqa: E402
 import ve_isometric as VISO  # noqa: E402
 import ve_layout as VLAY  # noqa: E402
+import ve_metrics as VM  # noqa: E402
 import ve_schema as VS  # noqa: E402
 import ve_svg_sanitize as VSAN  # noqa: E402
 
@@ -936,8 +937,6 @@ def _mau_nhan(e, mac_dinh='soft'):
     """Label color for a macro whose label sits in a ghost box over the macro's own fill (db, pipe,
     cloud, doc). The ghost box has no background, so the TINT_TEXT_FAILS pass never sees the tint:
     an l4 `db` filled l4 kept l4 text at 2.58:1 in dark ."""
-    if e.get('textColor'):
-        return resolve_color_token(e['textColor'])
     c = resolve_color_token(e.get('color', 'ink'))
     f = resolve_color_token(e.get('fill', mac_dinh))
     if f and e.get('fillStyle', 'solid') == 'solid' and c in MAU and \
@@ -2542,7 +2541,7 @@ def m_cloud(e):
         out.extend(VC._place_badge(e, pid, x + w * 0.84, y + h * 0.78, d, c, _vc_ctx()))
     if e.get('text'):
         out.append(_khung({'x': x + w * .15, 'y': y + h * .3, 'w': w * .7, 'h': h * .5, 'text': e['text'],
-                           'size': e.get('size', 17), 'color': _mau_nhan(e)}))
+                           'size': e.get('size', 17), 'color': e.get('textColor') or _mau_nhan(e)}))
     return out
 
 
@@ -2559,7 +2558,7 @@ def m_doc(e):
         out.extend(VC._place_badge(e, pid, x + w - 4, y + h - 4, d, c, _vc_ctx()))
     if e.get('text'):
         out.append(_khung({'x': x, 'y': y + k * 0.6, 'w': w, 'h': h - k * 0.6, 'text': e['text'],
-                           'size': e.get('size', 16), 'color': _mau_nhan(e)}))
+                           'size': e.get('size', 16), 'color': e.get('textColor') or _mau_nhan(e)}))
     return out
 
 
@@ -2979,18 +2978,44 @@ def _kiem_goc(e, i):
 
 
 def _with_sub_line(e, left=0):
-    """A plain shape whose `sub` is a smaller grey line under the label, the two centered together, `left` units in."""
-    size = e.get('size', 20)
-    sub_size = max(12, size - 4)
-    label_h, sub_h = (round((str(txt).count('\n') + 1) * s * 1.35) for txt, s in ((e['text'], size), (e['sub'], sub_size)))
-    x, w, top, end = e['x'] + 4 + left, e['w'] - 8 - left, e['y'] + 2, e['y'] + e['h'] - 2
-    start = e['y'] + (e['h'] - label_h - sub_h) / 2
-    room = 2 * (end - start - label_h) - sub_h          # ghost boxes reach the border, so overlong text is still reported
-    return [{k: v for k, v in e.items() if k not in ('text', 'sub', 'subColor')},
-            _khung({'x': x, 'y': top, 'w': w, 'h': 2 * (start - top) + label_h, 'text': e['text'], 'size': size,
-                    'color': e.get('textColor') or _mau_nhan(e, None)}),
-            _khung({'x': x, 'y': end - room, 'w': w, 'h': room, 'text': e['sub'], 'size': sub_size,
-                    'color': e.get('subColor', 'muted')})]
+    """A plain shape whose `sub` is a smaller grey line under the label, the two placed as one block, `left` units in.
+
+    Lines are broken here and not by Excalidraw, because the `sub` starts where the label ends. `_need` is the size
+    that holds the block when the shape does not: a higher box, or a round shape around the unbroken lines.
+    """
+    pid = e.get('id') or f"{e['t']}@{e['x']},{e['y']}"
+    sizes = (e.get('size', 20), max(12, e.get('size', 20) - 4))
+    written = texts = [str(e['text']), str(e['sub'])]
+
+    def size_of(texts):
+        return max(map(_sub_line_width, texts, sizes)), sum(map(VM.est_text_height, texts, sizes))
+
+    def room(high):             # width of the shape at the edge of a block of this height
+        off = min(1, high / e['h'])
+        return (e['w'] - left) * {'ellipse': math.sqrt(1 - off * off), 'diamond': 1 - off}.get(e['t'], 1)
+
+    for _ in range(3):          # a broken line makes the block higher, and a round shape is narrower there
+        texts = [VEXT._wrap_text(txt, room(size_of(texts)[1]) - 18, s, _sub_line_width) for txt, s in zip(texts, sizes)]
+    wide, high = size_of(texts)
+    label_h = VM.est_text_height(texts[0], sizes[0])
+    pad = e['h'] * {'ellipse': .15, 'diamond': .25}.get(e['t'], 0) + 5
+    start = {'top': pad, 'bottom': e['h'] - pad - high}.get(e.get('valign'), (e['h'] - high) / 2)
+    ghosts = [_khung({'x': e['x'] + left, 'y': e['y'] + y - 6, 'w': e['w'] - left, 'h': h + 12, 'text': txt, 'size': s, 'color': c},
+                     id=f'{pid}~{part}', align=e.get('align', 'center'))
+              for part, y, h, txt, s, c in (
+                  ('lab', start, label_h, texts[0], sizes[0], e.get('textColor') or _mau_nhan(e, None)),
+                  ('sub', start + label_h, high - label_h, texts[1], sizes[1], e.get('subColor', 'muted')))]
+    base = {k: v for k, v in e.items() if k not in ('text', 'sub', 'subColor')} | {'id': pid}
+    if wide > room(high - 6) - 10 or high > e['h'] - 2:
+        k, more = {'ellipse': (1.42, 20), 'diamond': (2, 24)}.get(e['t'], (1, 14))
+        wide, high = size_of(texts if e['t'] == 'box' else written)
+        base['_need'] = (max(e['w'], math.ceil(k * wide + more + left)), max(e['h'], math.ceil(k * high + more)))
+    return [base, *ghosts]
+
+
+def _sub_line_width(txt, size):
+    """Width of the text as drawn: the hand-drawn font runs about 5% wider than the table says."""
+    return VM.est_text_width(txt, size) * 1.08
 
 
 def _box_co_icon(e):
@@ -3209,7 +3234,7 @@ _AUTO_ID_PREFIXES = (
     'c4@', 'k8s@', 'uml@', 'state@', 'sticky@', 'bubble@', 'brace@',
     'gantt@', 'mindmap@', 'bar@', 'donut@', 'cloudzone@', 'cloudsvc@',
     'matrix@', 'funnel@', 'trace@', 'sankey@', 'wireframe@',
-    'hex@', 'oct@', 'para@', 'trap@', 'chev@', 'pill@', 'cyl@', 'bnr@',
+    'hex@', 'oct@', 'para@', 'trap@', 'chev@', 'pill@', 'cyl@', 'bnr@', 'box@', 'ellipse@', 'diamond@',
     'isostack@', 'actor@', 'cmp@',
     'ctxw@', 'pkt@', 'radar@', 'ds@', 'isoscene@',
 )
@@ -3948,7 +3973,7 @@ def role_category(e: dict) -> tuple[str, str | None] | None:
 def role_hues(els: list[dict]) -> dict[str, tuple[str, str]]:
     """`{category: (label, hue)}` in order of appearance: the author's hue, else the usual one, else the next unused one.
 
-    A red or amber set by hand on one member marks that member, not its whole category.
+    A red, amber or grey set by hand on one member marks that member, not its whole category.
     """
     label: dict[str, str] = {}
     usual: dict[str, str | None] = {}
@@ -3962,9 +3987,10 @@ def role_hues(els: list[dict]) -> dict[str, tuple[str, str]]:
             members.setdefault(key, []).append(resolve_color_token(e['color']) if e.get('color') else None)
     hues: dict[str, str] = {}
     for key, own in members.items():
-        own = [c for c in own if c and (None not in own or c not in ('err', 'warn'))]
-        if own:
-            hues[key] = own[0]
+        unmarked = [c for c in own if c not in ('err', 'warn', 'muted')]
+        hue = next(filter(None, unmarked), None) if unmarked else own[0]
+        if hue:
+            hues[key] = hue
     for key, hue in usual.items():
         if hue and key not in hues and hue not in hues.values():
             hues[key] = hue
@@ -3975,9 +4001,14 @@ def role_hues(els: list[dict]) -> dict[str, tuple[str, str]]:
     return {key: (label[key], hues[key]) for key in label}
 
 
+def _own_elements(els: list) -> list[dict]:
+    """The elements of the figure itself: what `extends` brought in dimmed is grey here, so it has no hue."""
+    return list(_iter_spec_dicts([e for e in els if not (isinstance(e, dict) and e.get('_dim_base'))]))
+
+
 def _apply_role_colors(els: list, *, hatch: bool) -> list:
     """Give shapes, zones and arrows the colours of colorMode `role`. Every key the author wrote wins."""
-    flat = [e for e in _iter_spec_dicts(els) if not e.get('_dim_base')]
+    flat = _own_elements(els)
     hues = role_hues(flat)
     taken = {hue for _, hue in hues.values()}
     pool = sorted(ROLE_HUES, key=lambda h: h in taken)
@@ -4021,7 +4052,7 @@ def _apply_role_colors(els: list, *, hatch: bool) -> list:
                 elif not hatch:
                     look.update(dashed=True, sharp=e.get('dashed', True))
             if hatch:
-                look['fill'] = zone_hue[id(e)] if is_leaf(e) else None
+                look['fill'] = VC._safe_fill(zone_hue[id(e)], 'soft') if is_leaf(e) else None
             return {**look, **e}
         if t in ('arrow', 'fanout', 'fanin', 'trunk'):
             return e if any(k in e for k in ('color', 'edgeKind', 'traffic')) else {'color': 'l2', **e}
@@ -4041,11 +4072,10 @@ def _apply_role_colors(els: list, *, hatch: bool) -> list:
 
 def _role_legend_items(els: list) -> list[tuple[dict, tuple]]:
     """`(legend item, dedupe key)` per hue that stands for a category; empty when a legend would explain nothing."""
-    flat = list(_iter_spec_dicts(els))
     labels: dict[str, list[str]] = {}
-    for label, hue in role_hues(flat).values():
+    for label, hue in role_hues(_own_elements(els)).values():
         labels.setdefault(hue, []).append(label)
-    if len(labels) < 2 or any(e.get('t') == 'legend' for e in flat):
+    if len(labels) < 2 or any(e.get('t') == 'legend' for e in _iter_spec_dicts(els)):
         return []
     return [({'kind': 'box', 'color': hue, 'fill': hue if hue in ACCENT else 'soft', 'text': ', '.join(names)}, ('c', hue))
             for hue, names in labels.items()]
@@ -4813,7 +4843,8 @@ def dung(spec_els, *, ctx: RenderContext | None = None):
                     hatched.add(o['id'])
                     grps = grps or [f"grp_{o['id']}"]
                     o['groupIds'] = grps
-                    out.append(_attach_ve_meta(_paper_under(o), ve_id, link=el_link, tooltip=el_tooltip))
+                    if e['_hatch'] == 'tile' or o['opacity'] >= 100:         # a translucent shape shows what it covers
+                        out.append(_attach_ve_meta(_paper_under(o), ve_id, link=el_link, tooltip=el_tooltip))
                     if e['_hatch'] == 'tile':
                         o.update(backgroundColor=c, strokeColor='transparent')
                 if o['fillStyle'] in ('hachure', 'cross-hatch') and e.get('fill') and not e.get('ghost'):
@@ -4883,7 +4914,7 @@ def dung(spec_els, *, ctx: RenderContext | None = None):
                     o['points'].append([0, 0])
                     o['backgroundColor'] = nen(e.get('fill'))
                     o['fillStyle'] = e.get('fillStyle', 'solid')
-                    if e.get('_hatch'):
+                    if e.get('_hatch') and o['opacity'] >= 100:
                         grps = grps or [f"grp_{o['id']}"]
                         o['groupIds'] = grps
                         out.append(_attach_ve_meta(_paper_under(o), ve_id, link=el_link, tooltip=el_tooltip))

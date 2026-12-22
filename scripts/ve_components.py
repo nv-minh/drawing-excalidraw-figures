@@ -494,7 +494,7 @@ def m_db(e, ctx):
     elif kind in ('doc', 'kv', 'blob'):
         g = {'doc': '{ }', 'kv': 'k → v', 'blob': '▲ ◆ ●'}[kind]
         out.append(ctx['khung']({'x': x, 'y': by0, 'w': w, 'h': bh, 'text': g, 'size': 15,
-                                 'color': ctx['mau_nhan'](e)}))
+                                 'color': e.get('textColor') or ctx['mau_nhan'](e)}))
 
     d = min(30, max(22, round(min(w, h) * 0.32)))
     out.extend(_place_badge(e, pid, x + w - 4, y + h - ry - 4, d, c, ctx))

@@ -1125,37 +1125,56 @@ def _measure_content_and_balance(
     return (bbox, whitespace_ratio, content_coverage, balance_x, balance_y, fg_pixels)
 
 
+HACHURE_RUN = 22        # CSS px: at that angle it rises further than a line of text is high, so no letter has such a stroke
+
+
 def _hachure_probes(row: int, scale: int) -> list[tuple[list[tuple[int, ...]], ...]]:
-    """Where a hachure stroke through a pixel goes on: byte offsets every 3 CSS px, three pixels across, both ways.
+    """Where a hachure stroke through a pixel goes on: byte offsets for every CSS px, three pixels across, both ways.
 
     Excalidraw draws hachure 49 degrees up to the right, and adds the normal to it for cross-hatch.
     """
-    probes = []
-    for dx, dy in ((0.656, -0.755), (0.755, 0.656)):
-        probes.append(tuple([
-            tuple(round(way * t * dx - k * dy) * 3 + round(way * t * dy + k * dx) * row for k in (0, -scale, scale))
-            for t in range(3 * scale, 13 * scale, 3 * scale)
-        ] for way in (1, -1)))
-    return probes
+    return [tuple([
+        tuple(round(way * t * dx - k * dy) * 3 + round(way * t * dy + k * dx) * row for k in (0, -scale, scale))
+        for t in range(scale, scale * (HACHURE_RUN + 1), scale)
+    ] for way in (1, -1)) for dx, dy in ((0.656, -0.755), (0.755, 0.656))]
 
 
-def _on_hachure(rgb: bytearray, i: int, delta: tuple[int, int, int], strength: int, bg: tuple[int, int, int], probes) -> bool:
-    """True when the stroke at byte `i` runs on for 9 CSS px at a hachure angle, about as strong all along."""
+def _hachure_run(rgb: bytearray, i: int, delta: tuple[int, int, int], bg: tuple[int, int, int], probes) -> int:
+    """How many CSS px the stroke at byte `i` runs on at a hachure angle, at most `HACHURE_RUN` each way.
+
+    Such strokes are drawn by hand and thinner than a pixel: one may fade to a fifth, and be missing for a pixel.
+    """
     c = max(range(3), key=lambda k: abs(delta[k]))
-    weak, strong = strength * 0.4, strength * 2.5
-    if delta[c] < 0:
-        weak, strong = -strong, -weak
-    low, high, end = bg[c] + weak, bg[c] + strong, len(rgb)
+    low, high = sorted((bg[c] + delta[c] * 0.2, bg[c] + delta[c] * 2.5))
+    at, end, best = i + c, len(rgb), 0
     for both_ways in probes:
-        reach = 0
+        run = 0
         for steps in both_ways:
+            missed = 0
             for across in steps:
-                if not any(0 <= i + o + c < end and low <= rgb[i + o + c] <= high for o in across):
+                if any(0 <= at + o < end and low <= rgb[at + o] <= high for o in across):
+                    run, missed = run + 1, 0
+                elif missed:
                     break
-                reach += 1
-        if reach >= 3:
-            return True
-    return False
+                else:
+                    missed = 1
+        best = max(best, run)
+        if best >= HACHURE_RUN:
+            break
+    return best
+
+
+def _without_hachure(pale: list[tuple[float, tuple[int, ...], int]]) -> list[float]:
+    """Contrast of the pale samples `(contrast, hue, run)` that are no hatching.
+
+    A stroke that runs on is hatching. When a fifth of the strokes of one hue do, it is the hue of a hatched fill, and
+    its shorter strokes, at a corner or beside a letter, are hatching too. Of the strokes of letters one in fifty does.
+    """
+    strokes: dict[tuple[int, ...], list[bool]] = {}
+    for _, hue, run in pale:
+        strokes.setdefault(hue, []).append(run >= HACHURE_RUN)
+    fills = {hue for hue, long in strokes.items() if 5 * sum(long) >= len(long)}
+    return [contrast for contrast, hue, run in pale if run < (9 if hue in fills else HACHURE_RUN)]
 
 
 def _sample_wcag_contrast(
@@ -1203,6 +1222,7 @@ def _sample_wcag_contrast(
     inner_y1 = min(h - 1 - pad_d, frame.bot_b - frame.corner_pad if frame.framed else h - 1 - pad_d, by1)
 
     ratios: list[float] = []
+    pale: list[tuple[float, tuple[int, ...], int]] = []
 
     if inner_x1 >= inner_x0 and inner_y1 >= inner_y0:
         nbrs = (
@@ -1372,14 +1392,19 @@ def _sample_wcag_contrast(
                     lc = 0.2126 * srgb[r] + 0.7152 * srgb[g] + 0.0722 * srgb[b]
                     lb = 0.2126 * srgb[bgr] + 0.7152 * srgb[bgg] + 0.0722 * srgb[bgb]
                     cr = (lc + 0.05) / (lb + 0.05) if lc >= lb else (lb + 0.05) / (lc + 0.05)
-                    # The strokes of a hatched fill are pale on purpose and are no text
-                    if cr < 3.0 and _on_hachure(rgb, i, (r - bgr, g - bgg, b - bgb), cdiff, (bgr, bgg, bgb), slants):
-                        continue
                     if cr > best_cr:
                         best_cr = cr
+                        best_delta, best_bg = (r - bgr, g - bgg, b - bgb), (bgr, bgg, bgb)
 
-                if best_cr > 0.0:
+                if best_cr >= 3.0:
                     ratios.append(best_cr)
+                elif best_cr > 0.0:
+                    top = max(map(abs, best_delta))
+                    pale.append((best_cr, tuple(round(4 * v / top) for v in best_delta),
+                                 _hachure_run(rgb, i, best_delta, best_bg, slants)))
+
+    # The strokes of a hatched fill are pale on purpose and are no text
+    ratios += _without_hachure(pale)
 
     # Fallback pass for solid-only shapes / small canvases where thin-stroke ridge detector had < 8 hits
     if len(ratios) < 8:

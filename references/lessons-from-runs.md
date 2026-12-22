@@ -8,7 +8,7 @@ Distilled from multi-model benchmark runs, blind fresh-eyes reviews, and real-wo
 2. No unrequested actors unless a named step needs a receiver (and list assumptions in hand-off).
 3. Tallest column ≤ 7 rows (otherwise use 2 columns in a lane or split into 2 figures).
 4. Each decision diamond: one outgoing edge per side (`left`/`bottom`/`right`), targets placed on those sides.
-5. Content spans ≤ 780 units (for default 666px article column).
+5. Content spans ≤ 700 units (for the default 666px article column): wider, and the size-13 line under a tile's name drops below 12px.
 6. Free labels sit on straight segments, ≥12u clear of frames, lifelines, and axes.
 7. ≤3 accents and `muted` frames, or one hue per category (`hatch`/`colorful`); `err` only on what is broken/failed.
 8. Every term and premise is explained in plain words, replaced, or on the reader's "surely knows" list.
@@ -40,7 +40,7 @@ Distilled from multi-model benchmark runs, blind fresh-eyes reviews, and real-wo
 17. **Use two columns inside one lane** rather than letting a diagram exceed one screen tall.
 18. **Keep labels off borders, lifelines, axes, and arrowheads:** sequence messages crossing multiple lifelines sit in the first gap; short labels fit one gap.
 19. **Enter `db`/`gateway`/`rack`/`person` from top or sides** when they have a below-label so arrows never strike the text.
-20. **Plan width for the reported size (≤780u)** and keep ≥45u between a `note` and its target, ≥48–60u between stacked or adjacent blocks when connectors pass between them (`rankGap >= 112`, `nodeGap >= 60`, relative `gap >= 64–80`), `weight: 2` on short arrows, and stop plot thresholds at `x + w`.
+20. **Plan width for the reported size (≤720u)** and keep ≥45u between a `note` and its target, ≥48–60u between stacked or adjacent blocks when connectors pass between them (`rankGap >= 112`, `nodeGap >= 60`, relative `gap >= 64–80`), `weight: 2` on short arrows, and stop plot thresholds at `x + w`.
 21. **Separate converging ports & parallel channels** with `fromAt`/`toAt` (always paired with `fromSide`/`toSide`), `shift`, `route: "astar"`, or `autoSpread` / `fanin` / `fanout` so concurrent lines never stack on top of each other.
 
 ### Iteration & Stopping
