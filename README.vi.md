@@ -262,11 +262,34 @@ Các hình dưới đây do chính code hiện tại vẽ ra (`python3 scripts/b
 </tr>
 </table>
 
+### Mẫu có sẵn
+
+Mẫu nào trong 58 mẫu ở `examples/` cũng vẽ được theo cả hai kiểu, ví dụ `python3 scripts/ve.py examples/45-aws-serverless-ecommerce.json --style hatch`. Mẫu nào tự đặt bảng màu, bề mặt hoặc màu riêng thì vẫn giữ nguyên các lựa chọn đó.
+
+<p align="center"><a href="docs/images/reference/templates-hatch-light.png"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/images/reference/templates-hatch-dark.png"><img src="docs/images/reference/templates-hatch-light.png" alt="Mười hai mẫu có sẵn trong kiểu hatch, kèm tên file" width="900"></picture></a></p>
+<p align="center"><a href="docs/images/reference/templates-colorful-light.png"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/images/reference/templates-colorful-dark.png"><img src="docs/images/reference/templates-colorful-light.png" alt="Cũng mười hai mẫu đó trong kiểu colorful" width="900"></picture></a></p>
+
+### Từ ghi chú thành hình
+
+Một agent dùng skill này vẽ hình dưới đây chỉ từ bốn câu ghi chú, trong lúc không có ai trả lời câu hỏi:
+
+> app gọi API thanh toán, API gọi sang cổng thanh toán bên ngoài. cổng hay timeout nên có thử lại vài lần. xong thì bắn sự kiện vào hàng đợi, bên gửi hoá đơn và bên kế toán cùng nghe. cuối ngày có job đối soát với cổng, lệch thì báo người trực.
+
+<p align="center"><a href="docs/images/reference/note-vi-light.png"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/images/reference/note-vi-dark.png"><img src="docs/images/reference/note-vi-light.png" alt="Luồng thanh toán vẽ từ ghi chú: gọi thanh toán, sau khi thanh toán xong, đối soát cuối ngày" width="900"></picture></a></p>
+
+Agent chỉ cần hai lượt vẽ. Nó giữ nguyên "thử lại vài lần" vì ghi chú không cho con số. Tin nhắn gửi kèm hình nói rõ những chỗ agent tự giả định, và liệt kê những điều ghi chú còn bỏ ngỏ, chẳng hạn thử lại có thể trừ tiền khách hai lần không.
+
 ### Hình khối
 
 Chữ ghi trên mỗi hình chính là giá trị `"t"`. `"fillStyle"` nhận `hachure` (gạch chéo), `cross-hatch` (gạch đan) hoặc `solid` (nền đặc), dùng được cho mọi hình có nền, ở mọi phong cách.
 
 <p align="center"><a href="docs/images/reference/shapes-light.png"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/images/reference/shapes-dark.png"><img src="docs/images/reference/shapes-light.png" alt="Bốn mươi loại khối trong kiểu hatch và ba kiểu tô nền" width="900"></picture></a></p>
+
+### Mũi tên
+
+Mũi tên cần `"from"` và `"to"`. Chữ dưới mỗi hình là phần bạn ghi thêm để có kiểu đó. `python3 scripts/ve.py --explain arrow` in ra các khoá còn lại.
+
+<p align="center"><a href="docs/images/reference/arrows-light.png"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/images/reference/arrows-dark.png"><img src="docs/images/reference/arrows-light.png" alt="Kiểu đường và nhãn, chín loại edgeKind, mười hai kiểu route, mười lăm đầu mũi tên, và các phần tử fanout, fanin, trunk, pair" width="900"></picture></a></p>
 
 ### Màu theo vai trò
 
@@ -294,6 +317,16 @@ Icon là nét vẽ cùng màu với ô. Thêm `"iconStyle": "brand"` cho một n
 <p align="center"><a href="docs/images/reference/presets-4-light.png"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/images/reference/presets-4-dark.png"><img src="docs/images/reference/presets-4-light.png" alt="Preset cho dịch vụ AWS, Google Cloud và Azure" width="900"></picture></a></p>
 
 </details>
+
+### Hai phiên bản, và vẽ từng bước
+
+`python3 scripts/ve.py --diff cu.json moi.json` tô màu phần được thêm, bị bỏ hoặc bị sửa, phần còn lại để xám.
+
+<p align="center"><a href="docs/images/reference/diff-light.png"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/images/reference/diff-dark.png"><img src="docs/images/reference/diff-light.png" alt="Một hệ thống nhỏ so với phiên bản kế tiếp: thêm một phần, bỏ một phần, sửa một phần, còn lại màu xám" width="900"></picture></a></p>
+
+Ghi `"step"` cho các phần tử rồi chạy `--steps --steps-dim` để có mỗi bước một trang. Phần chưa tới thì màu xám, và mỗi khối giữ nguyên màu từ trang này sang trang khác.
+
+<p align="center"><a href="docs/images/reference/steps-light.png"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/images/reference/steps-dark.png"><img src="docs/images/reference/steps-light.png" alt="Cũng hệ thống nhỏ đó, kể trong ba trang" width="900"></picture></a></p>
 
 ### Live Studio
 

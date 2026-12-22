@@ -262,11 +262,34 @@ Set `"style"` in the spec or `--style <name>`. `hatch` and `colorful` bring thei
 </tr>
 </table>
 
+### Ready templates
+
+Each of the 58 templates in `examples/` takes either style, for example `python3 scripts/ve.py examples/45-aws-serverless-ecommerce.json --style hatch`. A template that sets its own palette, surface or colors keeps them.
+
+<p align="center"><a href="docs/images/reference/templates-hatch-light.png"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/images/reference/templates-hatch-dark.png"><img src="docs/images/reference/templates-hatch-light.png" alt="Twelve ready templates in the hatch style, with their file names" width="900"></picture></a></p>
+<p align="center"><a href="docs/images/reference/templates-colorful-light.png"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/images/reference/templates-colorful-dark.png"><img src="docs/images/reference/templates-colorful-light.png" alt="The same twelve templates in the colorful style" width="900"></picture></a></p>
+
+### From a note to a figure
+
+An agent drew this figure with the skill from four sentences, while nobody was there to answer questions (note and labels translated from Vietnamese):
+
+> app calls the payment API, the API calls an external payment gateway. the gateway often times out, so there are a few retries. once that is done it sends an event to a queue, and both invoicing and accounting listen. at the end of the day a job reconciles with the gateway, and a mismatch alerts the on-call person.
+
+<p align="center"><a href="docs/images/reference/note-en-light.png"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/images/reference/note-en-dark.png"><img src="docs/images/reference/note-en-light.png" alt="The payment flow drawn from the note: take the payment, after the payment, end-of-day reconciliation" width="900"></picture></a></p>
+
+It took two renders. "A few retries" stayed as it is, because the note gives no number. The message that came with the figure said what the agent had assumed, and listed what the note leaves open, such as whether a retry can charge the customer twice.
+
 ### Shapes
 
 The word on each shape is its `"t"`. `"fillStyle"` is `hachure`, `cross-hatch` or `solid`, on any filled shape and in any style.
 
 <p align="center"><a href="docs/images/reference/shapes-light.png"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/images/reference/shapes-dark.png"><img src="docs/images/reference/shapes-light.png" alt="Forty block types in the hatch style, and the three fill styles" width="900"></picture></a></p>
+
+### Arrows
+
+An arrow needs `"from"` and `"to"`. The words under each picture are what you add to get it. `python3 scripts/ve.py --explain arrow` prints the other keys.
+
+<p align="center"><a href="docs/images/reference/arrows-light.png"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/images/reference/arrows-dark.png"><img src="docs/images/reference/arrows-light.png" alt="Lines and labels, nine edge kinds, twelve routes, fifteen arrowheads, and the elements fanout, fanin, trunk and pair" width="900"></picture></a></p>
 
 ### Colors by role
 
@@ -294,6 +317,16 @@ An icon is a line drawing in the hue of its tile. `"iconStyle": "brand"`, on one
 <p align="center"><a href="docs/images/reference/presets-4-light.png"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/images/reference/presets-4-dark.png"><img src="docs/images/reference/presets-4-light.png" alt="Presets for AWS, Google Cloud and Azure services" width="900"></picture></a></p>
 
 </details>
+
+### Two versions, and step by step
+
+`python3 scripts/ve.py --diff old.json new.json` colors what was added, removed or modified, and leaves the rest grey.
+
+<p align="center"><a href="docs/images/reference/diff-light.png"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/images/reference/diff-dark.png"><img src="docs/images/reference/diff-light.png" alt="A small system against its next version: one part added, one removed, one modified, the rest grey" width="900"></picture></a></p>
+
+`"step"` on the elements and `--steps --steps-dim` make one slide per step. What is still to come is grey, and a shape keeps its color from slide to slide.
+
+<p align="center"><a href="docs/images/reference/steps-light.png"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/images/reference/steps-dark.png"><img src="docs/images/reference/steps-light.png" alt="The same small system told in three slides" width="900"></picture></a></p>
 
 ### Live Studio
 
