@@ -11,6 +11,10 @@ Playwright Chromium session and writes compact, theme-audited SVGs into:
 
     docs/images/interactive/<slug>-<style>.svg
 
+It also draws the figures of the two colorful looks that open the page:
+
+    docs/images/hero/<name>.svg
+
 Usage:
     python3 scripts/build_gallery_demos.py
     python3 scripts/build_gallery_demos.py --out docs/images/interactive
@@ -32,11 +36,13 @@ for _p in (str(SCRIPTS_DIR), str(ENGINE_DIR)):
     if _p not in sys.path:
         sys.path.insert(0, _p)
 
+import build_reference_sheets as REF  # noqa: E402
 import theme as T  # noqa: E402
 import ve  # noqa: E402
 import ve_render  # noqa: E402
 
 OUT_DIR = ROOT / 'docs' / 'images' / 'interactive'
+HERO_DIR = ROOT / 'docs' / 'images' / 'hero'
 STYLES: tuple[str, ...] = tuple(ve.STYLE_PRESETS)
 
 DEMOS: tuple[dict[str, str], ...] = (
@@ -204,6 +210,20 @@ def build_all(
     return results
 
 
+def build_hero(out_dir: pathlib.Path = HERO_DIR) -> None:
+    """The figure from a note, in both languages, and a template in `colorful`."""
+    states = json.loads((ROOT / 'examples' / '23-composite-state.json').read_text(encoding='utf-8'))
+    specs = {'note-vi': REF.from_note('vi'), 'note-en': REF.from_note('en'), 'payment-states': {**states, 'style': 'colorful'}}
+    with tempfile.TemporaryDirectory(prefix='ve-hero-') as tmp:
+        files = [pathlib.Path(tmp) / f'{name}.json' for name in specs]
+        for file, spec in zip(files, specs.values(), strict=True):
+            file.write_text(json.dumps(spec, ensure_ascii=False), encoding='utf-8')
+        if ve.main([*map(str, files), '--svg-only', '--out', tmp]):
+            raise SystemExit('a figure for the top of the page does not compile')
+        for file in files:
+            (out_dir / f'{file.stem}.svg').write_text(compact_svg(file.with_suffix('.svg').read_text(encoding='utf-8')), encoding='utf-8')
+
+
 def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(description='Generate interactive gallery showcase SVGs.')
     ap.add_argument('--out', type=pathlib.Path, default=OUT_DIR, help='Output directory for SVGs')
@@ -211,6 +231,8 @@ def main(argv: list[str] | None = None) -> int:
     args = ap.parse_args(argv)
 
     results = build_all(out_dir=args.out, strict=args.strict)
+    if args.out == OUT_DIR:
+        build_hero()
     total = sum(r['bytes'] for r in results)
     for r in results:
         kb = r['bytes'] / 1024
