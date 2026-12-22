@@ -812,6 +812,31 @@ def test_real_repo_light_dark_png_pairs_pass_visual_audit(stem):
     assert self_diff.diff_pct == 0.0
 
 
+@pytest.mark.parametrize('theme', ['light', 'dark'])
+@pytest.mark.parametrize('stem', ['22-swimlane', '24-er-crowfoot'])
+def test_faint_letters_are_not_mistaken_for_hatching(stem, theme, monkeypatch):
+    """A real figure without hatching, its ink washed out to about 1.4:1: the check still sees the strokes of its letters."""
+    img = decode_png(EXAMPLES_IMG_DIR / f'{stem}-{theme}.png')
+    r, g, b = audit_png(img).bg_rgb
+    wash = [bytes(round(p + (v - p) * .2) for v in range(256)) for p in (r, g, b)]
+    rgba = bytearray(img.rgba)
+    for k in range(3):
+        rgba[k::4] = rgba[k::4].translate(wash[k])
+    faint = audit_png(PngImage(img.width, img.height, rgba))
+    assert not faint.ok and faint.low_contrast_pct > 95
+    monkeypatch.setattr(qa, '_hachure_run', lambda *_: 0)          # the rule is off
+    assert faint.contrast_samples > .95 * audit_png(PngImage(img.width, img.height, rgba)).contrast_samples
+
+
+def test_real_hatched_figures_have_no_faint_strokes():
+    """Zones, tiles and blocks in the style `hatch`, with letters and icons on the hatching."""
+    ref = ROOT / 'docs' / 'images' / 'reference'
+    for name in ('hatch', 'roles'):
+        for theme in ('light', 'dark'):
+            res = audit_png(ref / f'{name}-{theme}.png')
+            assert res.ok and not res.warnings, f'{name}-{theme}: {res.low_contrast_pct}% {res.warnings}'
+
+
 @pytest.mark.slow
 def test_slow_chromium_render_01_request_flow_visual_audit(tmp_path):
     """End-to-end Chromium render of `examples/01-request-flow.json` passes `audit_diagram_pair` cleanly."""

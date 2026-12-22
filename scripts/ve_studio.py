@@ -563,7 +563,7 @@ def apply_item_patch(
                 raise ValueError(f"Invalid color token: '{val}'")
             item['color'] = norm_tok
             if follows:
-                item['fill'] = norm_tok if norm_tok in _VALID_FILL_TOKENS else 'soft'
+                item['fill'] = _vc.VC._safe_fill(norm_tok, 'soft')
         if 'color' not in updated_fields:
             updated_fields.append('color')
 
@@ -967,6 +967,7 @@ class StudioController:
                 self._palette_pick = VS.load_palette(self._resolve_palette_arg(palette), _vc.chet)
             except Loi:
                 pass
+        self._cli_picks = (self._style_pick, self._palette_pick)
 
         self._version = 0
         self._state: dict = {
@@ -1192,10 +1193,11 @@ class StudioController:
                     msg = str(exc)[2:] if isinstance(exc, Loi) and str(exc).startswith('✗ ') else str(exc)
                     load_err = f'failed to load {self._spec_path.name}: {msg}'
             elif spec is not None:
+                cli_style, cli_palette = self._cli_picks        # they count again once the spec names none
                 if spec.get('style') != self._spec.get('style'):            # written into the spec after it was picked
-                    self._style_pick = None
+                    self._style_pick = None if spec.get('style') else cli_style
                 if spec.get('palette') != self._spec.get('palette'):
-                    self._palette_pick = None
+                    self._palette_pick = None if spec.get('palette') else cli_palette
                 self._spec = copy.deepcopy(spec)
                 self._spec_text = (
                     spec_text
@@ -1357,7 +1359,8 @@ class StudioController:
         with self._lock:
             info = self._state['node_map'].get(item_id) or {}
             if isinstance(patch, dict) and patch.get('fillStyle') and 'fill' not in patch and not info.get('fillStyle'):
-                patch = {**patch, 'fill': patch.get('c') or patch.get('color') or info.get('c') or 'soft'}
+                stroke = patch.get('c') or patch.get('color') or info.get('c')
+                patch = {**patch, 'fill': _vc.VC._safe_fill(_COLOR_TOKEN_ALIASES.get(stroke, stroke), 'soft')}
             updated_spec, updated_fields = apply_item_patch(
                 self._spec, item_id, patch, libs=self._libs
             )
@@ -3967,8 +3970,8 @@ class _StudioHandler(BaseHTTPRequestHandler):
         if path == '/api/png':
             try:
                 png = ctrl.png(str(payload.get('theme', 'light')))
-            except ValueError as exc:
-                self._send_json(HTTPStatus.BAD_REQUEST, {'ok': False, 'errors': [str(exc)]})
+            except (ValueError, Loi) as exc:
+                self._send_json(HTTPStatus.BAD_REQUEST, {'ok': False, 'errors': [str(exc).removeprefix('✗ ')]})
                 return
             self._send_bytes(HTTPStatus.OK, 'image/png', png)
             return

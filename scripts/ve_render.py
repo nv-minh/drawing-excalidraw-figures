@@ -1262,7 +1262,10 @@ def _dry_run_job(job, ten, strict, json_records, *, stream=None):
             'errors': cung, 'warnings': nhac, 'outputs': {},
         })
     else:
-        print(f"{'✗' if not is_ok else '✓'} {ten}: {len(sk) + len(raw)} elements · validated (dry-run)", file=out_stream)
+        said = '✓', 'validated'
+        if not is_ok:
+            said = '✗', 'not valid' if cung else 'only reminders, which --strict counts as errors'
+        print(f"{said[0]} {ten}: {len(sk) + len(raw)} elements · {said[1]} (dry-run)", file=out_stream)
         for c in cung:
             print('  ✗', c, file=out_stream)
         for c in nhac:

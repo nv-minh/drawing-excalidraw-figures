@@ -1203,6 +1203,8 @@ def build_step_specs(
 
     # Resolve layout ONCE on the full diagram so all element coordinates are permanently frozen
     resolved_tagged = _freeze_layout_once(els, active_ctx)
+    if active_ctx.color_mode == 'role':         # a hue follows from the whole figure, not from the part a slide shows
+        resolved_tagged = _vc._apply_role_colors(resolved_tagged, hatch=active_ctx.surface == 'hatch')
     min_x, min_y, max_x, max_y = _measure_compiled_bounds(resolved_tagged, active_ctx)
 
     # Margin around full visual envelope so Excalidraw's real text/roughness bounds always stay inside

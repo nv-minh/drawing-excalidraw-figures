@@ -460,6 +460,16 @@ def _check_composite_and_primitive_boxes(
                 return ent, None
         return None, None
 
+    for ent in entries:             # a label with a `sub`: the size was worked out when the two were placed
+        el = ent.elem
+        shape = hinh.get(ent.resolved_id or f"{el.get('t')}@{el.get('x')},{el.get('y')}") or {}
+        if shape.get('_need'):
+            seen_targets.add((ent.entry_idx, None))
+            issues.append(_TightBoxIssue(
+                entry_idx=ent.entry_idx, target_id=ent.target_label, elem_type=ent.effective_type,
+                cur_w=float(shape['w']), cur_h=float(shape['h']), req_w=float(shape['_need'][0]), req_h=float(shape['_need'][1]),
+            ))
+
     for s in sk:
         stype = s.get('type')
         lab = s.get('label')

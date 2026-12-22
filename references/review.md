@@ -46,7 +46,7 @@ Answer in <the figure's language>, briefly: the four answers of Part A; then for
 
 **Acting on results:**
 - **Part A misses the Step 1 sentence / wrong order:** fix structure, badges, or joining arrows; gloss/replace unknown words; join or drop unrelated parts.
-- **Part B `BLOCKS FIGURE` items:** close all of them in one edit, each with one plain body-size line beside its step, or drop the non-essential step. **`BLOCKS AUTHOR` items:** ask the user for all of them in one message, or list them at hand-off; never invent an answer, and do not redraw for them. Reserve `BLOCKS` for real domain gaps/unverifiable numbers; standard diagram conventions belong in `DETAIL`.
+- **Part B `BLOCKS FIGURE` items:** close all of them in one edit, each with one plain body-size line beside its step, or drop the non-essential step. **`BLOCKS AUTHOR` items:** ask the user for all of them in one message, or list them at hand-off; never invent an answer, and do not redraw for them. An item only a fact can close that the source does not state is `BLOCKS AUTHOR`, whatever the reviewer called it. Reserve `BLOCKS` for real domain gaps/unverifiable numbers; standard diagram conventions belong in `DETAIL`.
 - **Splitting rule:** if round 2 still surfaces deeper `BLOCKS` layers ("the reason of the reason"), split into two figures rather than cramming tiny footnotes. For multi-figure decks, review all PNGs together in order and keep slide headers/accents/ranges consistent.
 - After any structural edit, use a **new** reviewer.
 

@@ -49,7 +49,7 @@ def _est_h(txt, sz=16, lh=1.35) -> float:
     return (str(txt).count('\n') + 1) * sz * lh
 
 
-def _wrap_text(txt: str, max_w: float, sz: float) -> str:
+def _wrap_text(txt: str, max_w: float, sz: float, width=_est_w) -> str:
     """Word-wrap `txt` cleanly to fit within `max_w` at font size `sz`, preserving explicit newlines."""
     if not txt:
         return ''
@@ -60,7 +60,7 @@ def _wrap_text(txt: str, max_w: float, sz: float) -> str:
         cur = ''
         for w in words:
             cand = f'{cur} {w}'.strip() if cur else w
-            if _est_w(cand, sz) <= max_w or not cur:
+            if width(cand, sz) <= max_w or not cur:
                 cur = cand
             else:
                 out_lines.append(cur)

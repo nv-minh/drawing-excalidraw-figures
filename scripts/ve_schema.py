@@ -2244,6 +2244,7 @@ def generate_json_schema(ve_mod) -> dict:
                     'opacity': {'type': 'number', 'minimum': 0, 'maximum': 100},
                     'link': {'type': 'string', 'maxLength': 2048},
                     'tooltip': {'type': 'string', 'maxLength': 500},
+                    'category': {'type': 'string'},
                     'preset': {'$ref': '#/$defs/preset'},
                     'icon': {'type': 'string'},
                     'logo': {'type': 'string'},

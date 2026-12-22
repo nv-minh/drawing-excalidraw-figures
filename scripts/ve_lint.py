@@ -395,14 +395,18 @@ def _over_paper(hex_color: str, opacity: float, paper: str) -> str:
 
 def _role_color_nudges(spec_els: list) -> list[str]:
     """colorMode `role` allows many hues as long as each one means a single thing."""
-    flat = [e for e in _vc._iter_spec_dicts(spec_els) if e.get('t') in _vc._ROLE_SHAPES]
+    everything = list(_vc._iter_spec_dicts(spec_els))
+    if any(e.get('t') == 'legend' for e in everything):         # the author says what the colors mean, as a diff does
+        return []
+    flat = [e for e in everything if e.get('t') in _vc._ROLE_SHAPES]
+    by_hand = {resolve_color_token(e['color']) for e in flat if e.get('color')} & ACCENT
     meaning: dict[str, list[str]] = {}
     for label, hue in _vc.role_hues(flat).values():
         meaning.setdefault(hue, []).append(label)
     out = [f"color {hue} stands for {len(labels)} categories ({', '.join(labels)}): give each its own color, "
-           f"or drop `color` and let `category` pick one" for hue, labels in meaning.items() if len(labels) > 1]
+           f"or drop `color` and let `category` pick one" for hue, labels in meaning.items() if len(labels) > 1 and hue in by_hand]
     loose = {resolve_color_token(e['color']) for e in flat if e.get('color') and _vc.role_category(e) is None} & ACCENT
-    if len(loose) > 3 and not any(e.get('t') == 'legend' for e in _vc._iter_spec_dicts(spec_els)):
+    if len(loose) > 3:
         out.append(f"{len(loose)} colors set by hand ({' '.join(sorted(loose))}) with no stated meaning: "
                    f"give each shape a `category`, which picks its color and fills the legend")
     return out
@@ -532,6 +536,17 @@ def soat(
                             element_id=s.get('id'),
                             patch=patch_w,
                         )
+    # 0b · a label with a `sub` is placed as one block, which grows nothing
+    for eid, h in hinh.items():
+        if h.get('_need'):
+            need_w, need_h = h['_need']
+            _add_err(
+                'TEXT_OVERFLOW',
+                f"shape '{eid}' is {h['w']:.0f}×{h['h']:.0f}, but its text and `sub` need {need_w}×{need_h}: "
+                f"enlarge `w`/`h`, or shorten them",
+                element_id=eid,
+                patch={'op': 'widen', 'id': eid, 'needed_w': need_w, 'needed_h': need_h},
+            )
     # 1 · text overflows the shape that contains it
     for e in conv:
         if e['type'] == 'text' and e.get('containerId') and e['containerId'] in by:
