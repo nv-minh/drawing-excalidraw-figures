@@ -246,6 +246,20 @@ class TestCliP5Integration:
         assert out_ok[0]['ok'] is True and out_ok[0]['daemon'] is True
         assert '@keyframes' in svg_file.read_text(encoding='utf-8')
 
+    def test_cli_falls_back_to_direct_render_when_daemon_is_busy(self, tmp_path, monkeypatch, capsys):
+        spec_p = tmp_path / 'simple.json'
+        spec_p.write_text(json.dumps({
+            'elements': [{'t': 'box', 'id': 'a', 'x': 40, 'y': 40, 'w': 120, 'h': 56, 'text': 'API'}]
+        }), encoding='utf-8')
+        monkeypatch.setattr(ve_daemon, 'render_via_daemon',
+                            lambda *_a, **_kw: {'ok': False, 'error': 'Server busy', 'code': 'BUSY'})
+        co, specs = ve_render.doc_co([str(spec_p), '--daemon', '--svg-only', '--out', str(tmp_path / 'out')])
+        rc = ve_render.chay(co, specs)
+        err = capsys.readouterr().err
+        assert rc == 0, err
+        assert 'falling back to direct render' in err
+        assert (tmp_path / 'out' / 'simple.svg').is_file()
+
     def test_cli_sync_md_check_dry_run_and_standalone_check_preserved(self, tmp_path):
         md_p = tmp_path / 'doc.md'
         md_p.write_text(

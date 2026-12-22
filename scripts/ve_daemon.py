@@ -895,10 +895,14 @@ def send_request(
     with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as conn:
         conn.settimeout(timeout)
         conn.connect(sock_str)
-        conn.sendall(struct.pack('>I', len(raw)) + raw)
+        hung_up: OSError | None = None
+        try:
+            conn.sendall(struct.pack('>I', len(raw)) + raw)
+        except (BrokenPipeError, ConnectionResetError) as exc:
+            hung_up = exc    # a busy daemon answers and closes without reading; its answer is still waiting
         resp, _framing = recv_frame(conn)
         if not isinstance(resp, dict):
-            raise DaemonError('Daemon returned an empty or malformed response')
+            raise hung_up or DaemonError('Daemon returned an empty or malformed response')
         return resp
 
 
