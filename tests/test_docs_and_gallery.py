@@ -7,6 +7,7 @@ import sys
 
 import theme as T
 import ve
+import ve_autofix as VAF
 import ve_components as VC
 import ve_schema as VS
 
@@ -123,6 +124,15 @@ class TestExamplesSuite:
         )
         assert r.returncode == 0, f'--dry-run --strict failed:\n{r.stdout}\n{r.stderr}'
         assert '•' not in r.stdout and '✗' not in r.stdout, f'Unexpected warnings/errors:\n{r.stdout}'
+
+    def test_no_text_lies_on_a_border_when_a_template_is_drawn_in_hatch(self):
+        """A card holds its name, a tile has it below: a frame sized for cards can end in the middle of that name."""
+        on_border = []
+        for path in EXAMPLES:
+            spec = {**json.loads(path.read_text(encoding='utf-8')), 'style': 'hatch'}
+            found = VAF._evaluate_spec(spec, ctx=None, base_dir=path.parent).diagnostics
+            on_border += [f'{path.stem}: {d.message}' for d in found if 'border of shape' in d.message]
+        assert not on_border, '\n'.join(on_border)
 
 
 class TestGalleryAndImages:

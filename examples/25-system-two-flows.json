@@ -5,7 +5,7 @@
  {"t":"frame","id":"fw","x":178,"y":0,"w":434,"h":150,"title":"Đường ghi","dashed":true,"color":"l2"},
  {"t":"service","id":"sh","x":220,"y":56,"w":150,"h":64,"text":"Shorten API","size":17},
  {"t":"service","kind":"worker","id":"idg","x":426,"y":56,"w":170,"h":64,"text":"ID generator\n(base62, 7 ký tự)","size":15},
- {"t":"frame","id":"fr","x":178,"y":230,"w":410,"h":160,"title":"Đường đọc","dashed":true,"color":"l2"},
+ {"t":"frame","id":"fr","x":178,"y":230,"w":410,"h":184,"title":"Đường đọc","dashed":true,"color":"l2"},
  {"t":"service","id":"rd","x":220,"y":290,"w":150,"h":64,"text":"Redirect API","size":17},
  {"t":"node","preset":"redis","id":"rc","x":442,"y":288,"w":130,"h":66,"text":"Redis\nTTL 1h","size":15},
  {"t":"node","preset":"postgres","id":"pg","x":676,"y":140,"w":96,"h":94,"text":"urls"},
