@@ -125,3 +125,12 @@ def test_the_figure_from_a_note_says_the_same_in_both_languages():
     words = ('text', 'sub', 'title')
     assert [{k: v for k, v in e.items() if k not in words} for e in en] == [{k: v for k, v in e.items() if k not in words} for e in vi]
     assert [sorted(e) for e in en] == [sorted(e) for e in vi]
+
+
+@pytest.mark.parametrize('readme', ['README.md', 'README.vi.md'])
+def test_the_readme_opens_with_pictures(readme):
+    """Whoever opens the repo sees figures first: eight of them within the first 350 words."""
+    text = (ROOT / readme).read_text(encoding='utf-8')
+    eighth = [m.start() for m in re.finditer(r'<img ', text)][7]
+    read = re.sub(r'<[^>]+>|\]\([^)]*\)|[#>*`|\[]', ' ', text[:eighth])
+    assert len(read.split()) <= 350

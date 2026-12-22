@@ -2,6 +2,85 @@
 
 [English](README.md) · **Tiếng Việt**
 
+Đưa vài dòng ghi chú hay một đoạn văn kỹ thuật, nhận về hình Excalidraw vẽ tay: kéo vào excalidraw.com sửa tiếp được, đúng màu ở cả chế độ sáng và tối.
+
+<table>
+<tr>
+<td width="50%" valign="top"><a href="docs/images/reference/hatch-light.png"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/images/reference/hatch-dark.png"><img src="docs/images/reference/hatch-light.png" alt="Backend gọi xe: vùng gạch chéo, ô gạch đan với icon cùng màu" width="430"></picture></a><br><b><code>hatch</code></b> - vùng gạch chéo, icon cùng màu với ô - <a href="examples/56-ride-hailing-hatched.json">spec</a></td>
+<td width="50%" valign="top"><a href="docs/images/reference/colorful-light.png"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/images/reference/colorful-dark.png"><img src="docs/images/reference/colorful-light.png" alt="Nền tảng AI trên Amazon EKS: khối pastel tô theo vai trò, có chú thích" width="430"></picture></a><br><b><code>colorful</code></b> - khối pastel, mỗi vai trò một màu - <a href="examples/57-eks-ai-platform-colorful.json">spec</a></td>
+</tr>
+</table>
+
+Xem thêm: [cài đặt](#cài-đặt), [spec trong 30 giây](#spec-trong-30-giây), [tham chiếu hình ảnh](#tham-chiếu-hình-ảnh), [thử đổi kiểu và bảng màu ngay trên trang](https://drawing-excalidraw-figures.vercel.app/#playground), [bốn model AI vẽ cùng tám đề](https://drawing-excalidraw-figures.vercel.app/#so-sanh).
+
+## Từ ghi chú thành hình
+
+Một agent dùng skill này vẽ hình dưới đây chỉ từ bốn câu ghi chú, trong lúc không có ai trả lời câu hỏi:
+
+> app gọi API thanh toán, API gọi sang cổng thanh toán bên ngoài. cổng hay timeout nên có thử lại vài lần. xong thì bắn sự kiện vào hàng đợi, bên gửi hoá đơn và bên kế toán cùng nghe. cuối ngày có job đối soát với cổng, lệch thì báo người trực.
+
+<p align="center"><a href="docs/images/reference/note-vi-light.png"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/images/reference/note-vi-dark.png"><img src="docs/images/reference/note-vi-light.png" alt="Luồng thanh toán vẽ từ ghi chú: gọi thanh toán, sau khi thanh toán xong, đối soát cuối ngày" width="900"></picture></a></p>
+
+Agent chỉ cần hai lượt vẽ. Nó giữ nguyên "thử lại vài lần" vì ghi chú không cho con số. Tin nhắn gửi kèm hình nói rõ những chỗ agent tự giả định, và liệt kê những điều ghi chú còn bỏ ngỏ, chẳng hạn thử lại có thể trừ tiền khách hai lần không.
+
+## Chọn kiểu vẽ bằng mắt
+
+<p align="center"><img src="docs/images/looks.png" alt="Cùng một hệ thống theo bốn kiểu hatch, colorful, sketch và polished" width="900"></p>
+
+`python3 scripts/ve.py fig.json --looks` ghép cùng một hình theo bốn kiểu vào một ảnh. Khi đề bài chưa rõ, agent hỏi một lượt trước khi vẽ: tối đa ba câu, câu nào cũng kèm gợi ý và một lựa chọn nên dùng.
+
+## 58 template có sẵn
+
+<p align="center"><a href="docs/images/reference/templates-hatch-light.png"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/images/reference/templates-hatch-dark.png"><img src="docs/images/reference/templates-hatch-light.png" alt="Mười hai mẫu có sẵn trong kiểu hatch, kèm tên file" width="900"></picture></a></p>
+<p align="center"><a href="docs/images/reference/templates-colorful-light.png"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/images/reference/templates-colorful-dark.png"><img src="docs/images/reference/templates-colorful-light.png" alt="Cũng mười hai mẫu đó trong kiểu colorful" width="900"></picture></a></p>
+
+Mẫu nào trong 58 mẫu ở `examples/` cũng vẽ được theo cả hai kiểu, ví dụ `python3 scripts/ve.py examples/45-aws-serverless-ecommerce.json --style hatch`. Mẫu nào tự đặt bảng màu, bề mặt hoặc màu riêng thì vẫn giữ nguyên các lựa chọn đó.
+
+<table>
+<tr>
+<td width="50%" valign="top"><a href="examples/40-dag-code-line-anchors.json"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/images/showcase/40-dag-code-line-anchors-dark.png"><img src="docs/images/showcase/40-dag-code-line-anchors-light.png" alt="Khối code thông minh có lineNumbers, diff, highlight và mũi tên bám thẳng từng dòng" width="380"></picture></a><br><b>khối <code>code</code> neo dòng &amp; diff</b> - <code>lineNumbers</code>, <code>diff</code>, <code>highlight</code> cùng mũi tên bám thẳng vào <code>&lt;id&gt;.line.&lt;N&gt;</code> - <a href="examples/40-dag-code-line-anchors.json">spec</a></td>
+<td width="50%" valign="top"><a href="examples/41-distributed-trace-waterfall.json"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/images/showcase/41-distributed-trace-waterfall-dark.png"><img src="docs/images/showcase/41-distributed-trace-waterfall-light.png" alt="Biểu đồ distributed trace waterfall có span lồng nhau và chú thích lỗi timeout" width="380"></picture></a><br><b>distributed trace waterfall (<code>trace</code>)</b> - cây span OpenTelemetry lồng nhau, tô nổi lỗi timeout và chú thích bám span - <a href="examples/41-distributed-trace-waterfall.json">spec</a></td>
+</tr>
+<tr>
+<td width="50%" valign="top"><a href="examples/42-sankey-conversion-funnel.json"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/images/showcase/42-sankey-conversion-funnel-dark.png"><img src="docs/images/showcase/42-sankey-conversion-funnel-light.png" alt="Luồng Sankey phân bổ lưu lượng đặt cạnh phễu chuyển đổi nhiều tầng" width="380"></picture></a><br><b>luồng sankey &amp; phễu chuyển đổi (<code>sankey</code> + <code>funnel</code>)</b> - dải luồng tỷ lệ theo lưu lượng đi kèm tỷ lệ <code>%</code> tự tính qua từng tầng - <a href="examples/42-sankey-conversion-funnel.json">spec</a></td>
+<td width="50%" valign="top"><a href="examples/43-priority-matrix-wireframe.json"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/images/showcase/43-priority-matrix-wireframe-dark.png"><img src="docs/images/showcase/43-priority-matrix-wireframe-light.png" alt="Ma trận ưu tiên 2x2 nối sang wireframe giao diện trình duyệt có neo vùng con" width="380"></picture></a><br><b>ma trận 2x2 &amp; wireframe UI (<code>matrix</code> + <code>wireframe</code>)</b> - thẻ ưu tiên nối trực tiếp sang mockup trình duyệt và chú thích neo vùng con - <a href="examples/43-priority-matrix-wireframe.json">spec</a></td>
+</tr>
+<tr>
+<td width="50%" valign="top"><a href="examples/35-dag-microservices-k8s.json"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/images/showcase/35-dag-microservices-k8s-dark.png"><img src="docs/images/showcase/35-dag-microservices-k8s-light.png" alt="Kiến trúc microservices Auto-DAG trên Kubernetes không cần nhập tọa độ" width="380"></picture></a><br><b>auto-DAG microservices trên K8s (<code>dag-auto</code>)</b> - không cần ghi tọa độ, namespace K8s, deployment nhân bản, Postgres/Kafka/Redis - <a href="examples/35-dag-microservices-k8s.json">spec</a></td>
+<td width="50%" valign="top"><a href="examples/36-dag-rag-agent-pipeline.json"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/images/showcase/36-dag-rag-agent-pipeline-dark.png"><img src="docs/images/showcase/36-dag-rag-agent-pipeline-light.png" alt="Pipeline AI/LLM RAG và tool-calling agent trong vùng GCP VPC" width="380"></picture></a><br><b>pipeline AI/LLM RAG &amp; agent (<code>dag-lr</code> + <code>cloudzone</code>)</b> - guardrail, vector DB, LLM orchestrator, MCP tool server và ranh giới GCP VPC - <a href="examples/36-dag-rag-agent-pipeline.json">spec</a></td>
+</tr>
+<tr>
+<td width="50%" valign="top"><a href="examples/31-cloud-vpc-zones.json"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/images/examples/31-cloud-vpc-zones-dark.png"><img src="docs/images/examples/31-cloud-vpc-zones-light.png" alt="Vùng Cloud VPC và subnet DMZ tự ôm, ranh giới bảo mật và phễu phóng to callout" width="380"></picture></a><br><b>vùng cloud VPC &amp; phễu callout</b> - khung <code>frame</code>/<code>cloudzone</code> tự ôm subnet, <code>boundary</code> bảo mật và phễu phóng to chi tiết - <a href="examples/31-cloud-vpc-zones.json">spec</a></td>
+<td width="50%" valign="top"><a href="examples/32-event-mesh-pipeline.json"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/images/examples/32-event-mesh-pipeline-dark.png"><img src="docs/images/examples/32-event-mesh-pipeline-light.png" alt="Luồng event mesh với fanout, fanin, pair, double và cầu nhảy đường cắt" width="380"></picture></a><br><b>đường nối thông minh event mesh</b> - <code>fanout</code>, <code>fanin</code>, cặp request/response <code>pair</code>, mũi tên <code>double</code> và cầu nhảy <code>jumps</code> - <a href="examples/32-event-mesh-pipeline.json">spec</a></td>
+</tr>
+<tr>
+<td width="50%" valign="top"><a href="examples/33-sequence-activations.json"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/images/examples/33-sequence-activations-dark.png"><img src="docs/images/examples/33-sequence-activations-light.png" alt="Biểu đồ sequence với actor theo hình khối kỹ thuật và thanh activation" width="380"></picture></a><br><b>sequence theo vai trò &amp; activation</b> - actor DB/gateway/queue có hình khối riêng kết hợp thanh activation trên lifeline - <a href="examples/33-sequence-activations.json">spec</a></td>
+<td width="50%" valign="top"><a href="examples/34-clean-slide-blueprint.json"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/images/examples/34-clean-slide-blueprint-dark.png"><img src="docs/images/examples/34-clean-slide-blueprint-light.png" alt="Bản thiết kế slide phẳng sắc nét dựng bằng chế độ --style clean" width="380"></picture></a><br><b>phong cách slide phẳng (<code>--style clean</code>)</b> - nét hình học sắc gọn cho thuyết trình (không chỉ nét vẽ tay), bố cục tương đối và swimlane preset - <a href="examples/34-clean-slide-blueprint.json">spec</a></td>
+</tr>
+</table>
+
+`examples/` chứa **58 template** phủ **102 loại phần tử**: request flow, anatomy, byte cells, timeline, threshold, before/after, two views, ẩn dụ vật lý, failure branch, decision tree, sequence (kể cả `alt`/`opt`/`loop` và `33-sequence-activations`), state machine, ER table, hash ring, code evidence, layer lanes, progressive series, layer stack, curve, icon, swimlane, composite state, ER crow's foot, system two flows, vòng nhân quả, ma trận 2x2, phễu, concept map, flow giải thích từng bước, `31-cloud-vpc-zones` (khung VPC/subnet/DMZ tự ôm, boundary, phễu callout), `32-event-mesh-pipeline` (`fanout`/`fanin`/`pair`/`double`/cầu nhảy), `34-clean-slide-blueprint` (bố cục slide `clean`, định vị tương đối, swimlane có preset), `35`–`44` (tự bố trí cho cloud, RAG, C4, saga, GitOps; neo dòng `code`, `trace`, `sankey`, `matrix`, `wireframe`), `45`–`50` (AWS, GCP, Azure, đa đám mây, chồng tầng isometric, bảng tra hình khối), `51`–`55` (thẻ có số đo, agentic RAG, gói tin và B+Tree, VPC isometric, bento và tech radar), và `56`–`57` (vùng gạch chéo với icon có màu, khối pastel theo vai trò).
+
+Mỗi template là một spec JSON chạy được có sẵn `"strategy"` và nhãn tiếng Việt; `--extract-labels en` và `--lang en` render bản tiếng Anh mà không sửa spec.
+
+## Không chỉ cho kỹ thuật
+
+Một pitch kinh doanh, một khái niệm cần giảng, một đoạn note rối lúc 2 giờ sáng, một quy trình nội bộ: ý nào cũng có hình dạng riêng.
+
+<table>
+<tr><td width="50%" valign="top"><a href="evals/ghi-chu-ca-nhan/prompt.md"><img src="docs/images/y-tuong/ghi-chu-light.png" alt="Note nghỉ việc vẽ thành timeline" width="380"></a><br><b>ghi chú cá nhân</b> (người đọc: chính người viết, đọc lại sau một tuần)<br>nghỉ việc sang startup: cái sợ thật là 5 năm ngồi yên, không phải 8 tháng tiền · <a href="evals/ghi-chu-ca-nhan/prompt.md">đề bài</a></td><td width="50%" valign="top"><a href="evals/giang-day-khai-niem/prompt.md"><img src="docs/images/y-tuong/giang-day-light.png" alt="Bướm công nghiệp vẽ thành bốn dải bướm đếm được" width="380"></a><br><b>giảng dạy khái niệm</b> (người đọc: học sinh gặp tiến hoá lần đầu)<br>bướm công nghiệp: không con nào đổi màu, tỷ lệ trong quần thể đổi · <a href="evals/giang-day-khai-niem/prompt.md">đề bài</a></td></tr>
+<tr><td width="50%" valign="top"><a href="evals/quy-trinh-to-chuc/prompt.md"><img src="docs/images/y-tuong/quy-trinh-light.png" alt="Duyệt chi tiền qua swimlane ba vai" width="380"></a><br><b>quy trình tổ chức</b> (người đọc: nhân viên mới nộp đề nghị chi lần đầu)<br>duyệt chi tiền: trưởng nhóm, kế toán, ngưỡng 2 triệu và hoá đơn đỏ · <a href="evals/quy-trinh-to-chuc/prompt.md">đề bài</a></td><td width="50%" valign="top"><a href="evals/y-tuong-kinh-doanh/prompt.md"><img src="docs/images/y-tuong/kinh-doanh-light.png" alt="Giảm giá hay giữ giá: nhánh nào có vòng tự chạy" width="380"></a><br><b>ý tưởng kinh doanh</b> (người đọc: chủ quán cà phê trước cuộc họp về giá)<br>đối thủ bán rẻ 10 nghìn: giữ giá vì vòng khách quen tự chạy · <a href="evals/y-tuong-kinh-doanh/prompt.md">đề bài</a></td></tr>
+</table>
+
+Với ý tưởng thô, skill viết thêm một câu "ý này thực chất nói rằng...", liệt kê khái niệm, quan hệ và chỗ căng thẳng bằng đúng chữ của người viết, rồi chọn hình theo cấu trúc của ý: vòng nhân quả, ma trận 2x2, phễu, concept map, timeline, swimlane.
+Nếu có người để hỏi, skill đưa bản nháp đầu tiên và hỏi "đúng ý bạn chưa?" trước khi trau chuốt.
+
+Bốn đề trên nằm trong `evals/`, kết quả và bài học trong `references/lessons-from-runs.md`.
+Đề `nguoi-moi-mat-khau-salt` đo thẳng việc người mới có hiểu hình không: giám khảo xem PNG, đóng vai phụ huynh chưa biết lập trình và trả lời ba câu hỏi chỉ từ hình.
+Chạy có đối chứng (có skill và không skill, báo `Δ`) theo `evals/README.md`.
+
+## Bạn nhận được gì
+
 <p align="center"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/images/examples/11-sequence-dark.png"><img src="docs/images/examples/11-sequence-light.png" alt="Hình sequence vẽ bằng skill" width="620"></picture></p>
 
 Biến một đoạn văn kỹ thuật, hay một ý tưởng còn thô mới chỉ có chữ, thành hình Excalidraw nét vẽ tay - không phải hàng hộp nối mũi tên, mà hình làm cho thời gian thành độ dài, dữ liệu thành ô có giá trị thật, giới hạn thành một đường kẻ.
@@ -13,66 +92,6 @@ fig.svg          SVG tĩnh, màu theo token var(--token), chạy chế độ sá
 fig-light.png    bản xem trước ở cột đọc 666px, chế độ sáng
 fig-dark.png     bản xem trước, chế độ tối
 ```
-
-**Vì sao đáng dùng:**
-
-- **Kéo chỉnh tay cực mượt & đồng bộ ngược về JSON** - `.excalidraw` mở trên excalidraw.com với toàn bộ khối phức hợp đã gom nhóm (`groupIds`), mũi tên neo dính hai chiều (`startBinding`/`endBinding`), seed tất định và thẻ `customData.veId`, kéo bất kỳ khối nào thì icon, chữ và dây nối chạy theo liền mạch — rồi chạy `--sync-layout` (hoặc kéo thả & đổi kích thước góc trong Live Studio v3) để ghi ngược tọa độ mới về spec JSON
-- **Hai chế độ màu chuẩn, 8 phong cách vẽ & 13 bảng màu WCAG** - SVG tô theo token (có `--standalone-svg` khoanh vùng `svg[data-ve-fig]` tự đổi sáng/tối cho GitHub/Notion không làm bẩn `:root`), `--style hatch` (vùng nền gạch chéo, ô icon có màu) và `--style colorful` (khối pastel, mỗi vai trò một màu, tự có chú thích) cùng `sketch | clean | blueprint | modern-saas | whiteboard | polished`, `--color-mode minimal | role | cloud | provider | tier`, bảng màu `--palette default | warm | slate | ocean | pastel | cloud-vivid | nord | catppuccin | tokyo-night | solarized | forest | okabe-ito | excalidraw | <file.json>`, 5 khổ đích `--target article | docs | slide | wide | og` (thẻ chia sẻ mạng xã hội `1200x630`), `--scale 2` xuất PNG Retina sắc nét, `--transparent` / `--frameless` cho slide/Figma, và cấu hình mặc định cấp dự án qua `ve.config.json` / `.verc.json` (`--config`)
-- **Tự bố trí (`dag-auto`, `radial`, `grid`), định tuyến A* vuông góc, `.ve` DSL gọn & 102 loại phần tử** - viết spec bằng JSON, YAML (`.yaml`/`.yml`) hoặc `.ve` Architecture DSL 1:1 (`--emit-dsl`), không cần ghi tọa độ với bố cục Sugiyama nhận biết cụm vùng (`dag-auto` / `dag-lr` / `dag-tb`), vòng tròn đồng tâm `radial` hoặc lưới cân đối `grid`, tránh vật cản bằng thuật toán A* vuông góc (`route: "astar"` + tách hành lang `SegmentTracker`) hoặc `route: "auto"`, gắn `link` / `tooltip` tương tác, hoặc tinh chỉnh bằng định vị tương đối (`rightOf`/`below`/`centerY`), khung `frame`/`cloudzone` tự ôm con (`contains`, `zone`, `sub`), gắn nhãn `tag` gọn trên thanh tiêu đề `entity`/`table`, ranh giới `boundary`, phễu `callout`, bo góc `elbow`, đường vòng `u-top`/`u-bottom`, tự giãn cổng, `fanout`/`fanin`/`pair`/`double`, badge `step`/`protocol`, cầu nhảy `jump`, thanh activation `sequence`, `swimlane` ngang & dọc, khối `code` thông minh (`lineNumbers`, `startLine`, `highlight`, `diff`, neo `<id>.line.<N>`), cùng **các khối mở rộng**: `c4`, `k8s`, cloud zone hãng (AWS/GCP/Azure/K8s), `uml` 3 ngăn, `state` lồng nhau, `legend` có khung/icon, `brace` `{ }`, `sticky`, `bubble`, `gantt`, `mindmap`, biểu đồ `bar` ngang/chồng, `donut`, `matrix`, `funnel`, `trace`, `sankey` và `wireframe`
-- **21 nhóm hình khối kỹ thuật theo vai trò & 294 logo công nghệ offline** - database vẽ hình trụ 3 đĩa (`db`), cache là thanh RAM kèm tia sét (`cache`), object storage là xô hình thang (`bucket`), queue là kênh mở hai đầu (`queue`), stream là ống chia partition (`pipe`), load balancer là lục giác chia tải (`gateway`), cùng tủ rack/GPU (`rack`), router/switch/tường gạch firewall/VPN (`net`), bộ tách/gom/lọc/webhook EIP (`eip`), Git/CI-CD/registry/feature flag (`repo`), data warehouse/lakehouse/BI (`lake`), blockchain/WAL/Merkle (`ledger`), K8s pod/fleet (`cluster`), event bus/WebSocket/ring buffer (`bus`) — với **414 preset `node` qua 22 miền** và sequence actor có hình dạng riêng
-- **Quét Repo tự động, 13+1 bộ nhập (9 loại Mermaid), Nâng cấp hàng loạt, Explorer tương tác, APNG/GIF thuần Python & 5 chuẩn Markdown** - quét kho mã nguồn thành Living Architecture Pack + `ARCHITECTURE.md` + trình khám phá HTML đa góc nhìn offline (`--scan <repo> --scan-html`), đánh giá và nâng cấp hàng loạt sơ đồ theo Nhóm A/B/C/D kèm ước tính chi phí (`--upgrade-dir <repo>`), chuyển thẳng **13 định dạng** (9 loại biểu đồ Mermaid, Docker Compose, SQL DDL, Kubernetes YAML, GitHub Actions, Prisma, OpenAPI/Swagger, Terraform, OpenTelemetry/Jaeger trace, Excalidraw, Draw.io XML, Graphviz DOT và DBML) sang spec chuẩn (`--from ...`), tự động vá lỗi hình học/bố cục (`--fix` v2), so sánh kiến trúc giữa hai file, nhánh git hoặc PR (`--diff` / `--diff-git` + GitHub Action [`action.yml`](docs/github-action.md)), đồng bộ tài liệu Markdown theo 5 chuẩn (`--sync-md --md-dialect github|obsidian|slidev|marp|docusaurus`), xuất trang Interactive HTML Explorer một file (`--interactive`), và tạo bộ slide HTML, PowerPoint `.pptx` gốc (`--steps --steps-pptx`), ảnh động APNG/GIF89a thuần Python (`--steps-apng` / `--steps-gif`) hoặc SVG động CSS (`--animate flow|pulse|steps`)
-- **Kiểm định Pixel Visual QA, Warm Daemon, Studio v3, Wheel Zero-Node & Warm Multimodal MCP v3** - soi ảnh PNG ở cấp pixel để bắt lỗi cắt mép, cân bằng lề và tương phản WCAG 2.1 thực tế (`--audit-visual`), chặn hồi quy từng ảnh (`--visual-diff`) hoặc cả thư mục (`--visual-diff-dir`) cùng CI Visual QA Gate, chuẩn hoá chẩn đoán `Diagnostic` có cấu trúc + telemetry thuần stdlib `ve_metrics.py`, cài lệnh `ve` & `ve-mcp` qua `pipx` hoặc gói wheel Zero-Node dựng sẵn bundle (`.github/workflows/release.yml`, mẫu cấu hình tại [`configs/mcp/`](configs/mcp/README.md)), giữ Chromium ấm (`--daemon`), chỉnh sửa trực quan trong Live Studio v3 (`--studio`), kiểm lỗi tức thì <0.2s không cần Chromium với `--dry-run` / `--strict` + `assets/spec.schema.json`, hoặc gọi `ve-mcp` qua stdio JSON-RPC 2.0 (**10 công cụ** gồm `render_diagram` chạy qua warm daemon hỗ trợ trả ảnh PNG base64 `include_images`, `get_template` và `polish_and_render`, kèm MCP Resources & Prompts)
-- **Offline hoàn toàn sau khi cài & Interactive Gallery** - engine, font, 294 logo SVG thương hiệu và 188 icon nét vẽ tay nằm sẵn trong repo; thử đổi trực tiếp phong cách, bảng màu và sáng/tối tại [Interactive Gallery Playground](https://drawing-excalidraw-figures.vercel.app/#playground)
-- **Tool gác cổng** - chặn chữ tràn, mũi tên xuyên hộp, màu sai token và lỗi typo schema (`did you mean?`) ngay lúc render, phát hiện cắt mép/tương phản kém ở cấp pixel với `--audit-visual` / `--visual-diff`, đồng thời tự sửa phần lớn va chạm hình học bằng `--fix`; phần còn lại mắt bạn quyết định
-
-**Chọn kiểu vẽ bằng mắt.** `python3 scripts/ve.py fig.json --looks` ghép cùng một hình theo bốn kiểu vào một ảnh. Khi đề bài chưa rõ, agent hỏi một lượt trước khi vẽ: tối đa ba câu, câu nào cũng kèm gợi ý và một lựa chọn nên dùng:
-
-<p align="center"><img src="docs/images/looks.png" alt="Cùng một hệ thống theo bốn kiểu hatch, colorful, sketch và polished" width="900"></p>
-
-Trải nghiệm đổi style, bảng màu và Sáng/Tối tức thì tại [Interactive Gallery Playground](https://drawing-excalidraw-figures.vercel.app/#playground), hoặc xem bốn model AI thi nhau vẽ cùng một đề: [32 hình, tám đề](https://drawing-excalidraw-figures.vercel.app/#so-sanh).
-
-## Không chỉ cho kỹ thuật
-
-Một pitch kinh doanh, một khái niệm cần giảng, một đoạn note rối lúc 2 giờ sáng, một quy trình nội bộ: ý nào cũng có hình dạng riêng.
-Với ý tưởng thô, skill viết thêm một câu "ý này thực chất nói rằng...", liệt kê khái niệm, quan hệ và chỗ căng thẳng bằng đúng chữ của người viết, rồi chọn hình theo cấu trúc của ý: vòng nhân quả, ma trận 2x2, phễu, concept map, timeline, swimlane.
-Nếu có người để hỏi, skill đưa bản nháp đầu tiên và hỏi "đúng ý bạn chưa?" trước khi trau chuốt.
-
-<table>
-<tr><td width="50%" valign="top"><a href="evals/ghi-chu-ca-nhan/prompt.md"><img src="docs/images/y-tuong/ghi-chu-light.png" alt="Note nghỉ việc vẽ thành timeline" width="380"></a><br><b>ghi chú cá nhân</b> (người đọc: chính người viết, đọc lại sau một tuần)<br>nghỉ việc sang startup: cái sợ thật là 5 năm ngồi yên, không phải 8 tháng tiền · <a href="evals/ghi-chu-ca-nhan/prompt.md">đề bài</a></td><td width="50%" valign="top"><a href="evals/giang-day-khai-niem/prompt.md"><img src="docs/images/y-tuong/giang-day-light.png" alt="Bướm công nghiệp vẽ thành bốn dải bướm đếm được" width="380"></a><br><b>giảng dạy khái niệm</b> (người đọc: học sinh gặp tiến hoá lần đầu)<br>bướm công nghiệp: không con nào đổi màu, tỷ lệ trong quần thể đổi · <a href="evals/giang-day-khai-niem/prompt.md">đề bài</a></td></tr>
-<tr><td width="50%" valign="top"><a href="evals/quy-trinh-to-chuc/prompt.md"><img src="docs/images/y-tuong/quy-trinh-light.png" alt="Duyệt chi tiền qua swimlane ba vai" width="380"></a><br><b>quy trình tổ chức</b> (người đọc: nhân viên mới nộp đề nghị chi lần đầu)<br>duyệt chi tiền: trưởng nhóm, kế toán, ngưỡng 2 triệu và hoá đơn đỏ · <a href="evals/quy-trinh-to-chuc/prompt.md">đề bài</a></td><td width="50%" valign="top"><a href="evals/y-tuong-kinh-doanh/prompt.md"><img src="docs/images/y-tuong/kinh-doanh-light.png" alt="Giảm giá hay giữ giá: nhánh nào có vòng tự chạy" width="380"></a><br><b>ý tưởng kinh doanh</b> (người đọc: chủ quán cà phê trước cuộc họp về giá)<br>đối thủ bán rẻ 10 nghìn: giữ giá vì vòng khách quen tự chạy · <a href="evals/y-tuong-kinh-doanh/prompt.md">đề bài</a></td></tr>
-</table>
-
-Bốn đề trên nằm trong `evals/`, kết quả và bài học trong `references/lessons-from-runs.md`.
-Đề `nguoi-moi-mat-khau-salt` đo thẳng việc người mới có hiểu hình không: giám khảo xem PNG, đóng vai phụ huynh chưa biết lập trình và trả lời ba câu hỏi chỉ từ hình.
-Chạy có đối chứng (có skill và không skill, báo `Δ`) theo `evals/README.md`.
-
-## Luật chịu lực
-
-**Vẽ HÌNH DẠNG của ý tưởng, không vẽ danh sách thành phần.**
-Một hàng hộp chữ nhật nối mũi tên chỉ nói "A gọi B" - điều một câu văn đã nói xong.
-Hình tốt làm cho thời gian thành độ dài, dữ liệu thành ô có giá trị thật, giới hạn thành một đường kẻ, sự cố thành một nét đỏ.
-
-Skill rút ra từ khoảng 600 hình Excalidraw thật của Hello Interview và bộ mẫu của chủ sở hữu:
-không đoán, mọi luật đều có nguồn ghi trong `references/sources.md`.
-
-## Quy trình sáu bước
-
-1. Chỗ nào chưa rõ mà làm hình khác đi (người đọc, phạm vi, kiểu vẽ, số liệu) thì hỏi một lượt trước khi vẽ, kèm gợi ý; đề đã rõ thì vẽ luôn; không ai trả lời thì tự chọn và ghi rõ giả định. Xác định người đọc đã biết gì (người mới, dev, chuyên gia), liệt kê thuật ngữ cần giải thích ngay trong hình, chọn chế độ cô đọng hay giải thích cho người mới. Rồi viết đúng một câu: "Nhìn hình này, người đọc THẤY ... mà đoạn văn không cho thấy." Không viết được câu đó thì không vẽ.
-2. Ghi danh sách sự thật: actor, bước, nhánh lỗi, số thật lấy nguyên từ nguồn. Với ý tưởng thô: khái niệm, quan hệ, chỗ căng thẳng và điều người viết muốn người đọc tin.
-3. Chọn loại hình theo cái cần thấy (sequence, swimlane, state, ER, byte cells, timeline, threshold...).
-4. Viết spec JSON - chép template từ `examples/`, không viết từ đầu.
-5. Render bằng `ve.py`.
-6. Mở cả hai PNG ra soi, sửa tới khi hình nói được câu của bước 1 với đúng người đọc đó. Tool xanh chưa có nghĩa là hình đọc được.
-
-Hình đúng dữ kiện vẫn có thể vô dụng nếu giả định người đọc đã biết Base64, heap hay JIT: vì vậy bước 1 hỏi trình độ trước tiên, và ghi ra những gì người đọc chắc chắn biết.
-Đã dùng một thứ mỗi ngày chưa chắc đã biết nó chạy thế nào bên trong: một dev Java gọi `Base64.decode` suốt ngày vẫn có thể không biết 4 ký tự đổi thành 3 byte, nên bước 2 liệt kê cả những điều hình coi như đương nhiên mà không viết ra.
-Với người mới, skill đi từ ví dụ đời thường sang cơ chế, ghi một câu bằng lời bên cạnh từng phần, và có sẵn loại hình "flow giải thích từng bước" (`30-explained-flow`): số bước, một dòng mô tả, một ví dụ nhỏ bên cạnh.
-Chủ đề bảo mật thì vẽ cơ chế và cách phòng thủ, dừng trước mọi thứ dùng được như hướng dẫn tấn công (chi tiết trong `SKILL.md`).
-
-Mỗi loại nội dung có chiến lược riêng (`references/strategies.md`): luồng nghiệp vụ, tương tác giữa hệ thống, sự cố, lỗ hổng, kiến trúc, cơ chế, mô hình dữ liệu, lựa chọn, khái niệm, tổng hợp kiến thức, ghi chú, vấn đề đời sống, ý tưởng thô.
-Chiến lược nói nên vẽ mấy hình, theo thứ tự nào, loại hình nào, và luật dẫn mắt nào bắt buộc; ghi `"strategy"` vào spec thì tool kiểm theo đúng loại đó.
-Sau khi tool xanh, skill đưa PNG cho một "mắt lạ" (subagent chỉ biết trình độ người đọc, không đọc bài gốc) hỏi bốn câu: mắt bắt đầu ở đâu, hình nói gì, chữ nào không hiểu, phần nào lạc lõng.
-Rồi đổi vai: người review hiểu mọi chữ trên hình, nên thay vì chỉ hỏi "bạn không hiểu gì", skill nhờ họ liệt kê những gì hình coi như người đọc đã biết; điều người đọc không biết mà hình không nói là một lỗ hổng, nặng hơn một từ lạ.
 
 ## Cài đặt
 
@@ -195,56 +214,6 @@ Thêm `"$schema": "../assets/spec.schema.json"` vào spec để editor tự gợ
 
 `"caption"` trong spec (câu của bước 1) được in dưới mỗi hình trên trang `--page` và được dịch cùng nhãn.
 
-## 21 nhóm hình khối kỹ thuật & 294 logo công nghệ offline
-
-Trong sơ đồ kiến trúc và system design, database, cache, object storage, message queue, stream, load balancer, router, CI/CD pipeline, data lakehouse hay Kubernetes pod không thể vẽ chung thành một hàng hộp chữ nhật giống hệt nhau.
-Mọi thành phần giờ ánh xạ trực tiếp sang **21 nhóm hình khối vẽ tay phân biệt rõ ràng** (~65 biến thể hình dạng qua **22 miền**) kèm **294 logo thương hiệu SVG offline** (`assets/tech-logos.json`) hiển thị sắc nét ở cả chế độ sáng và tối — hỗ trợ luôn typed `sequence` actors (`preset`/`kind`/`icon`) và 3 chế độ `"iconStyle": "brand" | "vector" | "none"`.
-
-<table>
-<tr>
-<td width="50%" valign="top"><a href="references/component-catalog.md"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/images/components/core-12-dark.png"><img src="docs/images/components/core-12-light.png" alt="12 nhóm hình khối kỹ thuật cốt lõi: client, edge/LB, service, DB 3 tầng, RAM cache, S3 bucket, EIP queue, stream pipe, observability, AI" width="380"></picture></a><br><b>12 nhóm cốt lõi (miền 1–9)</b><br><code>window</code> · <code>gateway</code> · <code>service</code> · <code>stack</code> · <code>db</code> (trụ 3 đĩa SQL, search, graph, vector, disk) · <code>cache</code> · <code>bucket</code> · <code>queue</code> · <code>pipe</code> · <code>cloud</code> · <code>monitor</code> · <code>ai</code></td>
-<td width="50%" valign="top"><a href="references/component-catalog.md"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/images/components/extended-8-dark.png"><img src="docs/images/components/extended-8-light.png" alt="8 nhóm hình khối kỹ thuật mở rộng: rack/GPU, Cisco router/switch/firewall/VPN, EIP patterns, DevOps Git/CI-CD/registry/flag, data warehouse/lakehouse/BI, blockchain/WAL/Merkle, K8s pod/fleet, event bus/WebSocket/ring buffer" width="380"></picture></a><br><b>8 nhóm mở rộng (miền 10–17)</b><br><code>rack</code> (server, GPU, VM, bastion) · <code>net</code> (router, switch, firewall, VPN, NAT) · <code>eip</code> (splitter, filter, wiretap, webhook) · <code>repo</code> (Git, CI/CD, registry, flag) · <code>lake</code> (warehouse, lakehouse, BI) · <code>ledger</code> (blockchain, WAL, Merkle) · <code>cluster</code> (pod, control plane, ASG) · <code>bus</code> (event bus, WebSocket, ring buffer)</td>
-</tr>
-</table>
-
-Chỉ cần một dòng `{"t": "node", "preset": "..."}` để vẽ đúng hình khối, ký hiệu phân loại và logo công nghệ (`python3 scripts/ve.py --presets` liệt kê đủ **414 preset**; bảng tra cứu đầy đủ tại [references/component-catalog.md](references/component-catalog.md)):
-
-```json
-{"t":"node","preset":"nginx","id":"lb","x":0,"y":20}
-{"t":"node","preset":"nestjs","id":"api","x":160,"y":24,"replicas":3,"color":"l4"}
-{"t":"node","preset":"redis","id":"rd","x":360,"y":0,"sub":"TTL 60s"}
-{"t":"node","preset":"postgres","id":"pg","x":360,"y":100,"text":"orders"}
-```
-
-## 58 template có sẵn
-
-`examples/` chứa **58 template** phủ **102 loại phần tử**: request flow, anatomy, byte cells, timeline, threshold, before/after, two views, ẩn dụ vật lý, failure branch, decision tree, sequence (kể cả `alt`/`opt`/`loop` và `33-sequence-activations`), state machine, ER table, hash ring, code evidence, layer lanes, progressive series, layer stack, curve, icon, swimlane, composite state, ER crow's foot, system two flows, vòng nhân quả, ma trận 2x2, phễu, concept map, flow giải thích từng bước, `31-cloud-vpc-zones` (khung VPC/subnet/DMZ tự ôm, boundary, phễu callout), `32-event-mesh-pipeline` (`fanout`/`fanin`/`pair`/`double`/cầu nhảy), `34-clean-slide-blueprint` (bố cục slide `clean`, định vị tương đối, swimlane có preset), `35`–`44` (tự bố trí cho cloud, RAG, C4, saga, GitOps; neo dòng `code`, `trace`, `sankey`, `matrix`, `wireframe`), `45`–`50` (AWS, GCP, Azure, đa đám mây, chồng tầng isometric, bảng tra hình khối), `51`–`55` (thẻ có số đo, agentic RAG, gói tin và B+Tree, VPC isometric, bento và tech radar), và `56`–`57` (vùng gạch chéo với icon có màu, khối pastel theo vai trò).
-
-Mỗi template là một spec JSON chạy được có sẵn `"strategy"` và nhãn tiếng Việt; `--extract-labels en` và `--lang en` render bản tiếng Anh mà không sửa spec.
-
-<table>
-<tr>
-<td width="50%" valign="top"><a href="examples/40-dag-code-line-anchors.json"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/images/showcase/40-dag-code-line-anchors-dark.png"><img src="docs/images/showcase/40-dag-code-line-anchors-light.png" alt="Khối code thông minh có lineNumbers, diff, highlight và mũi tên bám thẳng từng dòng" width="380"></picture></a><br><b>khối <code>code</code> neo dòng &amp; diff</b> - <code>lineNumbers</code>, <code>diff</code>, <code>highlight</code> cùng mũi tên bám thẳng vào <code>&lt;id&gt;.line.&lt;N&gt;</code> - <a href="examples/40-dag-code-line-anchors.json">spec</a></td>
-<td width="50%" valign="top"><a href="examples/41-distributed-trace-waterfall.json"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/images/showcase/41-distributed-trace-waterfall-dark.png"><img src="docs/images/showcase/41-distributed-trace-waterfall-light.png" alt="Biểu đồ distributed trace waterfall có span lồng nhau và chú thích lỗi timeout" width="380"></picture></a><br><b>distributed trace waterfall (<code>trace</code>)</b> - cây span OpenTelemetry lồng nhau, tô nổi lỗi timeout và chú thích bám span - <a href="examples/41-distributed-trace-waterfall.json">spec</a></td>
-</tr>
-<tr>
-<td width="50%" valign="top"><a href="examples/42-sankey-conversion-funnel.json"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/images/showcase/42-sankey-conversion-funnel-dark.png"><img src="docs/images/showcase/42-sankey-conversion-funnel-light.png" alt="Luồng Sankey phân bổ lưu lượng đặt cạnh phễu chuyển đổi nhiều tầng" width="380"></picture></a><br><b>luồng sankey &amp; phễu chuyển đổi (<code>sankey</code> + <code>funnel</code>)</b> - dải luồng tỷ lệ theo lưu lượng đi kèm tỷ lệ <code>%</code> tự tính qua từng tầng - <a href="examples/42-sankey-conversion-funnel.json">spec</a></td>
-<td width="50%" valign="top"><a href="examples/43-priority-matrix-wireframe.json"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/images/showcase/43-priority-matrix-wireframe-dark.png"><img src="docs/images/showcase/43-priority-matrix-wireframe-light.png" alt="Ma trận ưu tiên 2x2 nối sang wireframe giao diện trình duyệt có neo vùng con" width="380"></picture></a><br><b>ma trận 2x2 &amp; wireframe UI (<code>matrix</code> + <code>wireframe</code>)</b> - thẻ ưu tiên nối trực tiếp sang mockup trình duyệt và chú thích neo vùng con - <a href="examples/43-priority-matrix-wireframe.json">spec</a></td>
-</tr>
-<tr>
-<td width="50%" valign="top"><a href="examples/35-dag-microservices-k8s.json"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/images/showcase/35-dag-microservices-k8s-dark.png"><img src="docs/images/showcase/35-dag-microservices-k8s-light.png" alt="Kiến trúc microservices Auto-DAG trên Kubernetes không cần nhập tọa độ" width="380"></picture></a><br><b>auto-DAG microservices trên K8s (<code>dag-auto</code>)</b> - không cần ghi tọa độ, namespace K8s, deployment nhân bản, Postgres/Kafka/Redis - <a href="examples/35-dag-microservices-k8s.json">spec</a></td>
-<td width="50%" valign="top"><a href="examples/36-dag-rag-agent-pipeline.json"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/images/showcase/36-dag-rag-agent-pipeline-dark.png"><img src="docs/images/showcase/36-dag-rag-agent-pipeline-light.png" alt="Pipeline AI/LLM RAG và tool-calling agent trong vùng GCP VPC" width="380"></picture></a><br><b>pipeline AI/LLM RAG &amp; agent (<code>dag-lr</code> + <code>cloudzone</code>)</b> - guardrail, vector DB, LLM orchestrator, MCP tool server và ranh giới GCP VPC - <a href="examples/36-dag-rag-agent-pipeline.json">spec</a></td>
-</tr>
-<tr>
-<td width="50%" valign="top"><a href="examples/31-cloud-vpc-zones.json"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/images/examples/31-cloud-vpc-zones-dark.png"><img src="docs/images/examples/31-cloud-vpc-zones-light.png" alt="Vùng Cloud VPC và subnet DMZ tự ôm, ranh giới bảo mật và phễu phóng to callout" width="380"></picture></a><br><b>vùng cloud VPC &amp; phễu callout</b> - khung <code>frame</code>/<code>cloudzone</code> tự ôm subnet, <code>boundary</code> bảo mật và phễu phóng to chi tiết - <a href="examples/31-cloud-vpc-zones.json">spec</a></td>
-<td width="50%" valign="top"><a href="examples/32-event-mesh-pipeline.json"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/images/examples/32-event-mesh-pipeline-dark.png"><img src="docs/images/examples/32-event-mesh-pipeline-light.png" alt="Luồng event mesh với fanout, fanin, pair, double và cầu nhảy đường cắt" width="380"></picture></a><br><b>đường nối thông minh event mesh</b> - <code>fanout</code>, <code>fanin</code>, cặp request/response <code>pair</code>, mũi tên <code>double</code> và cầu nhảy <code>jumps</code> - <a href="examples/32-event-mesh-pipeline.json">spec</a></td>
-</tr>
-<tr>
-<td width="50%" valign="top"><a href="examples/33-sequence-activations.json"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/images/examples/33-sequence-activations-dark.png"><img src="docs/images/examples/33-sequence-activations-light.png" alt="Biểu đồ sequence với actor theo hình khối kỹ thuật và thanh activation" width="380"></picture></a><br><b>sequence theo vai trò &amp; activation</b> - actor DB/gateway/queue có hình khối riêng kết hợp thanh activation trên lifeline - <a href="examples/33-sequence-activations.json">spec</a></td>
-<td width="50%" valign="top"><a href="examples/34-clean-slide-blueprint.json"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/images/examples/34-clean-slide-blueprint-dark.png"><img src="docs/images/examples/34-clean-slide-blueprint-light.png" alt="Bản thiết kế slide phẳng sắc nét dựng bằng chế độ --style clean" width="380"></picture></a><br><b>phong cách slide phẳng (<code>--style clean</code>)</b> - nét hình học sắc gọn cho thuyết trình (không chỉ nét vẽ tay), bố cục tương đối và swimlane preset - <a href="examples/34-clean-slide-blueprint.json">spec</a></td>
-</tr>
-</table>
-
 ## Tham chiếu hình ảnh
 
 Các hình dưới đây do chính code hiện tại vẽ ra (`python3 scripts/build_reference_sheets.py`), nên bạn thấy gì ở đây thì vẽ ra đúng như vậy. Bấm vào hình để xem cỡ gốc.
@@ -254,30 +223,6 @@ Các hình dưới đây do chính code hiện tại vẽ ra (`python3 scripts/b
 Đặt `"style"` trong spec hoặc dùng `--style <tên>`. `hatch` và `colorful` mang theo bảng màu riêng là `excalidraw`, các kiểu còn lại bắt đầu từ `default`. Kiểu nào cũng đổi được bảng màu bằng `--palette`.
 
 <p align="center"><a href="docs/images/reference/styles.png"><img src="docs/images/reference/styles.png" alt="Một hệ thống nhỏ vẽ theo cả tám kiểu: hatch, colorful, sketch, polished, clean, blueprint, modern-saas, whiteboard" width="900"></a></p>
-
-<table>
-<tr>
-<td width="50%" valign="top"><a href="docs/images/reference/hatch-light.png"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/images/reference/hatch-dark.png"><img src="docs/images/reference/hatch-light.png" alt="Backend gọi xe: vùng gạch chéo, ô gạch đan với icon cùng màu" width="430"></picture></a><br><b><code>hatch</code></b> - <a href="examples/56-ride-hailing-hatched.json">56-ride-hailing-hatched.json</a></td>
-<td width="50%" valign="top"><a href="docs/images/reference/colorful-light.png"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/images/reference/colorful-dark.png"><img src="docs/images/reference/colorful-light.png" alt="Nền tảng AI trên Amazon EKS: khối pastel tô theo vai trò, có chú thích" width="430"></picture></a><br><b><code>colorful</code></b> - <a href="examples/57-eks-ai-platform-colorful.json">57-eks-ai-platform-colorful.json</a></td>
-</tr>
-</table>
-
-### Mẫu có sẵn
-
-Mẫu nào trong 58 mẫu ở `examples/` cũng vẽ được theo cả hai kiểu, ví dụ `python3 scripts/ve.py examples/45-aws-serverless-ecommerce.json --style hatch`. Mẫu nào tự đặt bảng màu, bề mặt hoặc màu riêng thì vẫn giữ nguyên các lựa chọn đó.
-
-<p align="center"><a href="docs/images/reference/templates-hatch-light.png"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/images/reference/templates-hatch-dark.png"><img src="docs/images/reference/templates-hatch-light.png" alt="Mười hai mẫu có sẵn trong kiểu hatch, kèm tên file" width="900"></picture></a></p>
-<p align="center"><a href="docs/images/reference/templates-colorful-light.png"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/images/reference/templates-colorful-dark.png"><img src="docs/images/reference/templates-colorful-light.png" alt="Cũng mười hai mẫu đó trong kiểu colorful" width="900"></picture></a></p>
-
-### Từ ghi chú thành hình
-
-Một agent dùng skill này vẽ hình dưới đây chỉ từ bốn câu ghi chú, trong lúc không có ai trả lời câu hỏi:
-
-> app gọi API thanh toán, API gọi sang cổng thanh toán bên ngoài. cổng hay timeout nên có thử lại vài lần. xong thì bắn sự kiện vào hàng đợi, bên gửi hoá đơn và bên kế toán cùng nghe. cuối ngày có job đối soát với cổng, lệch thì báo người trực.
-
-<p align="center"><a href="docs/images/reference/note-vi-light.png"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/images/reference/note-vi-dark.png"><img src="docs/images/reference/note-vi-light.png" alt="Luồng thanh toán vẽ từ ghi chú: gọi thanh toán, sau khi thanh toán xong, đối soát cuối ngày" width="900"></picture></a></p>
-
-Agent chỉ cần hai lượt vẽ. Nó giữ nguyên "thử lại vài lần" vì ghi chú không cho con số. Tin nhắn gửi kèm hình nói rõ những chỗ agent tự giả định, và liệt kê những điều ghi chú còn bỏ ngỏ, chẳng hạn thử lại có thể trừ tiền khách hai lần không.
 
 ### Hình khối
 
@@ -333,6 +278,77 @@ Ghi `"step"` cho các phần tử rồi chạy `--steps --steps-dim` để có m
 `python3 scripts/ve.py fig.json --studio` mở hình trong trình duyệt. Chọn một khối để đổi chữ, màu, kiểu tô nền và kích thước. Kéo chấm tròn ở cạnh khối sang khối khác để nối hai khối, rồi gõ nhãn cho mũi tên. Thanh công cụ có hoàn tác và làm lại, nhập đủ 13 định dạng, và tải về `.png`, `.svg`, `.excalidraw` hoặc `.json`.
 
 <p align="center"><a href="docs/images/reference/studio-light.png"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/images/reference/studio-dark.png"><img src="docs/images/reference/studio-light.png" alt="Live Studio khi đang chọn một ô: nhãn, 17 màu, kiểu tô nền, kích thước, và spec nằm cạnh hình" width="900"></picture></a></p>
+
+## 21 nhóm hình khối kỹ thuật & 294 logo công nghệ offline
+
+Trong sơ đồ kiến trúc và system design, database, cache, object storage, message queue, stream, load balancer, router, CI/CD pipeline, data lakehouse hay Kubernetes pod không thể vẽ chung thành một hàng hộp chữ nhật giống hệt nhau.
+Mọi thành phần giờ ánh xạ trực tiếp sang **21 nhóm hình khối vẽ tay phân biệt rõ ràng** (~65 biến thể hình dạng qua **22 miền**) kèm **294 logo thương hiệu SVG offline** (`assets/tech-logos.json`) hiển thị sắc nét ở cả chế độ sáng và tối — hỗ trợ luôn typed `sequence` actors (`preset`/`kind`/`icon`) và 3 chế độ `"iconStyle": "brand" | "vector" | "none"`.
+
+<table>
+<tr>
+<td width="50%" valign="top"><a href="references/component-catalog.md"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/images/components/core-12-dark.png"><img src="docs/images/components/core-12-light.png" alt="12 nhóm hình khối kỹ thuật cốt lõi: client, edge/LB, service, DB 3 tầng, RAM cache, S3 bucket, EIP queue, stream pipe, observability, AI" width="380"></picture></a><br><b>12 nhóm cốt lõi (miền 1–9)</b><br><code>window</code> · <code>gateway</code> · <code>service</code> · <code>stack</code> · <code>db</code> (trụ 3 đĩa SQL, search, graph, vector, disk) · <code>cache</code> · <code>bucket</code> · <code>queue</code> · <code>pipe</code> · <code>cloud</code> · <code>monitor</code> · <code>ai</code></td>
+<td width="50%" valign="top"><a href="references/component-catalog.md"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/images/components/extended-8-dark.png"><img src="docs/images/components/extended-8-light.png" alt="8 nhóm hình khối kỹ thuật mở rộng: rack/GPU, Cisco router/switch/firewall/VPN, EIP patterns, DevOps Git/CI-CD/registry/flag, data warehouse/lakehouse/BI, blockchain/WAL/Merkle, K8s pod/fleet, event bus/WebSocket/ring buffer" width="380"></picture></a><br><b>8 nhóm mở rộng (miền 10–17)</b><br><code>rack</code> (server, GPU, VM, bastion) · <code>net</code> (router, switch, firewall, VPN, NAT) · <code>eip</code> (splitter, filter, wiretap, webhook) · <code>repo</code> (Git, CI/CD, registry, flag) · <code>lake</code> (warehouse, lakehouse, BI) · <code>ledger</code> (blockchain, WAL, Merkle) · <code>cluster</code> (pod, control plane, ASG) · <code>bus</code> (event bus, WebSocket, ring buffer)</td>
+</tr>
+</table>
+
+Chỉ cần một dòng `{"t": "node", "preset": "..."}` để vẽ đúng hình khối, ký hiệu phân loại và logo công nghệ (`python3 scripts/ve.py --presets` liệt kê đủ **414 preset**; bảng tra cứu đầy đủ tại [references/component-catalog.md](references/component-catalog.md)):
+
+```json
+{"t":"node","preset":"nginx","id":"lb","x":0,"y":20}
+{"t":"node","preset":"nestjs","id":"api","x":160,"y":24,"replicas":3,"color":"l4"}
+{"t":"node","preset":"redis","id":"rd","x":360,"y":0,"sub":"TTL 60s"}
+{"t":"node","preset":"postgres","id":"pg","x":360,"y":100,"text":"orders"}
+```
+
+## Luật chịu lực
+
+**Vẽ HÌNH DẠNG của ý tưởng, không vẽ danh sách thành phần.**
+Một hàng hộp chữ nhật nối mũi tên chỉ nói "A gọi B" - điều một câu văn đã nói xong.
+Hình tốt làm cho thời gian thành độ dài, dữ liệu thành ô có giá trị thật, giới hạn thành một đường kẻ, sự cố thành một nét đỏ.
+
+Skill rút ra từ khoảng 600 hình Excalidraw thật của Hello Interview và bộ mẫu của chủ sở hữu:
+không đoán, mọi luật đều có nguồn ghi trong `references/sources.md`.
+
+## Quy trình sáu bước
+
+1. Chỗ nào chưa rõ mà làm hình khác đi (người đọc, phạm vi, kiểu vẽ, số liệu) thì hỏi một lượt trước khi vẽ, kèm gợi ý; đề đã rõ thì vẽ luôn; không ai trả lời thì tự chọn và ghi rõ giả định. Xác định người đọc đã biết gì (người mới, dev, chuyên gia), liệt kê thuật ngữ cần giải thích ngay trong hình, chọn chế độ cô đọng hay giải thích cho người mới. Rồi viết đúng một câu: "Nhìn hình này, người đọc THẤY ... mà đoạn văn không cho thấy." Không viết được câu đó thì không vẽ.
+2. Ghi danh sách sự thật: actor, bước, nhánh lỗi, số thật lấy nguyên từ nguồn. Với ý tưởng thô: khái niệm, quan hệ, chỗ căng thẳng và điều người viết muốn người đọc tin.
+3. Chọn loại hình theo cái cần thấy (sequence, swimlane, state, ER, byte cells, timeline, threshold...).
+4. Viết spec JSON - chép template từ `examples/`, không viết từ đầu.
+5. Render bằng `ve.py`.
+6. Mở cả hai PNG ra soi, sửa tới khi hình nói được câu của bước 1 với đúng người đọc đó. Tool xanh chưa có nghĩa là hình đọc được.
+
+Hình đúng dữ kiện vẫn có thể vô dụng nếu giả định người đọc đã biết Base64, heap hay JIT: vì vậy bước 1 hỏi trình độ trước tiên, và ghi ra những gì người đọc chắc chắn biết.
+Đã dùng một thứ mỗi ngày chưa chắc đã biết nó chạy thế nào bên trong: một dev Java gọi `Base64.decode` suốt ngày vẫn có thể không biết 4 ký tự đổi thành 3 byte, nên bước 2 liệt kê cả những điều hình coi như đương nhiên mà không viết ra.
+Với người mới, skill đi từ ví dụ đời thường sang cơ chế, ghi một câu bằng lời bên cạnh từng phần, và có sẵn loại hình "flow giải thích từng bước" (`30-explained-flow`): số bước, một dòng mô tả, một ví dụ nhỏ bên cạnh.
+Chủ đề bảo mật thì vẽ cơ chế và cách phòng thủ, dừng trước mọi thứ dùng được như hướng dẫn tấn công (chi tiết trong `SKILL.md`).
+
+Mỗi loại nội dung có chiến lược riêng (`references/strategies.md`): luồng nghiệp vụ, tương tác giữa hệ thống, sự cố, lỗ hổng, kiến trúc, cơ chế, mô hình dữ liệu, lựa chọn, khái niệm, tổng hợp kiến thức, ghi chú, vấn đề đời sống, ý tưởng thô.
+Chiến lược nói nên vẽ mấy hình, theo thứ tự nào, loại hình nào, và luật dẫn mắt nào bắt buộc; ghi `"strategy"` vào spec thì tool kiểm theo đúng loại đó.
+Sau khi tool xanh, skill đưa PNG cho một "mắt lạ" (subagent chỉ biết trình độ người đọc, không đọc bài gốc) hỏi bốn câu: mắt bắt đầu ở đâu, hình nói gì, chữ nào không hiểu, phần nào lạc lõng.
+Rồi đổi vai: người review hiểu mọi chữ trên hình, nên thay vì chỉ hỏi "bạn không hiểu gì", skill nhờ họ liệt kê những gì hình coi như người đọc đã biết; điều người đọc không biết mà hình không nói là một lỗ hổng, nặng hơn một từ lạ.
+
+## Mười ba chiến lược, mỗi loại một hình mẫu
+
+Mỗi loại nội dung có một cách kể riêng: quy trình đi theo bước, sự cố đi theo thời gian, khái niệm cần một hình ảnh quen.
+Bước 1 của skill chọn chiến lược theo nội dung, chi tiết trong `references/strategies.md`.
+Mười ba hình dưới đây, mỗi hình một đề bài giả định (Java4Shell là sự cố thật) và một người đọc khác nhau.
+Mỗi hình qua ít nhất ba vòng phản biện: mỗi vòng một reviewer mới, chỉ được xem ảnh và trình độ người đọc, kể lại hình nói gì và chỉ ra chữ nào khó hiểu.
+Hình dừng khi reviewer kể lại đúng ý chính.
+Một dev Java trong team sau đó vẫn nói bộ hình Java4Shell "nhìn không hiểu, thiếu thông tin về JDK, Base64 và padding", dù mọi thuật ngữ trên hình đều có chú giải.
+Vì vậy reviewer giờ còn đổi vai và liệt kê những gì hình coi như người đọc đã biết; mẫu lỗ hổng thành bộ hai hình, hình 1 nêu trường hợp bình thường trước rồi trỏ sang hình 2.
+Bấm vào hình để đọc đề bài.
+Để biết skill có tổng quát không, bốn agent mới vẽ thêm 13 đề khác, mỗi đề một lần, không góp ý: 8/13 hình qua reviewer khó tính ngay lần đầu, phần còn lại cần thêm bước "mắt lạ" ở bước 6 (chi tiết trong `references/lessons-from-runs.md`).
+
+<table>
+<tr><td width="50%" valign="top"><a href="docs/images/chien-luoc/process-flow/de-bai.md"><img src="docs/images/chien-luoc/process-flow/process-flow-light.png" alt="quy trình: đổi trả hàng qua 4 vai, hoàn tiền không chờ lên kệ" width="380"></a><br><b>quy trình</b> (người đọc: nhân viên mới bán hàng online)<br>đổi trả hàng qua 4 vai, hoàn tiền không chờ lên kệ · <a href="docs/images/chien-luoc/process-flow/de-bai.md">đề bài</a></td><td width="50%" valign="top"><a href="docs/images/chien-luoc/interaction/de-bai.md"><img src="docs/images/chien-luoc/interaction/interaction-light.png" alt="tương tác: token đổi thẳng giữa backend và Google, có PKCE" width="380"></a><br><b>tương tác</b> (người đọc: web dev lần đầu làm đăng nhập Google)<br>token đổi thẳng giữa backend và Google, có PKCE · <a href="docs/images/chien-luoc/interaction/de-bai.md">đề bài</a></td></tr>
+<tr><td width="50%" valign="top"><a href="docs/images/chien-luoc/architecture/de-bai.md"><img src="docs/images/chien-luoc/architecture/architecture-light.png" alt="kiến trúc: 9 trên 10 lượt đọc dừng ở bản chép nhanh" width="380"></a><br><b>kiến trúc</b> (người đọc: sinh viên kinh tế năm 1)<br>9 trên 10 lượt đọc dừng ở bản chép nhanh · <a href="docs/images/chien-luoc/architecture/de-bai.md">đề bài</a></td><td width="50%" valign="top"><a href="docs/images/chien-luoc/data-model/de-bai.md"><img src="docs/images/chien-luoc/data-model/data-model-light.png" alt="mô hình dữ liệu: khoá chính nào cho bài hát lặp lại trong playlist" width="380"></a><br><b>mô hình dữ liệu</b> (người đọc: DBA PostgreSQL)<br>khoá chính nào cho bài hát lặp lại trong playlist · <a href="docs/images/chien-luoc/data-model/de-bai.md">đề bài</a></td></tr>
+<tr><td width="50%" valign="top"><a href="docs/images/chien-luoc/incident/de-bai.md"><img src="docs/images/chien-luoc/incident/incident-light.png" alt="sự cố: một dòng cấu hình làm đầy đĩa Postgres sau 8 giờ" width="380"></a><br><b>sự cố</b> (người đọc: backend dev không trực on-call)<br>một dòng cấu hình làm đầy đĩa Postgres sau 8 giờ · <a href="docs/images/chien-luoc/incident/de-bai.md">đề bài</a></td><td width="50%" valign="top"><a href="docs/images/chien-luoc/mechanism/de-bai.md"><img src="docs/images/chien-luoc/mechanism/mechanism-light.png" alt="cơ chế: TCP Reno: 3 dup ACK và timeout để lại hai vết khác nhau" width="380"></a><br><b>cơ chế</b> (người đọc: chuyên gia TCP)<br>TCP Reno: 3 dup ACK và timeout để lại hai vết khác nhau · <a href="docs/images/chien-luoc/mechanism/de-bai.md">đề bài</a></td></tr>
+<tr><td width="50%" valign="top"><a href="docs/images/chien-luoc/vulnerability/de-bai.md"><img src="docs/images/chien-luoc/vulnerability/vulnerability-light.png" alt="lỗ hổng: Java4Shell: ghi tràn 62 byte ra ngoài mảng" width="380"></a><br><b>lỗ hổng</b> (người đọc: dev Java ít kinh nghiệm bảo mật)<br>Java4Shell: ghi tràn 62 byte ra ngoài mảng · <a href="docs/images/chien-luoc/vulnerability/de-bai.md">đề bài</a> · <a href="docs/images/chien-luoc/vulnerability/vulnerability-2-vi-sao-light.png">hình 2: vì sao</a></td><td width="50%" valign="top"><a href="docs/images/chien-luoc/decision/de-bai.md"><img src="docs/images/chien-luoc/decision/decision-light.png" alt="quyết định: tiền thưởng đi qua ba câu hỏi theo thứ tự" width="380"></a><br><b>quyết định</b> (người đọc: kế toán chưa đầu tư bao giờ)<br>tiền thưởng đi qua ba câu hỏi theo thứ tự · <a href="docs/images/chien-luoc/decision/de-bai.md">đề bài</a></td></tr>
+<tr><td width="50%" valign="top"><a href="docs/images/chien-luoc/concept/de-bai.md"><img src="docs/images/chien-luoc/concept/concept-light.png" alt="khái niệm: lãi kép: phần lãi của lãi phình dần" width="380"></a><br><b>khái niệm</b> (người đọc: người mới đi làm, mở sổ tiết kiệm đầu tiên)<br>lãi kép: phần lãi của lãi phình dần · <a href="docs/images/chien-luoc/concept/de-bai.md">đề bài</a></td><td width="50%" valign="top"><a href="docs/images/chien-luoc/knowledge-summary/de-bai.md"><img src="docs/images/chien-luoc/knowledge-summary/knowledge-summary-light.png" alt="tổng hợp kiến thức: ba định luật Newton cùng trả lời: lực làm gì" width="380"></a><br><b>tổng hợp kiến thức</b> (người đọc: học sinh lớp 10 ôn thi)<br>ba định luật Newton cùng trả lời: lực làm gì · <a href="docs/images/chien-luoc/knowledge-summary/de-bai.md">đề bài</a></td></tr>
+<tr><td width="50%" valign="top"><a href="docs/images/chien-luoc/note/de-bai.md"><img src="docs/images/chien-luoc/note/note-light.png" alt="ghi chú: đêm ngủ muộn nhất là đêm mang điện thoại vào phòng" width="380"></a><br><b>ghi chú</b> (người đọc: chính người viết, đọc lại sau một tuần)<br>đêm ngủ muộn nhất là đêm mang điện thoại vào phòng · <a href="docs/images/chien-luoc/note/de-bai.md">đề bài</a></td><td width="50%" valign="top"><a href="docs/images/chien-luoc/life-problem/de-bai.md"><img src="docs/images/chien-luoc/life-problem/life-problem-light.png" alt="vấn đề đời sống: vòng thiếu tiền, bị lãi, càng thiếu, và chỗ chặn nó" width="380"></a><br><b>vấn đề đời sống</b> (người đọc: hai vợ chồng tự xem)<br>vòng thiếu tiền, bị lãi, càng thiếu, và chỗ chặn nó · <a href="docs/images/chien-luoc/life-problem/de-bai.md">đề bài</a></td></tr>
+<tr><td width="50%" valign="top"><a href="docs/images/chien-luoc/idea/de-bai.md"><img src="docs/images/chien-luoc/idea/idea-light.png" alt="ý tưởng: tủ đồ chung chỉ đáng làm cho đồ đắt mà ít dùng" width="380"></a><br><b>ý tưởng</b> (người đọc: ban quản trị toà nhà)<br>tủ đồ chung chỉ đáng làm cho đồ đắt mà ít dùng · <a href="docs/images/chien-luoc/idea/de-bai.md">đề bài</a></td></tr>
+</table>
 
 ## Hướng dẫn đầy đủ tính năng
 
@@ -482,6 +498,17 @@ python3 scripts/ve.py spec.json --audit-visual --strict && python3 scripts/ve.py
 python3 scripts/ve.py --daemon-start && python3 scripts/ve.py spec.json --studio --port 4321
 ```
 
+**Vì sao đáng dùng:**
+
+- **Kéo chỉnh tay cực mượt & đồng bộ ngược về JSON** - `.excalidraw` mở trên excalidraw.com với toàn bộ khối phức hợp đã gom nhóm (`groupIds`), mũi tên neo dính hai chiều (`startBinding`/`endBinding`), seed tất định và thẻ `customData.veId`, kéo bất kỳ khối nào thì icon, chữ và dây nối chạy theo liền mạch — rồi chạy `--sync-layout` (hoặc kéo thả & đổi kích thước góc trong Live Studio v3) để ghi ngược tọa độ mới về spec JSON
+- **Hai chế độ màu chuẩn, 8 phong cách vẽ & 13 bảng màu WCAG** - SVG tô theo token (có `--standalone-svg` khoanh vùng `svg[data-ve-fig]` tự đổi sáng/tối cho GitHub/Notion không làm bẩn `:root`), `--style hatch` (vùng nền gạch chéo, ô icon có màu) và `--style colorful` (khối pastel, mỗi vai trò một màu, tự có chú thích) cùng `sketch | clean | blueprint | modern-saas | whiteboard | polished`, `--color-mode minimal | role | cloud | provider | tier`, bảng màu `--palette default | warm | slate | ocean | pastel | cloud-vivid | nord | catppuccin | tokyo-night | solarized | forest | okabe-ito | excalidraw | <file.json>`, 5 khổ đích `--target article | docs | slide | wide | og` (thẻ chia sẻ mạng xã hội `1200x630`), `--scale 2` xuất PNG Retina sắc nét, `--transparent` / `--frameless` cho slide/Figma, và cấu hình mặc định cấp dự án qua `ve.config.json` / `.verc.json` (`--config`)
+- **Tự bố trí (`dag-auto`, `radial`, `grid`), định tuyến A* vuông góc, `.ve` DSL gọn & 102 loại phần tử** - viết spec bằng JSON, YAML (`.yaml`/`.yml`) hoặc `.ve` Architecture DSL 1:1 (`--emit-dsl`), không cần ghi tọa độ với bố cục Sugiyama nhận biết cụm vùng (`dag-auto` / `dag-lr` / `dag-tb`), vòng tròn đồng tâm `radial` hoặc lưới cân đối `grid`, tránh vật cản bằng thuật toán A* vuông góc (`route: "astar"` + tách hành lang `SegmentTracker`) hoặc `route: "auto"`, gắn `link` / `tooltip` tương tác, hoặc tinh chỉnh bằng định vị tương đối (`rightOf`/`below`/`centerY`), khung `frame`/`cloudzone` tự ôm con (`contains`, `zone`, `sub`), gắn nhãn `tag` gọn trên thanh tiêu đề `entity`/`table`, ranh giới `boundary`, phễu `callout`, bo góc `elbow`, đường vòng `u-top`/`u-bottom`, tự giãn cổng, `fanout`/`fanin`/`pair`/`double`, badge `step`/`protocol`, cầu nhảy `jump`, thanh activation `sequence`, `swimlane` ngang & dọc, khối `code` thông minh (`lineNumbers`, `startLine`, `highlight`, `diff`, neo `<id>.line.<N>`), cùng **các khối mở rộng**: `c4`, `k8s`, cloud zone hãng (AWS/GCP/Azure/K8s), `uml` 3 ngăn, `state` lồng nhau, `legend` có khung/icon, `brace` `{ }`, `sticky`, `bubble`, `gantt`, `mindmap`, biểu đồ `bar` ngang/chồng, `donut`, `matrix`, `funnel`, `trace`, `sankey` và `wireframe`
+- **21 nhóm hình khối kỹ thuật theo vai trò & 294 logo công nghệ offline** - database vẽ hình trụ 3 đĩa (`db`), cache là thanh RAM kèm tia sét (`cache`), object storage là xô hình thang (`bucket`), queue là kênh mở hai đầu (`queue`), stream là ống chia partition (`pipe`), load balancer là lục giác chia tải (`gateway`), cùng tủ rack/GPU (`rack`), router/switch/tường gạch firewall/VPN (`net`), bộ tách/gom/lọc/webhook EIP (`eip`), Git/CI-CD/registry/feature flag (`repo`), data warehouse/lakehouse/BI (`lake`), blockchain/WAL/Merkle (`ledger`), K8s pod/fleet (`cluster`), event bus/WebSocket/ring buffer (`bus`) — với **414 preset `node` qua 22 miền** và sequence actor có hình dạng riêng
+- **Quét Repo tự động, 13+1 bộ nhập (9 loại Mermaid), Nâng cấp hàng loạt, Explorer tương tác, APNG/GIF thuần Python & 5 chuẩn Markdown** - quét kho mã nguồn thành Living Architecture Pack + `ARCHITECTURE.md` + trình khám phá HTML đa góc nhìn offline (`--scan <repo> --scan-html`), đánh giá và nâng cấp hàng loạt sơ đồ theo Nhóm A/B/C/D kèm ước tính chi phí (`--upgrade-dir <repo>`), chuyển thẳng **13 định dạng** (9 loại biểu đồ Mermaid, Docker Compose, SQL DDL, Kubernetes YAML, GitHub Actions, Prisma, OpenAPI/Swagger, Terraform, OpenTelemetry/Jaeger trace, Excalidraw, Draw.io XML, Graphviz DOT và DBML) sang spec chuẩn (`--from ...`), tự động vá lỗi hình học/bố cục (`--fix` v2), so sánh kiến trúc giữa hai file, nhánh git hoặc PR (`--diff` / `--diff-git` + GitHub Action [`action.yml`](docs/github-action.md)), đồng bộ tài liệu Markdown theo 5 chuẩn (`--sync-md --md-dialect github|obsidian|slidev|marp|docusaurus`), xuất trang Interactive HTML Explorer một file (`--interactive`), và tạo bộ slide HTML, PowerPoint `.pptx` gốc (`--steps --steps-pptx`), ảnh động APNG/GIF89a thuần Python (`--steps-apng` / `--steps-gif`) hoặc SVG động CSS (`--animate flow|pulse|steps`)
+- **Kiểm định Pixel Visual QA, Warm Daemon, Studio v3, Wheel Zero-Node & Warm Multimodal MCP v3** - soi ảnh PNG ở cấp pixel để bắt lỗi cắt mép, cân bằng lề và tương phản WCAG 2.1 thực tế (`--audit-visual`), chặn hồi quy từng ảnh (`--visual-diff`) hoặc cả thư mục (`--visual-diff-dir`) cùng CI Visual QA Gate, chuẩn hoá chẩn đoán `Diagnostic` có cấu trúc + telemetry thuần stdlib `ve_metrics.py`, cài lệnh `ve` & `ve-mcp` qua `pipx` hoặc gói wheel Zero-Node dựng sẵn bundle (`.github/workflows/release.yml`, mẫu cấu hình tại [`configs/mcp/`](configs/mcp/README.md)), giữ Chromium ấm (`--daemon`), chỉnh sửa trực quan trong Live Studio v3 (`--studio`), kiểm lỗi tức thì <0.2s không cần Chromium với `--dry-run` / `--strict` + `assets/spec.schema.json`, hoặc gọi `ve-mcp` qua stdio JSON-RPC 2.0 (**10 công cụ** gồm `render_diagram` chạy qua warm daemon hỗ trợ trả ảnh PNG base64 `include_images`, `get_template` và `polish_and_render`, kèm MCP Resources & Prompts)
+- **Offline hoàn toàn sau khi cài & Interactive Gallery** - engine, font, 294 logo SVG thương hiệu và 188 icon nét vẽ tay nằm sẵn trong repo; thử đổi trực tiếp phong cách, bảng màu và sáng/tối tại [Interactive Gallery Playground](https://drawing-excalidraw-figures.vercel.app/#playground)
+- **Tool gác cổng** - chặn chữ tràn, mũi tên xuyên hộp, màu sai token và lỗi typo schema (`did you mean?`) ngay lúc render, phát hiện cắt mép/tương phản kém ở cấp pixel với `--audit-visual` / `--visual-diff`, đồng thời tự sửa phần lớn va chạm hình học bằng `--fix`; phần còn lại mắt bạn quyết định
+
 ### Warm Multimodal MCP v3 (`ve-mcp`)
 
 Chạy `ve-mcp` (hoặc `python3 scripts/mcp_server.py`) qua stdio JSON-RPC 2.0 (tự nhận diện cả NDJSON lẫn framing LSP `Content-Length`). Lệnh render mặc định chạy qua warm Chromium daemon (`use_daemon: true`, tự dự phòng render trực tiếp khi lỗi transport; đặt `VE_MCP_NO_DAEMON=1` để tắt hẳn daemon), hỗ trợ trả khối ảnh PNG base64 đa phương tiện (`include_images`, `image_themes`, `max_image_bytes`), dịch nhãn (`lang`, `labels`) và khoanh vùng bảo mật thư mục (`VE_MCP_ALLOWED_OUT_ROOTS`, `VE_MCP_ALLOWED_SCAN_ROOTS`). Mẫu cấu hình sẵn cho Claude Desktop, Cursor, Antigravity và VS Code nằm tại [`configs/mcp/README.md`](configs/mcp/README.md).
@@ -516,28 +543,6 @@ Chạy `ve-mcp` (hoặc `python3 scripts/mcp_server.py`) qua stdio JSON-RPC 2.0 
 | `draw-figure` | `topic` (bắt buộc), `style`, `layout` | Lên kế hoạch, viết spec, tự sửa lỗi và render hình Excalidraw hoàn chỉnh. |
 | `fresh-eyes-review` | `topic`, `spec_path` | Chạy đánh giá "mắt lạ" về cấu trúc và thị giác Sáng/Tối cho một hình. |
 | `architecture-diff` | `base_ref`, `head_ref`, `source_path` | So sánh hai trạng thái kiến trúc thành sơ đồ diff tô màu và tóm tắt Markdown. |
-
-## Mười ba chiến lược, mỗi loại một hình mẫu
-
-Mỗi loại nội dung có một cách kể riêng: quy trình đi theo bước, sự cố đi theo thời gian, khái niệm cần một hình ảnh quen.
-Bước 1 của skill chọn chiến lược theo nội dung, chi tiết trong `references/strategies.md`.
-Mười ba hình dưới đây, mỗi hình một đề bài giả định (Java4Shell là sự cố thật) và một người đọc khác nhau.
-Mỗi hình qua ít nhất ba vòng phản biện: mỗi vòng một reviewer mới, chỉ được xem ảnh và trình độ người đọc, kể lại hình nói gì và chỉ ra chữ nào khó hiểu.
-Hình dừng khi reviewer kể lại đúng ý chính.
-Một dev Java trong team sau đó vẫn nói bộ hình Java4Shell "nhìn không hiểu, thiếu thông tin về JDK, Base64 và padding", dù mọi thuật ngữ trên hình đều có chú giải.
-Vì vậy reviewer giờ còn đổi vai và liệt kê những gì hình coi như người đọc đã biết; mẫu lỗ hổng thành bộ hai hình, hình 1 nêu trường hợp bình thường trước rồi trỏ sang hình 2.
-Bấm vào hình để đọc đề bài.
-Để biết skill có tổng quát không, bốn agent mới vẽ thêm 13 đề khác, mỗi đề một lần, không góp ý: 8/13 hình qua reviewer khó tính ngay lần đầu, phần còn lại cần thêm bước "mắt lạ" ở bước 6 (chi tiết trong `references/lessons-from-runs.md`).
-
-<table>
-<tr><td width="50%" valign="top"><a href="docs/images/chien-luoc/process-flow/de-bai.md"><img src="docs/images/chien-luoc/process-flow/process-flow-light.png" alt="quy trình: đổi trả hàng qua 4 vai, hoàn tiền không chờ lên kệ" width="380"></a><br><b>quy trình</b> (người đọc: nhân viên mới bán hàng online)<br>đổi trả hàng qua 4 vai, hoàn tiền không chờ lên kệ · <a href="docs/images/chien-luoc/process-flow/de-bai.md">đề bài</a></td><td width="50%" valign="top"><a href="docs/images/chien-luoc/interaction/de-bai.md"><img src="docs/images/chien-luoc/interaction/interaction-light.png" alt="tương tác: token đổi thẳng giữa backend và Google, có PKCE" width="380"></a><br><b>tương tác</b> (người đọc: web dev lần đầu làm đăng nhập Google)<br>token đổi thẳng giữa backend và Google, có PKCE · <a href="docs/images/chien-luoc/interaction/de-bai.md">đề bài</a></td></tr>
-<tr><td width="50%" valign="top"><a href="docs/images/chien-luoc/architecture/de-bai.md"><img src="docs/images/chien-luoc/architecture/architecture-light.png" alt="kiến trúc: 9 trên 10 lượt đọc dừng ở bản chép nhanh" width="380"></a><br><b>kiến trúc</b> (người đọc: sinh viên kinh tế năm 1)<br>9 trên 10 lượt đọc dừng ở bản chép nhanh · <a href="docs/images/chien-luoc/architecture/de-bai.md">đề bài</a></td><td width="50%" valign="top"><a href="docs/images/chien-luoc/data-model/de-bai.md"><img src="docs/images/chien-luoc/data-model/data-model-light.png" alt="mô hình dữ liệu: khoá chính nào cho bài hát lặp lại trong playlist" width="380"></a><br><b>mô hình dữ liệu</b> (người đọc: DBA PostgreSQL)<br>khoá chính nào cho bài hát lặp lại trong playlist · <a href="docs/images/chien-luoc/data-model/de-bai.md">đề bài</a></td></tr>
-<tr><td width="50%" valign="top"><a href="docs/images/chien-luoc/incident/de-bai.md"><img src="docs/images/chien-luoc/incident/incident-light.png" alt="sự cố: một dòng cấu hình làm đầy đĩa Postgres sau 8 giờ" width="380"></a><br><b>sự cố</b> (người đọc: backend dev không trực on-call)<br>một dòng cấu hình làm đầy đĩa Postgres sau 8 giờ · <a href="docs/images/chien-luoc/incident/de-bai.md">đề bài</a></td><td width="50%" valign="top"><a href="docs/images/chien-luoc/mechanism/de-bai.md"><img src="docs/images/chien-luoc/mechanism/mechanism-light.png" alt="cơ chế: TCP Reno: 3 dup ACK và timeout để lại hai vết khác nhau" width="380"></a><br><b>cơ chế</b> (người đọc: chuyên gia TCP)<br>TCP Reno: 3 dup ACK và timeout để lại hai vết khác nhau · <a href="docs/images/chien-luoc/mechanism/de-bai.md">đề bài</a></td></tr>
-<tr><td width="50%" valign="top"><a href="docs/images/chien-luoc/vulnerability/de-bai.md"><img src="docs/images/chien-luoc/vulnerability/vulnerability-light.png" alt="lỗ hổng: Java4Shell: ghi tràn 62 byte ra ngoài mảng" width="380"></a><br><b>lỗ hổng</b> (người đọc: dev Java ít kinh nghiệm bảo mật)<br>Java4Shell: ghi tràn 62 byte ra ngoài mảng · <a href="docs/images/chien-luoc/vulnerability/de-bai.md">đề bài</a> · <a href="docs/images/chien-luoc/vulnerability/vulnerability-2-vi-sao-light.png">hình 2: vì sao</a></td><td width="50%" valign="top"><a href="docs/images/chien-luoc/decision/de-bai.md"><img src="docs/images/chien-luoc/decision/decision-light.png" alt="quyết định: tiền thưởng đi qua ba câu hỏi theo thứ tự" width="380"></a><br><b>quyết định</b> (người đọc: kế toán chưa đầu tư bao giờ)<br>tiền thưởng đi qua ba câu hỏi theo thứ tự · <a href="docs/images/chien-luoc/decision/de-bai.md">đề bài</a></td></tr>
-<tr><td width="50%" valign="top"><a href="docs/images/chien-luoc/concept/de-bai.md"><img src="docs/images/chien-luoc/concept/concept-light.png" alt="khái niệm: lãi kép: phần lãi của lãi phình dần" width="380"></a><br><b>khái niệm</b> (người đọc: người mới đi làm, mở sổ tiết kiệm đầu tiên)<br>lãi kép: phần lãi của lãi phình dần · <a href="docs/images/chien-luoc/concept/de-bai.md">đề bài</a></td><td width="50%" valign="top"><a href="docs/images/chien-luoc/knowledge-summary/de-bai.md"><img src="docs/images/chien-luoc/knowledge-summary/knowledge-summary-light.png" alt="tổng hợp kiến thức: ba định luật Newton cùng trả lời: lực làm gì" width="380"></a><br><b>tổng hợp kiến thức</b> (người đọc: học sinh lớp 10 ôn thi)<br>ba định luật Newton cùng trả lời: lực làm gì · <a href="docs/images/chien-luoc/knowledge-summary/de-bai.md">đề bài</a></td></tr>
-<tr><td width="50%" valign="top"><a href="docs/images/chien-luoc/note/de-bai.md"><img src="docs/images/chien-luoc/note/note-light.png" alt="ghi chú: đêm ngủ muộn nhất là đêm mang điện thoại vào phòng" width="380"></a><br><b>ghi chú</b> (người đọc: chính người viết, đọc lại sau một tuần)<br>đêm ngủ muộn nhất là đêm mang điện thoại vào phòng · <a href="docs/images/chien-luoc/note/de-bai.md">đề bài</a></td><td width="50%" valign="top"><a href="docs/images/chien-luoc/life-problem/de-bai.md"><img src="docs/images/chien-luoc/life-problem/life-problem-light.png" alt="vấn đề đời sống: vòng thiếu tiền, bị lãi, càng thiếu, và chỗ chặn nó" width="380"></a><br><b>vấn đề đời sống</b> (người đọc: hai vợ chồng tự xem)<br>vòng thiếu tiền, bị lãi, càng thiếu, và chỗ chặn nó · <a href="docs/images/chien-luoc/life-problem/de-bai.md">đề bài</a></td></tr>
-<tr><td width="50%" valign="top"><a href="docs/images/chien-luoc/idea/de-bai.md"><img src="docs/images/chien-luoc/idea/idea-light.png" alt="ý tưởng: tủ đồ chung chỉ đáng làm cho đồ đắt mà ít dùng" width="380"></a><br><b>ý tưởng</b> (người đọc: ban quản trị toà nhà)<br>tủ đồ chung chỉ đáng làm cho đồ đắt mà ít dùng · <a href="docs/images/chien-luoc/idea/de-bai.md">đề bài</a></td></tr>
-</table>
 
 ## Màu là nghĩa
 
