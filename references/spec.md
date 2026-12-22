@@ -258,6 +258,7 @@ python3 scripts/ve.py a.json --audit-visual [--strict] [--json]                #
 python3 scripts/ve.py --audit-visual light.png [dark.png] [--json]             # standalone pixel-level PNG QA probe (exits 1 on blocking issues)
 python3 scripts/ve.py --visual-diff base.png curr.png [-o diff.png] [--visual-tol 8] [--visual-max-diff 0.5] [--json]
 python3 scripts/ve.py --visual-diff-dir base_dir/ cand_dir/ [--out-diff-dir diff_dir/] [--visual-diff-threshold 0.5] [--visual-tol 8] [--json]
+python3 scripts/ve.py a.json --looks [--out DIR]       # <name>-looks.png: the figure in hatch, colorful, sketch and polished side by side, to choose "style" by eye
 python3 scripts/ve.py a.json --style clean --target og --palette ocean --scale 2 --transparent
 python3 scripts/ve.py a.json --standalone-svg --svg-only   # scoped light/dark SVG, skip PNG screenshots
 python3 scripts/ve.py a.json --json                   # machine-readable JSON output + diagnostics

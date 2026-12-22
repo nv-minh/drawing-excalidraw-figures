@@ -25,6 +25,10 @@ fig-dark.png     preview, dark theme
 - **Fully offline after setup & interactive gallery** - engine, fonts, 194 brand SVG logos, and 188 vector icons live in the repo; try live style, palette, and theme switching in the [Interactive Gallery Playground](https://drawing-excalidraw-figures.vercel.app/#playground)
 - **A gatekeeping tool** - blocks overflowing text, arrows through boxes, off-token colors, and schema typos (`did you mean?`) at render time, catches pixel-level clipping/contrast regressions with `--audit-visual` / `--visual-diff`, and auto-fixes most geometric collisions with `--fix`; the rest is your eye's call
 
+**Pick a look by eye.** `python3 scripts/ve.py fig.json --looks` puts the same figure in four styles on one picture; the agent sends it when you have not named a style, and asks at most three questions, each with suggestions, before it draws from a vague request:
+
+<p align="center"><img src="docs/images/looks.png" alt="The same system in the hatch, colorful, sketch and polished styles" width="900"></p>
+
 Try live style, palette, and theme switching in the [Interactive Gallery Playground](https://drawing-excalidraw-figures.vercel.app/#playground), or see what happens when four AI models race on the same brief: [32 figures, eight cases](https://drawing-excalidraw-figures.vercel.app/#so-sanh).
 
 ## Not only for engineering
@@ -53,7 +57,7 @@ nothing guessed, every rule has its source recorded in `references/sources.md`.
 
 ## The six-step workflow
 
-1. Ask who the reader is and what they already know (newcomer, developer, specialist), list the terms the figure must explain, and pick compact or newcomer-explainer mode. Then write exactly one sentence: "Looking at this figure, the reader SEES ... which the passage does not show." If you cannot write that sentence, do not draw.
+1. If something unclear would change the figure (reader, scope, look, numbers), ask once before drawing, with suggestions; draw right away when the request is clear; when nobody can answer, choose and state the assumption. Settle what the reader already knows (newcomer, developer, specialist), list the terms the figure must explain, and pick compact or newcomer-explainer mode. Then write exactly one sentence: "Looking at this figure, the reader SEES ... which the passage does not show." If you cannot write that sentence, do not draw.
 2. List the facts: actors, steps, failure branches, real numbers taken verbatim from the source. For a rough idea: concepts, relations, tensions, and what the writer wants the reader to believe.
 3. Pick the figure type by what must be seen (sequence, swimlane, state, ER, byte cells, timeline, threshold...).
 4. Write the JSON spec - copy a template from `examples/`, never start from scratch.

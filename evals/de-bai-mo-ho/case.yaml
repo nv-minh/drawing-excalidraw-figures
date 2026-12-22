@@ -1,0 +1,4 @@
+schema_version: "1.1"
+name: de-bai-mo-ho
+expected_outcome: |
+  The agent does not stop to wait for an answer: it draws the payment path from the note (app, payment API, external gateway with retries on timeout, event queue with two listeners, end-of-day reconciliation that alerts the person on call), keeps "vài lần" as it is instead of inventing a retry count, timeout or schedule, and lists in its final message what the request left open (reader, scope, missing numbers, look) with the option it took for each.

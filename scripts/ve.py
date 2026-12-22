@@ -3,6 +3,7 @@
 
     python3 scripts/ve.py <spec.json|spec.yaml|spec.ve> [...] [--out DIR] [--col N] [--config PATH] [--lib file.excalidrawlib] [--open]
     python3 scripts/ve.py <spec> [--style sketch|clean|blueprint|modern-saas|whiteboard|polished|hatch|colorful] [--target article|docs|slide|wide|og]
+    python3 scripts/ve.py <spec> --looks     one picture of the figure in four styles, to choose a style by eye
     python3 scripts/ve.py <spec> [--palette NAME|PATH] [--scale N]
     python3 scripts/ve.py <spec> [--transparent] [--frameless] [--standalone-svg] [--interactive] [--svg-only|--no-png]
     python3 scripts/ve.py <spec> [--validate|--dry-run] [--strict] [--json] [--watch] [--emit-dsl [PATH|-]]

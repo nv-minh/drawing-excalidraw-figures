@@ -25,6 +25,10 @@ fig-dark.png     bản xem trước, chế độ tối
 - **Offline hoàn toàn sau khi cài & Interactive Gallery** - engine, font, 194 logo SVG thương hiệu và 188 icon nét vẽ tay nằm sẵn trong repo; thử đổi trực tiếp phong cách, bảng màu và sáng/tối tại [Interactive Gallery Playground](https://drawing-excalidraw-figures.vercel.app/#playground)
 - **Tool gác cổng** - chặn chữ tràn, mũi tên xuyên hộp, màu sai token và lỗi typo schema (`did you mean?`) ngay lúc render, phát hiện cắt mép/tương phản kém ở cấp pixel với `--audit-visual` / `--visual-diff`, đồng thời tự sửa phần lớn va chạm hình học bằng `--fix`; phần còn lại mắt bạn quyết định
 
+**Chọn kiểu vẽ bằng mắt.** `python3 scripts/ve.py fig.json --looks` ghép cùng một hình theo bốn kiểu vào một ảnh. Khi đề bài chưa rõ, agent hỏi một lượt trước khi vẽ: tối đa ba câu, câu nào cũng kèm gợi ý và một lựa chọn nên dùng:
+
+<p align="center"><img src="docs/images/looks.png" alt="Cùng một hệ thống theo bốn kiểu hatch, colorful, sketch và polished" width="900"></p>
+
 Trải nghiệm đổi style, bảng màu và Sáng/Tối tức thì tại [Interactive Gallery Playground](https://drawing-excalidraw-figures.vercel.app/#playground), hoặc xem bốn model AI thi nhau vẽ cùng một đề: [32 hình, tám đề](https://drawing-excalidraw-figures.vercel.app/#so-sanh).
 
 ## Không chỉ cho kỹ thuật
@@ -53,7 +57,7 @@ không đoán, mọi luật đều có nguồn ghi trong `references/sources.md`
 
 ## Quy trình sáu bước
 
-1. Hỏi người đọc là ai và đã biết gì (người mới, dev, chuyên gia), liệt kê thuật ngữ cần giải thích ngay trong hình, chọn chế độ cô đọng hay giải thích cho người mới. Rồi viết đúng một câu: "Nhìn hình này, người đọc THẤY ... mà đoạn văn không cho thấy." Không viết được câu đó thì không vẽ.
+1. Chỗ nào chưa rõ mà làm hình khác đi (người đọc, phạm vi, kiểu vẽ, số liệu) thì hỏi một lượt trước khi vẽ, kèm gợi ý; đề đã rõ thì vẽ luôn; không ai trả lời thì tự chọn và ghi rõ giả định. Xác định người đọc đã biết gì (người mới, dev, chuyên gia), liệt kê thuật ngữ cần giải thích ngay trong hình, chọn chế độ cô đọng hay giải thích cho người mới. Rồi viết đúng một câu: "Nhìn hình này, người đọc THẤY ... mà đoạn văn không cho thấy." Không viết được câu đó thì không vẽ.
 2. Ghi danh sách sự thật: actor, bước, nhánh lỗi, số thật lấy nguyên từ nguồn. Với ý tưởng thô: khái niệm, quan hệ, chỗ căng thẳng và điều người viết muốn người đọc tin.
 3. Chọn loại hình theo cái cần thấy (sequence, swimlane, state, ER, byte cells, timeline, threshold...).
 4. Viết spec JSON - chép template từ `examples/`, không viết từ đầu.
