@@ -375,11 +375,10 @@ class TestStudioAuditFixes:
             assert ctrl.get_state()['ok'] is True
 
             # Breaking it again triggers Loi(SystemExit) inside watcher reload, watcher stays alive!
-            v_ok = ctrl.get_state()['version']
             time.sleep(0.05)
             mmd_path.write_text('flowchart LR\n', encoding='utf-8')
             deadline = time.time() + 2.5
-            while ctrl.get_state()['version'] == v_ok and time.time() < deadline:
+            while ctrl.get_state()['ok'] and time.time() < deadline:    # not the version: one write can be loaded twice
                 time.sleep(0.03)
             assert ctrl.get_state()['ok'] is False
             assert ctrl._watch_thread.is_alive()
