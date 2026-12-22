@@ -302,7 +302,7 @@ class TestCoreGeometryMacrosAndJumps:
         out_z = VCORE.m_plot({'t': 'plot', 'x': 0, 'y': 200, 'w': 200, 'h': 100, 'lines': [{'points': [[0, 1], [0, 5]]}]})
         assert any(e.get('t') == 'line' for e in out_z)
 
-    def test_m3_curved_arrow_free_label_follows_bezier_midpoint(self):
+    def test_m3_curved_arrow_free_label_follows_the_drawn_curve(self):
         sk, *_ = VCORE.dung([
             {'t': 'box', 'id': 'a', 'x': 0, 'y': 100, 'w': 80, 'h': 50, 'text': 'A'},
             {'t': 'box', 'id': 'b', 'x': 280, 'y': 100, 'w': 80, 'h': 50, 'text': 'B'},
@@ -310,12 +310,9 @@ class TestCoreGeometryMacrosAndJumps:
         ])
         ar = next(e for e in sk if e.get('type') == 'arrow')
         lab = next(e for e in sk if e.get('type') == 'text' and e.get('text') == 'mid')
-        p0_y = ar['y'] + ar['points'][0][1]
-        ctrl_y = ar['y'] + ar['points'][1][1]
-        p2_y = ar['y'] + ar['points'][2][1]
-        bez_mid_y = 0.25 * p0_y + 0.5 * ctrl_y + 0.25 * p2_y
+        mid_y = ar['y'] + ar['points'][1][1]            # the curve runs through the middle point
         th = 16 * 1.35
-        expected_y = bez_mid_y - (th / 2 + 4) - th / 2
+        expected_y = mid_y - (th / 2 + 4) - th / 2
         assert abs(lab['y'] - expected_y) < 1.0
 
     def test_m8_row_col_negative_overhang_offset(self):
@@ -652,13 +649,12 @@ class TestComponentsExtendedLayoutLintExcalidraw:
         assert bub['tail'] == 'bottom'
 
     def test_m16_curved_arrow_collision_and_l6_reverse_only_check2c(self):
-        # M16: curved arrow whose control vertex lies inside box 'obs' while Bezier curve stays clear
-        # p0=(86,125), p2=(314,125), bend=-120 -> ctrl=(200, 5), bezier apex=(200, 65)
-        # Box obs at y=0..40 contains control vertex (200, 5) & control polygon, but Bezier curve stays at y>=65!
+        # M16: from (86,125) to (314,125) with bend=-120 the curve is an arch with its top at (200, 5).
+        # Box obs at y=50..85 stands under the arch: the curve passes above it and to its sides.
         els_clear = [
             {'t': 'box', 'id': 'a', 'x': 0, 'y': 100, 'w': 80, 'h': 50, 'text': 'A'},
             {'t': 'box', 'id': 'b', 'x': 320, 'y': 100, 'w': 80, 'h': 50, 'text': 'B'},
-            {'t': 'box', 'id': 'obs', 'x': 160, 'y': 0, 'w': 80, 'h': 40, 'text': 'Obs'},
+            {'t': 'box', 'id': 'obs', 'x': 160, 'y': 50, 'w': 80, 'h': 35, 'text': 'Obs'},
             {'t': 'arrow', 'from': 'a', 'to': 'b', 'bend': -120},
         ]
         sk, raw, hinh, la, goc = VCORE.dung(els_clear)
@@ -666,11 +662,11 @@ class TestComponentsExtendedLayoutLintExcalidraw:
         _cung, nhac = VLINT.soat(conv, hinh, la, goc, sk, None)
         assert not [w for w in nhac if "crosses shape 'obs'" in w]
 
-        # Now place obs right on the Bezier apex (y=50..85): curve DOES cross obs -> caught!
+        # Now place obs on the top of the arch (y=0..40): the curve runs through it -> caught!
         els_hit = [
             {'t': 'box', 'id': 'a', 'x': 0, 'y': 100, 'w': 80, 'h': 50, 'text': 'A'},
             {'t': 'box', 'id': 'b', 'x': 320, 'y': 100, 'w': 80, 'h': 50, 'text': 'B'},
-            {'t': 'box', 'id': 'obs', 'x': 160, 'y': 50, 'w': 80, 'h': 35, 'text': 'Obs'},
+            {'t': 'box', 'id': 'obs', 'x': 160, 'y': 0, 'w': 80, 'h': 40, 'text': 'Obs'},
             {'t': 'arrow', 'from': 'a', 'to': 'b', 'bend': -120},
         ]
         sk2, raw2, hinh2, la2, goc2 = VCORE.dung(els_hit)

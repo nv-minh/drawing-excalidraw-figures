@@ -250,21 +250,8 @@ def path_length(pts):
 
 
 def point_along(pts, at=0.5, curved=False):
-    """Return `(x, y, is_horizontal)` at fraction (`<= 1`) or distance (`> 1`) along `pts`.
-
-    When `curved=True` and `len(pts) == 3`, evaluates the quadratic Bezier curve so badges/pills
-    sit directly on Excalidraw's curved spline instead of floating on the unsmoothed control point.
-    """
-    if curved and len(pts) == 3:
-        p0, p1, p2 = pts
-        # Approximate curve arc length via 12 subdivisions
-        samples = []
-        for k in range(13):
-            u = k / 12.0
-            mu = 1.0 - u
-            samples.append((mu * mu * p0[0] + 2 * mu * u * p1[0] + u * u * p2[0],
-                            mu * mu * p0[1] + 2 * mu * u * p1[1] + u * u * p2[1]))
-        return point_along(samples, at, curved=False)
+    """Return `(x, y, is_horizontal)` at fraction (`<= 1`) or distance (`> 1`) along `pts`, or along the curve drawn through them."""
+    pts = drawn_line(pts, curved)
     segs = [(pts[k], pts[k + 1], math.hypot(pts[k + 1][0] - pts[k][0], pts[k + 1][1] - pts[k][1]))
             for k in range(len(pts) - 1)]
     tot = sum(s[2] for s in segs) or 1.0
@@ -280,17 +267,16 @@ def point_along(pts, at=0.5, curved=False):
 
 
 def drawn_line(pts, curved=False):
-    """`pts` as Excalidraw draws them: a rounded line of three points is a curve that runs through the middle one."""
-    if not curved or len(pts) != 3:
+    """`pts` as Excalidraw draws them: a rounded line is a curve that runs through all of its points."""
+    if not curved or len(pts) < 3:
         return pts
-    a, m, b = pts
-    line = []
-    for p, q, before, after in ((a, m, a, b), (m, b, a, b)):
-        for t in (k / 12 for k in range(12)):
+    steps, line = max(24 // (len(pts) - 1), 1), []
+    for before, p, q, after in zip((pts[0], *pts), pts, pts[1:], (*pts[2:], pts[-1])):
+        for t in (k / steps for k in range(steps)):
             u = 1 - t
             line.append(tuple(u ** 3 * p[i] + 3 * u * u * t * (p[i] + (q[i] - before[i]) / 6)
                               + 3 * u * t * t * (q[i] - (after[i] - p[i]) / 6) + t ** 3 * q[i] for i in (0, 1)))
-    return [*line, b]
+    return [*line, pts[-1]]
 
 
 def line_in_box(pts, box, inset=0):
@@ -851,17 +837,10 @@ def auto_route_arrow(
         _record_routed_segments(best[0], existing_segments, record_segments)
         return best
 
-    # Fallback: curved bend detours -- test sampled quadratic Bezier curve (not just control polygon)
+    # Fallback: curved bend detours
     for bnd in (55, -55, 95, -95, 145, -145, 200, -200):
         pts, sharp = base_duong(dict(alt_base, bend=bnd), a, b)
-        if len(pts) == 3:
-            p0, p1, p2 = pts
-            curve_pts = [((1 - u) ** 2 * p0[0] + 2 * (1 - u) * u * p1[0] + u * u * p2[0],
-                          (1 - u) ** 2 * p0[1] + 2 * (1 - u) * u * p1[1] + u * u * p2[1])
-                         for u in (0.0, 0.25, 0.5, 0.75, 1.0)]
-        else:
-            curve_pts = pts
-        if xuyen_fn(curve_pts, a, b, than, co=-8) is None:
+        if xuyen_fn(drawn_line(pts, not sharp), a, b, than, co=-8) is None:
             _record_routed_segments(pts, existing_segments, record_segments)
             return pts, sharp
 

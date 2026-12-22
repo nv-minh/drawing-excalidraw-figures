@@ -101,18 +101,9 @@ def _is_curved_3pt(pts, spec) -> bool:
     return bool(spec.get('bend')) or ('points' not in spec)
 
 
-def _sample_arrow_pts(pts, spec, steps: int = 8):
-    """Sample a curved 3-point quadratic Bezier arrow into `steps` chords for accurate collision checks."""
-    if not _is_curved_3pt(pts, spec):
-        return pts
-    p0, p1, p2 = pts
-    return [
-        (
-            ((1.0 - k / steps) ** 2) * p0[0] + 2 * (1.0 - k / steps) * (k / steps) * p1[0] + ((k / steps) ** 2) * p2[0],
-            ((1.0 - k / steps) ** 2) * p0[1] + 2 * (1.0 - k / steps) * (k / steps) * p1[1] + ((k / steps) ** 2) * p2[1],
-        )
-        for k in range(steps + 1)
-    ]
+def _sample_arrow_pts(pts, spec):
+    """The line of an arrow as it is drawn: a bent one in short chords."""
+    return VCONN.drawn_line(pts, _is_curved_3pt(pts, spec))
 
 
 def _goi_y_duong_dict(e, A, B, than) -> dict[str, Any] | None:
@@ -1309,7 +1300,7 @@ def soat(
     for ar in (e for e in conv if len(e.get('points', [])) >= 2 and (e['type'] == 'arrow' or
                (e['type'] == 'line' and '~life~' not in str(e.get('id', '')) and '~gly~' not in str(e.get('id', ''))
                 and not _la_dau_nho(e)))):
-        P = [(ar['x'] + p[0], ar['y'] + p[1]) for p in ar['points']]
+        P = VCONN.drawn_line([(ar['x'] + p[0], ar['y'] + p[1]) for p in ar['points']], bool(ar.get('roundness')))
         ameta = arrow_meta.get(str(ar.get('id', '')))
         a_from = ameta[0] if ameta else None
         b_to = ameta[1] if ameta else None

@@ -19,6 +19,8 @@ import ve  # noqa: E402
 import ve_autofix as VAF  # noqa: E402
 import ve_connectors as VCONN  # noqa: E402
 import ve_core as VCORE  # noqa: E402
+import ve_lint as VLINT  # noqa: E402
+import ve_render as VR  # noqa: E402
 import ve_schema as VS  # noqa: E402
 import ve_story as VSTORY  # noqa: E402
 import ve_svg_sanitize as VSAN  # noqa: E402
@@ -125,13 +127,13 @@ class TestLabelBackground:
 
     @pytest.mark.parametrize('kw', [
         {'labelDy': -14}, {'labelDy': 9}, {'labelDy': -16, 'double': True}, {'down': True, 'labelDx': 34},
-        {'gap': 200, 'bend': 60}, {'gap': 200, 'bend': 20}])                    # a bent arrow runs through its middle point, the label stands in the bend
+        {'gap': 200, 'bend': 80, 'labelDy': -14}])                              # in the bend: the curve is flat there, two straight pieces would not be
     def test_an_arrow_is_drawn_over_the_background_of_a_label_beside_it(self, kw):
         background, arrow = self.order(polished(**{'gap': 60, 'text': 'map', **kw}))
         assert background < min(arrow)
 
     @pytest.mark.parametrize('kw', [
-        {}, {'labelAt': 0.4}, {'labelDy': -5}, {'down': True}, {'gap': 300, 'bend': 60, 'labelAt': 0.3, 'labelDy': 24}])
+        {}, {'labelAt': 0.4}, {'labelDy': -5}, {'down': True}, {'gap': 200, 'bend': 60}, {'gap': 200, 'bend': -20}])
     def test_the_background_keeps_the_line_out_of_the_words_of_a_label_on_it(self, kw):
         background, arrow = self.order(polished(**{'gap': 160, 'text': 'map', **kw}))
         assert background > max(arrow)
@@ -169,3 +171,99 @@ class TestLabelBackground:
         fixed = VAF.autofix_spec(polished(60, text='Verified'))
         background, arrow = self.order(fixed.spec)
         assert crowded(fixed.spec) == [] and background < min(arrow)
+
+
+# ───────────────────────── bent arrows: Excalidraw draws a curve through the middle point ─────────────────────────
+class TestBentArrows:
+    @staticmethod
+    def center(o: dict) -> tuple[float, float]:
+        return o['x'] + o['width'] / 2, o['y'] + o['height'] / 2
+
+    @staticmethod
+    def scene_points(arrow: dict) -> list[tuple[float, float]]:
+        return [(arrow['x'] + x, arrow['y'] + y) for x, y in arrow['points']]
+
+    @pytest.mark.slow
+    def test_e2e_labels_and_step_numbers_stand_on_the_curve_that_is_drawn(self, tmp_path):
+        """Against the path in the exported SVG, the only place where the curve itself can be read."""
+        from playwright.sync_api import sync_playwright
+        arrows = [{'bend': -60}, {'bend': 20}, {'bend': 130}, {'bend': 60, 'down': True}, {'to': 'a'}]
+        spec = {'style': 'polished', 'elements': [
+            {**e, **({'y': e['y'] + 400 * i} if 'y' in e else {}), **{k: f'{e[k]}{i}' for k in ('id', 'from', 'to') if k in e}}
+            for i, kw in enumerate(arrows) for e in polished(**{'gap': 240, 'text': 'map', 'step': i + 1, **kw})['elements']]}
+        (tmp_path / 'bent.json').write_text(json.dumps(spec), encoding='utf-8')
+        assert ve.main([str(tmp_path / 'bent.json'), '--out', str(tmp_path)]) == 0
+        with sync_playwright() as p:
+            browser = VR._launch(p)
+            page = browser.new_page()
+            page.set_content((tmp_path / 'bent.svg').read_text(encoding='utf-8'))
+            drawn = page.evaluate("""ids => ids.map(id => {
+              const line = [...document.querySelectorAll(`[data-ve-id="${id}"] path[stroke-width="2"][fill="none"]`)]
+                .sort((a, b) => b.getTotalLength() - a.getTotalLength())[0];
+              return Array.from({length: line.getTotalLength()}, (_, d) => line.getPointAtLength(d)).map(p => [p.x, p.y]);
+            })""", [f'go{i}' for i in range(len(arrows))])
+            browser.close()
+        scene = json.loads((tmp_path / 'bent.excalidraw').read_text(encoding='utf-8'))['elements']
+        by_id = {e['id']: e for e in scene}
+        for i, path in enumerate(drawn):
+            arrow = by_id[f'go{i}']
+            path = [(arrow['x'] + x, arrow['y'] + y) for x, y in path]
+
+            def off(point):
+                return min(math.dist(point, q) for q in path)
+            assert max(map(off, VCONN.drawn_line(self.scene_points(arrow), curved=True))) < 2
+            step = next(e['containerId'] for e in scene if e.get('text') == str(i + 1)).removesuffix('~sbt')
+            for mark in ('~sb', '~pl'):                                         # the circle of the step number and the background of the label
+                assert off(self.center(by_id[step + mark])) < 2, (arrows[i], mark)
+
+    @pytest.mark.parametrize('pts', [[(0, 0), (50, 100), (100, 0)], [(0, 0), (0, -40), (60, -40), (60, 0)]])
+    def test_a_rounded_line_is_a_curve_through_all_of_its_points(self, pts):
+        line = VCONN.drawn_line(pts, curved=True)
+        assert all(min(math.dist(p, q) for q in line) < 1e-6 for p in pts)
+        way = [math.atan2(q[1] - p[1], q[0] - p[0]) for p, q in zip(line, line[1:])]
+        assert max(abs(math.remainder(b - a, math.tau)) for a, b in zip(way, way[1:])) < math.radians(45)       # the points themselves turn by 127 and 90 degrees
+
+    @pytest.mark.parametrize('bend', [-60, 20, 60])
+    @pytest.mark.parametrize('kw', [{'text': 'map'}, {'step': 1, 'stepAt': 0.5}, {'pill': 'map', 'pillAt': 0.5}])
+    def test_what_stands_halfway_stands_on_the_middle_point(self, kw, bend):
+        built = ve.build_spec(polished(200, bend=bend, **kw))['skeleton']
+        arrow = next(o for o in built if o['id'] == 'go')
+        mark = next(o for o in built if '~gly~' in str(o['id']))
+        assert self.center(mark) == pytest.approx(self.scene_points(arrow)[1], abs=1)
+
+    def test_the_checker_looks_for_a_label_where_excalidraw_puts_it(self):
+        """The label of an arrow of three points is centered on the middle one."""
+        built = ve.build_spec({**polished(200, bend=60, text='map'), 'style': 'sketch'})
+        drawn = {e['id']: e for e in VLINT._synth_conv(built['skeleton'], built['raw'])}
+        assert self.center(drawn['go~txt']) == pytest.approx(self.scene_points(drawn['go'])[1], abs=1)
+
+    @pytest.mark.parametrize(('x', 'y', 'is_crossed'), [(259, 317, True), (259, 285, False)])
+    def test_a_text_is_checked_against_the_curve(self, x, y, is_crossed):
+        """The curve bulges out of the two straight pieces between its points: one text on it, one between the two."""
+        spec = {'elements': [
+            {'t': 'box', 'id': 'a', 'x': 0, 'y': 200, 'w': 80, 'h': 50, 'text': 'A'},
+            {'t': 'box', 'id': 'b', 'x': 380, 'y': 200, 'w': 80, 'h': 50, 'text': 'B'},
+            {'t': 'arrow', 'from': 'a', 'to': 'b', 'bend': 120}, {'t': 'text', 'x': x, 'y': y, 'text': 'note', 'size': 16}]}
+        said = VAF._evaluate_spec(spec, ctx=None, base_dir=None).all_warnings
+        assert any('runs through text' in w for w in said) == is_crossed
+
+    @pytest.mark.parametrize(('x', 'y', 'is_crossed'), [(90, 33, True), (115, 75, False)])
+    def test_a_shape_is_checked_against_the_curve(self, x, y, is_crossed):
+        """One on the shoulder of the arch, which the straight pieces miss, and one under it, which they cut."""
+        spec = {'elements': [
+            {'t': 'box', 'id': 'a', 'x': 0, 'y': 100, 'w': 80, 'h': 50, 'text': 'A'},
+            {'t': 'box', 'id': 'b', 'x': 320, 'y': 100, 'w': 80, 'h': 50, 'text': 'B'},
+            {'t': 'box', 'id': 'near', 'x': x, 'y': y, 'w': 60, 'h': 30}, {'t': 'arrow', 'from': 'a', 'to': 'b', 'bend': -120}]}
+        said = VAF._evaluate_spec(spec, ctx=None, base_dir=None).all_warnings
+        assert any("crosses shape 'near'" in w for w in said) == is_crossed
+
+    def test_the_automatic_route_takes_a_bend_that_is_clear_as_drawn(self):
+        """Bent by 55 the curve would come too near to the shape below the line, so the arrow goes above."""
+        a, b, on_the_line, below = ({'id': k, 'x': x, 'y': y, 'w': w, 'h': h} for k, x, y, w, h in (
+            ('a', 0, 0, 80, 50), ('b', 320, 0, 80, 50), ('c', 190, 15, 20, 20), ('d', 90, 61, 40, 30)))
+
+        def no_corners(e, *shapes, **kw):
+            return VCORE._duong({k: v for k, v in e.items() if k != 'route'}, *shapes)
+        pts, _ = VCONN.auto_route_arrow({'from': 'a', 'to': 'b', 'route': 'auto'}, a, b, [a, b, on_the_line, below],
+                                        no_corners, VCORE._xuyen, _skip_astar=True)
+        assert pts[1] == pytest.approx((200, 25 - 55))
