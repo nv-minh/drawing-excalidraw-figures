@@ -7,12 +7,14 @@ import pathlib
 import urllib.error
 import urllib.request
 
+import build_reference_sheets as REF
 import pytest
 import ve
 import ve_autofix
 import ve_core as VCORE
 import ve_diff
 import ve_lint
+import ve_metrics
 import ve_story
 import ve_studio as VSTU
 
@@ -103,6 +105,25 @@ def test_a_label_and_sub_that_fit_are_left_alone(shape):
     assert not built['errors'] and not any('\n' in o['label']['text'] for o in lines_of(built))
 
 
+def test_a_sub_line_that_fits_stays_on_one_line():
+    built = build({'t': 'box', 'id': 'a', 'x': 0, 'y': 0, 'w': 150, 'h': 100, 'size': 17, 'text': 'Trip Lifecycle\n& Matching',
+                   'sub': 'State machine, pricing'})
+    assert [o['label']['text'] for o in lines_of(built)] == ['Trip Lifecycle\n& Matching', 'State machine, pricing']
+
+
+@pytest.mark.parametrize('align', ['left', 'center', 'right'])
+def test_excalidraw_has_room_for_the_lines_we_broke(align):
+    """It breaks a label again when it measures it wider than its box, and it measures this line 20% wider than we do."""
+    line = 'đạt SLO → 100%'
+    for w in range(80, 200):
+        _, sub = lines_of(build({'t': 'box', 'id': 'a', 'x': 0, 'y': 0, 'w': w, 'h': 90, 'text': 'API', 'sub': line, 'align': align}))
+        if sub['label']['text'] == line:            # the narrowest box that keeps it on one line
+            break
+    assert sub['width'] - 10 >= 1.2 * ve_metrics.est_text_width(line, 16)
+    left, right = sub['x'], w - sub['x'] - sub['width']         # the text still starts, ends or centers where the box does
+    assert {'left': left == 0, 'center': abs(left - right) < .1, 'right': right == 0}[align]
+
+
 def test_align_and_valign_hold_for_a_label_with_a_sub_line():
     box = {'t': 'box', 'id': 'a', 'x': 0, 'y': 0, 'w': 260, 'h': 160, 'text': 'API', 'sub': 'port 8080'}
     tops = {v: text_band(lines_of(build({**box, 'valign': v}))[0])[0] for v in ('top', 'middle', 'bottom')}
@@ -122,6 +143,20 @@ def test_the_legend_leaves_out_what_a_figure_only_builds_on(tmp_path):
     by = shapes(built)
     texts = {o['text'] if o['type'] == 'text' else (o.get('label') or {}).get('text') for o in by.values()}
     assert {'stock', 'picking'} <= texts and 'billing' not in texts
+
+
+def test_the_legend_leaves_out_a_name_that_stands_for_several_colors():
+    """Template 52 colors each AI block by hand: its legend said "AI / ML" five times and had no room for the arrows."""
+    spec = json.loads((ROOT / 'examples' / '52-ai-agentic-rag-platform.json').read_text(encoding='utf-8'))
+    built = ve.build_spec({**spec, 'style': 'colorful'}, base_dir=ROOT / 'examples')
+    names = [o['text'] for o in built['skeleton'] if o['type'] == 'text' and o['text'] in {'AI / ML', 'Database', 'mTLS Secured', 'Sync RPC', 'Async Event'}]
+    assert 'Database' in names and 'mTLS Secured' in names and 'AI / ML' not in names
+
+
+def test_no_legend_when_no_name_has_a_color_of_its_own():
+    blocks = [{'t': 'node', 'id': c, 'preset': 'llm', 'text': c, 'color': c, 'x': 200 * i, 'y': 0} for i, c in enumerate(('orange', 'cyan'))]
+    built = build(*blocks, style='colorful', colorMode='cloud')
+    assert not [o for o in shapes(built).values() if o['type'] == 'text' and o['text'] not in ('orange', 'cyan')]
 
 
 STORY = {'style': 'colorful', 'elements': [
@@ -166,6 +201,22 @@ def test_text_color_is_the_color_of_the_text_only():
         said = [o['strokeColor'] if o['type'] == 'text' else o['label']['strokeColor']
                 for o in inked['skeleton'] if (o.get('text') or (o.get('label') or {}).get('text')) == 'A']
         assert said == [VCORE.mau('err')], shape['t']
+
+
+def test_the_drawing_inside_a_hatched_shape_has_the_hue_of_the_shape():
+    ink = VCORE.mau('ink')
+    black = {t for t, more in REF.SHAPES.items() if 'color' not in more
+             for o in shapes(build({'t': t, 'id': 'a', 'x': 0, 'y': 0, 'w': 130, 'h': 70, 'text': t, **more})).values()
+             if o['type'] != 'text' and o.get('strokeColor') == ink}
+    assert not black
+
+
+def test_tiles_on_another_surface_keep_the_drawing_of_their_kind():
+    """`--style hatch` on a figure that asks for `surface: glass`: without a line icon every tile showed the same chip."""
+    def icon(preset):
+        built = build({'t': 'node', 'id': 'a', 'preset': preset, 'x': 0, 'y': 0, 'text': 'A'}, surface='glass')
+        return [(o['type'], round(o.get('width', 0)), round(o.get('height', 0))) for o in built['skeleton'] + built['raw'] if o.get('label') is None]
+    assert len({str(icon(p)) for p in ('guardrail', 'ai-agent', 'rag-chunker', 'eval-judge')}) == 4
 
 
 def test_what_overlaps_a_translucent_shape_stays_visible():

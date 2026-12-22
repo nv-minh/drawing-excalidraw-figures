@@ -939,7 +939,8 @@ def _mau_nhan(e, mac_dinh='soft'):
     an l4 `db` filled l4 kept l4 text at 2.58:1 in dark ."""
     c = resolve_color_token(e.get('color', 'ink'))
     f = resolve_color_token(e.get('fill', mac_dinh))
-    if f and e.get('fillStyle', 'solid') == 'solid' and c in MAU and \
+    style = e.get('fillStyle') or ('hachure' if get_active_ctx().surface == 'hatch' else 'solid')
+    if f and style == 'solid' and c in MAU and \
             (nen(f).lower(), MAU[c].lower()) in TINT_TEXT_FAILS:
         return 'ink'
     return c
@@ -2995,13 +2996,16 @@ def _with_sub_line(e, left=0):
         return (e['w'] - left) * {'ellipse': math.sqrt(1 - off * off), 'diamond': 1 - off}.get(e['t'], 1)
 
     for _ in range(3):          # a broken line makes the block higher, and a round shape is narrower there
-        texts = [VEXT._wrap_text(txt, room(size_of(texts)[1]) - 18, s, _sub_line_width) for txt, s in zip(texts, sizes)]
+        texts = [VEXT._wrap_text(txt, room(size_of(texts)[1]) - 10, s, _sub_line_width) for txt, s in zip(texts, sizes)]
     wide, high = size_of(texts)
     label_h = VM.est_text_height(texts[0], sizes[0])
     pad = e['h'] * {'ellipse': .15, 'diamond': .25}.get(e['t'], 0) + 5
     start = {'top': pad, 'bottom': e['h'] - pad - high}.get(e.get('valign'), (e['h'] - high) / 2)
-    ghosts = [_khung({'x': e['x'] + left, 'y': e['y'] + y - 6, 'w': e['w'] - left, 'h': h + 12, 'text': txt, 'size': s, 'color': c},
-                     id=f'{pid}~{part}', align=e.get('align', 'center'))
+    align = e.get('align', 'center')
+    spare = (e['w'] - left) * .15           # so that Excalidraw does not break a line again that it measures a little wider
+    x = e['x'] + left - spare * {'left': 0, 'right': 1}.get(align, .5)
+    ghosts = [_khung({'x': x, 'y': e['y'] + y - 6, 'w': e['w'] - left + spare, 'h': h + 12, 'text': txt, 'size': s, 'color': c},
+                     id=f'{pid}~{part}', align=align)
               for part, y, h, txt, s, c in (
                   ('lab', start, label_h, texts[0], sizes[0], e.get('textColor') or _mau_nhan(e, None)),
                   ('sub', start + label_h, high - label_h, texts[1], sizes[1], e.get('subColor', 'muted')))]
@@ -3014,8 +3018,8 @@ def _with_sub_line(e, left=0):
 
 
 def _sub_line_width(txt, size):
-    """Width of the text as drawn: the hand-drawn font runs about 5% wider than the table says."""
-    return VM.est_text_width(txt, size) * 1.08
+    """Width of the text as Excalidraw measures it: about 5% more than the table says."""
+    return VM.est_text_width(txt, size) * 1.05
 
 
 def _box_co_icon(e):
@@ -4145,6 +4149,7 @@ def _build_auto_legend_els(raw_els: list, expanded_els: list, pos, color_mode: s
     """Auto-generate a deduplicated, collision-free legend from active colors, cloud roles, and `edgeKind`s."""
     items: list[dict] = []
     seen_keys: set[tuple] = set()
+    found: list[tuple[str, str]] = []           # (category, color) of each shape
 
     max_items = len(ROLE_HUES) if color_mode == 'role' else 8
 
@@ -4173,8 +4178,9 @@ def _build_auto_legend_els(raw_els: list, expanded_els: list, pos, color_mode: s
             else:
                 cmap = _TIER_CATEGORY_COLORS if color_mode == 'tier' else _CLOUD_CATEGORY_COLORS
                 tok = resolve_color_token(e.get('color')) if e.get('color') else cmap.get(cat, 'l4')
-                label = _CAT_LEGEND_LABELS.get(cat, cat.title())
-                # Deduplicate by (tok, label) so identical color roles stay concise
+                found.append((_CAT_LEGEND_LABELS.get(cat, cat.title()), tok))
+        for label, tok in found:
+            if len({c for name, c in found if name == label}) == 1:         # a name for several colors explains none
                 _add({'kind': 'box', 'color': tok, 'fill': tok if tok in ACCENT else 'soft', 'text': label}, ('c', tok))
 
     # 2. Active edgeKind connectors
@@ -4190,7 +4196,7 @@ def _build_auto_legend_els(raw_els: list, expanded_els: list, pos, color_mode: s
                 _add(it, ('e', ek_k))
 
     # 3. Fallback: distinct accent tokens on shapes if neither categories nor edgeKinds populated
-    if not items:
+    if not items and not found:
         for e in expanded_els:
             if not isinstance(e, dict) or e.get('_no_accent'):
                 continue

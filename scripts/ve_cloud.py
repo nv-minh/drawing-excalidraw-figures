@@ -1299,8 +1299,11 @@ def render_node_variant(
             anc['shape'] = 'ellipse'
         out.append(anc)
         icon_d = min(w, h) * 0.56
+        in_line = e.get('iconStyle', ctx.get('icon_style')) == 'vector'
         out.extend(_place_hero_icon(pid, eff_icon, x + w * 0.5, y + h * 0.5, icon_d, c, e, ctx,
-                                    glyph=glyph or 'cpu', framed_circle=True))
+                                    glyph=glyph or (None if in_line else 'cpu'), framed_circle=True)
+                   or (_tile_icon(pid, None, x + w * 0.5, y + h * 0.5, icon_d, c, 'vector', ctx,
+                                  glyph=None, family=family, own_icon=False) if in_line else []))
         if label or sub:
             sz = e.get('size', 15)
             ly = y + h + 7
