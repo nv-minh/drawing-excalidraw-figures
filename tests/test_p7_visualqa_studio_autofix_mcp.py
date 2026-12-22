@@ -166,6 +166,7 @@ class TestVisualQaHidpiAndGuards:
         assert res_clip.clipped_edges == ['right']
         assert res_clip.ok is False
 
+    @pytest.mark.slow
     def test_real_chromium_e2e_hidpi_scale1_scale2_scale3(self, tmp_path):
         """Real Chromium renders of `examples/01-request-flow.json` at 1x, 2x, 3x all pass >= 95/100."""
         spec = ROOT / 'examples' / '01-request-flow.json'
