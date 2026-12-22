@@ -640,6 +640,7 @@ class TestMdDialectAndStepsAnimCli:
 
 # ───────────────────────── 5. Real Chromium End-to-End Renders ─────────────────────────
 
+@pytest.mark.slow
 class TestWave2RealChromiumIntegration:
     def test_interactive_svg_and_explorer_html_end_to_end(self, tmp_path, capsys):
         spec_p = tmp_path / 'clickable.ve'

@@ -246,6 +246,7 @@ class TestCliP5Integration:
         assert out_ok[0]['ok'] is True and out_ok[0]['daemon'] is True
         assert '@keyframes' in svg_file.read_text(encoding='utf-8')
 
+    @pytest.mark.slow
     def test_cli_falls_back_to_direct_render_when_daemon_is_busy(self, tmp_path, monkeypatch, capsys):
         spec_p = tmp_path / 'simple.json'
         spec_p.write_text(json.dumps({

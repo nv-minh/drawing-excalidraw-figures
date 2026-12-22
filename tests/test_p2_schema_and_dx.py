@@ -448,7 +448,11 @@ class TestCliDxAndPreflight:
         assert p1.resolve() in deps
         assert ve.file_nhan(p2, 'en').resolve() in deps
 
-    def test_kiem_tra_checks_node_version_and_bundle_freshness(self, monkeypatch, capsys):
+    def test_kiem_tra_checks_node_version_and_bundle_freshness(self, tmp_path, monkeypatch, capsys):
+        slim, full = tmp_path / 've.bundle.js', tmp_path / 'exca.bundle.js'     # a fresh clone has no built ones
+        slim.touch()
+        full.touch()
+
         class _FakeBrowser:
             def close(self):
                 pass
@@ -465,8 +469,8 @@ class TestCliDxAndPreflight:
                 pass
 
         class _FakeEng:
-            VE_BUNDLE = ROOT / '.cache' / 've.bundle.js'
-            BUNDLE = ROOT / '.cache' / 'exca.bundle.js'
+            VE_BUNDLE = slim
+            BUNDLE = full
             def __init__(self, stale):
                 self._stale = stale
             def _bundle_stale(self, target=None):
