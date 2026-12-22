@@ -120,12 +120,9 @@ class TestConnectorAndGeometryFixes:
         with pytest.raises(ve.Loi, match="side 'north'"):
             ve.mep(ell, 'north', 0.5)
 
-    def test_point_along_curved_quadratic_bezier(self):
-        pts = [(0, 0), (50, 100), (100, 0)]
-        # Quadratic Bezier midpoint at t=0.5 is 0.25*P0 + 0.5*P1 + 0.25*P2 = (50, 50), not control point (50, 100)
-        mx, my, _ = VCONN.point_along(pts, 0.5, curved=True)
-        assert mx == pytest.approx(50.0)
-        assert my == pytest.approx(50.0)
+    def test_point_along_curved_runs_through_the_middle_point(self):
+        # Excalidraw draws a rounded line through all of its points: halfway along lies the middle one, not a point below it
+        assert VCONN.point_along([(0, 0), (50, 100), (100, 0)], 0.5, curved=True) == (pytest.approx(50.0), pytest.approx(100.0), True)
 
     def test_line_jumps_compose_with_elbow_and_prevent_dual_jump(self):
         prev_jumps, prev_elbow = ve.LINE_JUMPS, ve.ELBOW_RADIUS
