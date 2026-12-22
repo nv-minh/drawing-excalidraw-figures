@@ -144,7 +144,7 @@ Unrelated files (application source code, `README.txt`, lockfiles, etc.) are ign
 | `head-ref` | `'HEAD'` | Head git ref. |
 | `out-dir` | `'.ve-pr-diffs'` | Directory for generated diff specs and rendered PNGs/SVGs (the PR comment file is staged in `$RUNNER_TEMP/ve-pr-comment.md`). |
 | `render` | `'false'` | Render diff diagrams to light/dark PNGs + standalone SVGs via Playwright Chromium. |
-| `style` | `''` | Style override: `sketch`, `clean`, or `blueprint`. |
+| `style` | `''` | Style override: `sketch`, `clean`, `blueprint`, `modern-saas`, `whiteboard`, `polished`, `hatch`, or `colorful`. |
 | `palette` | `''` | Built-in palette (`default`, `warm`, `slate`, `ocean`, `pastel`) or JSON file path. |
 | `hide-unchanged` | `'false'` | Omit unchanged nodes from diff diagrams while keeping changed-edge neighbors. |
 | `max-files` | `'10'` | Maximum changed architecture files to process per PR. |

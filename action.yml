@@ -28,7 +28,7 @@ inputs:
     required: false
     default: 'false'
   style:
-    description: 'Diagram rendering style override (sketch, clean, or blueprint).'
+    description: 'Diagram rendering style override (sketch, clean, blueprint, modern-saas, whiteboard, polished, hatch, colorful).'
     required: false
     default: ''
   palette:

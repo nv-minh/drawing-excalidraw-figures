@@ -3447,7 +3447,7 @@ def m_actor(e: dict, ctx: dict) -> list[dict]:
         hr = min(bw * 0.26, bh * 0.22)
         bcx = bx + bw * 0.5
         out.append({'t': 'ellipse', 'id': f'{pid}~gly~{tag}h', 'x': round(bcx - hr, 2), 'y': round(by, 2),
-                    'w': round(hr * 2, 2), 'h': round(hr * 2, 2), 'color': c, 'fill': head_fill, 'weight': 2, '_no_accent': True})
+                    'w': round(hr * 2, 2), 'h': round(hr * 2, 2), 'color': c, 'fill': head_fill, 'weight': 2, '_no_accent': True, '_body': True})
         top_b = by + hr * 2.15
         pts = [
             [bx + bw * 0.10, by + bh],
@@ -3458,7 +3458,7 @@ def m_actor(e: dict, ctx: dict) -> list[dict]:
             [bx + bw * 0.90, by + bh],
         ]
         out.append({'t': 'line', 'id': f'{pid}~gly~{tag}b', 'points': [[round(px, 2), round(py, 2)] for px, py in pts],
-                    'closed': True, 'smooth': True, 'color': c, 'fill': body_fill, 'weight': 2, '_no_accent': True})
+                    'closed': True, 'smooth': True, 'color': c, 'fill': body_fill, 'weight': 2, '_no_accent': True, '_body': True})
 
     if role == 'bot':
         # Friendly robot head with antenna + visor eyes

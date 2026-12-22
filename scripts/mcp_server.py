@@ -341,7 +341,7 @@ PROMPTS: list[dict] = [
             },
             {
                 'name': 'style',
-                'description': 'Optional visual style: sketch, clean, or blueprint.',
+                'description': f"Optional visual style: {', '.join(STYLES)}.",
                 'required': False,
             },
             {
@@ -2101,7 +2101,7 @@ _FALLBACK_CHEATSHEET_MD = (
     '1. Pick strategy (`ve://strategies`) and template (`get_template`).\n'
     '2. Use semantic presets (`search_presets`) instead of generic boxes.\n'
     '3. Prefer `"layout": "dag-auto"` / `"dag-lr"` / `"dag-tb"` for graphs.\n'
-    '4. Use real values, ≤3 accent colors (`hot`, `l4`, `node`, `warn`, `err`).\n'
+    '4. Use real values; `style: "hatch"`/`"colorful"` + a `category` per block for architecture, else ≤3 accent colors.\n'
     '5. Call `polish_and_render` to auto-fix lint warnings, render via warm daemon, '
     'audit Light/Dark visual QA, and inspect the rendered PNG images.\n'
 )
@@ -2134,10 +2134,10 @@ Draw the **shape of the idea**, not identical boxes: time → length, data → c
 
 ## Top-Level Spec Keys
 - `strategy`: `architecture` | `mechanism` | `process-flow` | `interaction` | `data-model` | `decision` | `incident` | `vulnerability` | `concept` | `knowledge-summary` | `note` | `life-problem` | `idea`
-- `style`: `sketch` | `clean` | `blueprint` | `modern-saas` | `whiteboard` | `polished` (gradient + elevation 1 + auto-halo + dot-grid)
-- `palette`: `default` | `warm` | `slate` | `ocean` | `pastel` | `cloud-vivid` | `nord` | `catppuccin` | `tokyo-night` | `solarized` | `forest` | `okabe-ito`
-- `colorMode`: `minimal` (≤3 accents) | `cloud` | `provider` | `tier` (≤8 accents)
-- `surface`: `flat` | `gradient` | `glass` · `elevation`: `0..3` · `fontPreset`: `auto` | `sketch` | `technical` | `editorial` | `mono-tech`
+- `style`: architecture/cloud/platform → `hatch` (hatched blocks, colored icon tiles) or `colorful` (pastel text boxes + legend); lessons/notes → `sketch`; also `clean` | `blueprint` | `modern-saas` | `whiteboard` | `polished`
+- `palette`: `default` | `warm` | `slate` | `ocean` | `pastel` | `cloud-vivid` | `nord` | `catppuccin` | `tokyo-night` | `solarized` | `forest` | `okabe-ito` | `excalidraw`
+- `colorMode`: `minimal` (≤3 accents) | `role` (one hue per `category`; set by `hatch`/`colorful`) | `cloud` | `provider` | `tier` (≤8 accents)
+- `surface`: `flat` | `gradient` | `glass` | `hatch` · `iconStyle`: `brand` | `vector` | `none` · `elevation`: `0..3` · `fontPreset`: `auto` | `sketch` | `technical` | `editorial` | `mono-tech`
 - `layout`: `"dag-auto"` | `"dag-lr"` | `"dag-tb"` | `"radial"` | `"grid"` | `"bento"` (`colSpan`/`rowSpan`)
 - `canvasBg`: `plain` | `dot-grid` | `grid` | `blueprint` · `target`: `article` | `docs` | `slide` | `wide` | `og`
 - `header`: `{"title","subtitle","badge","color"}` · `footer`: `{"text","right"}` · `autoLegend`: `true | "bottom" | "right"`
@@ -2156,7 +2156,7 @@ Draw the **shape of the idea**, not identical boxes: time → length, data → c
 4. Decisions: 1 outgoing edge per side; targets on those sides.
 5. Keep ≥48–60u corridors between blocks sharing parallel wires.
 6. Free labels on straight segments, ≥12u clear of frames/lifelines/axes.
-7. ≤3 accents (`minimal`); `err` only for broken/failed; frames `muted`.
+7. ≤3 accents + `muted` frames, or one hue per `category` (`hatch`/`colorful`); `err` only for broken/failed.
 8. Real values (`TTL 60s`, `429`), no placeholders; gloss unfamiliar terms.
 9. Validate (`validate_spec` / `--dry-run --strict`), auto-fix (`autofix_spec`), inspect Light & Dark PNGs.
 """
@@ -2307,7 +2307,7 @@ def _get_prompt(name: str, arguments: dict) -> tuple[dict | None, tuple[int, str
             '1. Read `ve://strategies` and `ve://cheatsheet` if needed, then pick the matching visual strategy and reader level.',
             '2. Call `get_template` (list or fuzzy search) to start from an idiomatic template rather than a blank spec.',
             '3. Call `search_presets` to choose real semantic presets/logos/icons (never draw databases, queues, caches, or gateways as generic boxes).',
-            '4. Author a self-contained spec JSON with concrete real values, <=3 accent colors (`hot`, `l4`, `node`, `warn`, `err`), and crisp edge labels.',
+            '4. Author a self-contained spec JSON with concrete real values and crisp edge labels. Architecture, cloud and platform figures: `"style": "hatch"` (blocks with icons) or `"colorful"` (text boxes) and a `category` per block, one hue per category. Other figures: `ink` + <=3 accents (`hot`, `l4`, `node`, `warn`, `err`).',
         ]
         if layout_s:
             lines.append(f'   - Use layout: `"{layout_s}"`.')

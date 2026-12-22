@@ -224,4 +224,4 @@ Live CLI catalogs: `python3 scripts/ve.py --presets` (390 presets) · `python3 s
 ]
 ```
 
-Set `"iconStyle"` at spec or element level: `"brand"` (default, offline colored SVG on `lit-light` pill), `"vector"` (monochrome Excalidraw strokes recolored by token), or `"none"` (silhouette only).
+Set `"iconStyle"` at spec or element level: `"brand"` (default, offline colored SVG on `lit-light` pill), `"vector"` (monochrome Excalidraw strokes recolored by token), or `"none"` (silhouette only). `style: "hatch"` defaults to `"vector"`, so every tile has a colored line icon; choose `"brand"` when the reader should recognize the products (a tech stack).

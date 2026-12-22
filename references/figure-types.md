@@ -223,4 +223,20 @@ Copy the matching file from `examples/` and edit it. Extended specialized recipe
 | DFD / Use Case | DFD: `box` external, `ellipse` process, `db` store; Use Case: `person` outside `frame`, `ellipse` inside |
 | User journey / Roadmap | `axis` with milestones (+ `plot` satisfaction line for journey) |
 
+## Colorful Architecture Looks (56–57)
+
+### 56. Hatched zones and icon tiles — `56-ride-hailing-hatched.json`
+**Use when** a system design is made of services with icons and two or three responsibility zones matter.
+- `style: "hatch"`; `frame`s first in `elements` with a two-line `title` (name, then what the zone does); `node` + `preset` without `w`/`h` gives the 64u tile with name and grey `sub` below; own services are plain `box`es with `text` + `sub`.
+- Leave 60u under each tile for the two lines, and ≥150u between tiles joined by a labelled arrow. Dash async arrows only.
+- **Pitfall:** a long line that passes a zone or a label; route it with `points` + `corner: 10` through the free corridor.
+
+### 57. Pastel blocks by role — `57-eks-ai-platform-colorful.json`
+**Use when** an inventory of many named parts (add-ons, node groups, managed services) sits in nested boundaries.
+- `style: "colorful"`; every `box` has a `category`; set `color` once per category to choose its hue; the legend at the bottom writes itself.
+- Outer `frame`s stay empty (dashed outline, one hue each); inner groups take a `fill` (pale panel) or `dashed: false`. Nest ≤4 levels and inset each level by 14–20u.
+- **Pitfall:** a second hue for the same role, or two roles in one hue: the lint reports both.
+
+---
+
 **Building from primitives:** use `line` (`closed: true`) for custom polygons, `smooth: true` for arcs, Python scripts to generate >10 repeated cells/bars, `group` for reusable clusters, and declare background fills first.

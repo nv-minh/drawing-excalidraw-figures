@@ -33,7 +33,14 @@ Do not box titles, units, axis names, or short notes — box only system entitie
 
 ## Color and Palettes
 
-Default: **`ink` stroke, no fill**. Accept **token names & semantic aliases only** (no hex). Switch brand/mood across **12 WCAG-verified palettes** via `"palette"` / `--palette`: `default`, `warm`, `slate`, `ocean`, `pastel`, `cloud-vivid`, `nord`, `catppuccin`, `tokyo-night`, `solarized`, `forest`, `okabe-ito` (colorblind-safe), or custom JSON path. Set `"colorMode": "cloud" | "provider" | "tier"` for automatic semantic cloud coloring (up to 8 accents; default `"minimal"` caps at 3).
+Pick the look first; it decides the color rule:
+
+| Figure | Look | Color rule |
+|---|---|---|
+| Architecture, cloud, platform, tech stack | `"style": "hatch"` when blocks carry icons, `"style": "colorful"` when they are mostly text boxes | **One hue, one meaning:** every `category` gets its own hue, no cap. Labels stay `ink`; the icon or the legend says what a hue means |
+| Lesson, mechanism, timeline, note, idea | `sketch` (default) or any other style | **`ink` stroke, no fill, ≤3 accents** on what the figure is about |
+
+Accept **token names & semantic aliases only** (no hex). Switch brand/mood across **13 WCAG-verified palettes** via `"palette"` / `--palette`: `default`, `warm`, `slate`, `ocean`, `pastel`, `cloud-vivid`, `nord`, `catppuccin`, `tokyo-night`, `solarized`, `forest`, `okabe-ito` (colorblind-safe), `excalidraw` (white paper, the palette of `hatch` and `colorful`), or custom JSON path. `colorMode`: `"minimal"` (default, caps at 3) · `"role"` (one hue per `category`, the mode of `hatch` and `colorful`) · `"cloud" | "provider" | "tier"` (automatic cloud coloring, up to 8 accents).
 
 | Token | Meaning |
 |---|---|
@@ -48,7 +55,8 @@ Default: **`ink` stroke, no fill**. Accept **token names & semantic aliases only
 | `lit-dark` `lit-light` | Literal physical brightness (dark moth, white paper) — **does not invert in dark mode; never put text inside** |
 
 **Color discipline:**
-- **Max 3 accent colors per figure.** Keep one entity in one color across paired views.
+- **Max 3 accent colors per figure** in `minimal`. Keep one entity in one color across paired views.
+- **In `hatch` / `colorful`:** write a `category` on every plain box (`node` presets and semantic shapes already have one) and let it pick the hue; a `color` on one member colors the whole category. A hue on a zone only tells zones apart. Red blocks are the security category there, so show a failure with a `cross` or a dashed `err` arrow.
 - **Never rely on color alone:** pair `err` with `dashed` or `cross`.
 - **`hachure`** for countable items and waste (padding, waiting); **`solid`** for regions, states, bands.
 - **Causal signs (`+`/`-`) stay `ink` text** — coloring every `-` red misreads balancing loops as failures.
@@ -89,5 +97,5 @@ Default: **`ink` stroke, no fill**. Accept **token names & semantic aliases only
 ## Default Constraints
 
 - **Targets & column widths:** `article` (default **666px** column, plan content **≤ ~800u** so size-16 text renders ≥13px), `docs` (1040px), `slide` (1180×680, 16:9), `wide` (1200px). Stack vertically or split when out of horizontal room — never shrink text.
-- **6 visual styles (`--style`):** `sketch` (default Patrick Hand + `rough: 1`), `clean` (Nunito + `rough: 0` + rounded 10px elbows), `blueprint` (Nunito + sharp schematic `4px` corners), `modern-saas` (Nunito + `rough: 0` + `12px` elbows + soft shadows + dot-grid canvas), `polished` (Nunito + `gradient` surfaces + `elevation: 1` soft drop-shadow + `auto-halo` labels + `fontPreset: "technical"` + `dot-grid`), `whiteboard` (Patrick Hand + `rough: 2`). Digits render in Nunito automatically; `code` and tabular metrics render in IBM Plex Mono.
-- **100% offline & theme-safe:** colors emit `var(--token)` CSS variables; 294 brand SVG logos embed offline as base64 dataURLs on dark-safe `lit-light` pills (or pure recolored vectors with `"iconStyle": "vector"`).
+- **8 visual styles (`--style`):** `hatch` (Excalidraw-library look: light hachure in blocks and innermost zones, `node`s as square cross-hatched tiles whose outline, icon and hatching share one hue, name below), `colorful` (solid pastel blocks, zones as dashed outlines or, with a `fill`, pale panels, automatic legend), `sketch` (default Patrick Hand + `rough: 1`), `clean` (Nunito + `rough: 0` + rounded 10px elbows), `blueprint` (Nunito + sharp schematic `4px` corners), `modern-saas` (Nunito + `rough: 0` + `12px` elbows + soft shadows + dot-grid canvas), `polished` (Nunito + `gradient` surfaces + `elevation: 1` soft drop-shadow + `auto-halo` labels + `fontPreset: "technical"` + `dot-grid`), `whiteboard` (Patrick Hand + `rough: 2`). Digits render in Nunito automatically; `code` and tabular metrics render in IBM Plex Mono.
+- **100% offline & theme-safe:** colors emit `var(--token)` CSS variables; 294 brand SVG logos embed offline as base64 dataURLs on dark-safe `lit-light` pills (or recolored line icons with `"iconStyle": "vector"`, the default of `hatch`).

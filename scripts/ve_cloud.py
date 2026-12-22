@@ -21,6 +21,7 @@ Three unmistakable provider visual idioms (distinguishable even without text or 
 from __future__ import annotations
 
 import math
+import re
 
 import ve_components as VC
 
@@ -1109,8 +1110,7 @@ def _place_hero_icon(
                 w0, h0 = max(res['w'], 1), max(res['h'], 1)
                 sc = min(pad_d / w0, pad_d / h0)
                 iw, ih = round(w0 * sc, 2), round(h0 * sc, 2)
-                import re as _re
-                fid = 'lg-' + _re.sub(r'[^a-z0-9_-]+', '-', res['key'].lower()).strip('-')
+                fid = 'lg-' + re.sub(r'[^a-z0-9_-]+', '-', res['key'].lower()).strip('-')
                 out = []
                 if framed_circle:
                     out.append({'t': 'ellipse', 'id': f'{pid}~ico~bg',
@@ -1130,6 +1130,107 @@ def _place_hero_icon(
     return []
 
 
+# Drawing for a component whose product has no line icon and no colored logo: by preset type and kind, then by type.
+# `glyph:` names are drawn by `_draw_service_glyph`, the rest are icons of `assets/icons.json`.
+_FAMILY_ICONS: dict[tuple[str, str | None], str] = {
+    ('ai', None): 'glyph:sparkle-ai', ('ai', 'llm'): 'model', ('ai', 'embed'): 'glyph:col-grid', ('ai', 'guardrail'): 'firewall',
+    ('ai', 'chunker'): 'glyph:doc-stack', ('ai', 'eval'): 'glyph:checklist', ('ai', 'mcp'): 'glyph:chain-link',
+    ('ai', 'tensor'): 'glyph:cube-reg',
+    ('bucket', None): 'aws-s3', ('cache', None): 'glyph:ram-bolt', ('person', None): 'user', ('pipe', None): 'glyph:waves-stream',
+    ('bus', None): 'glyph:bus-rail', ('bus', 'ipc'): 'glyph:spanner-ring', ('bus', 'socket'): 'glyph:signal-waves',
+    ('cloud', None): 'cloud', ('cloud', 'cdn'): 'glyph:globe-cdn',
+    ('cluster', None): 'glyph:containers', ('cluster', 'controlplane'): 'glyph:k8s-wheel',
+    ('db', None): 'database', ('db', 'search'): 'glyph:lens-bars', ('db', 'ts'): 'glyph:lens-wave', ('db', 'disk'): 'glyph:vol-disc',
+    ('db', 'vector'): 'glyph:neural-dia',
+    ('eip', None): 'glyph:funnel-etl', ('eip', 'aggregator'): 'glyph:lens-rings', ('eip', 'router'): 'glyph:lb-fan',
+    ('eip', 'splitter'): 'glyph:nat-split', ('eip', 'webhook'): 'glyph:chain-link', ('eip', 'wiretap'): 'glyph:shield-eye',
+    ('gateway', None): 'aws-api-gateway', ('gateway', 'auth'): 'key', ('gateway', 'breaker'): 'error', ('gateway', 'dns'): 'internet',
+    ('gateway', 'lb'): 'glyph:lb-fan', ('gateway', 'mesh'): 'glyph:pubsub-star', ('gateway', 'ratelimit'): 'glyph:gauge-dial',
+    ('gateway', 'waf'): 'net-firewall',
+    ('lake', None): 'glyph:grid-blob', ('lake', 'bi'): 'bar-chart', ('lake', 'featurestore'): 'glyph:col-grid', ('lake', 'lakehouse'): 'home',
+    ('ledger', None): 'glyph:chain-link', ('ledger', 'merkle'): 'glyph:workflow', ('ledger', 'wal'): 'glyph:audit-scroll',
+    ('monitor', None): 'bar-chart', ('monitor', 'alert'): 'glyph:megaphone', ('monitor', 'logs'): 'glyph:audit-scroll',
+    ('monitor', 'trace'): 'glyph:trace-bars',
+    ('net', None): 'net-router', ('net', 'firewall'): 'net-firewall', ('net', 'nat'): 'glyph:nat-split', ('net', 'switch'): 'net-switch',
+    ('net', 'satellite'): 'glyph:signal-waves', ('net', 'vpn'): 'glyph:tunnel-link',
+    ('queue', None): 'glyph:bus-rail', ('queue', 'dlq'): 'cancel',
+    ('rack', None): 'server', ('rack', 'gpu'): 'glyph:cpu', ('rack', 'vm'): 'glyph:vm-cube', ('rack', 'bastion'): 'glyph:key-lock',
+    ('repo', None): 'glyph:db-graph', ('repo', 'pipeline'): 'glyph:pipeline', ('repo', 'registry'): 'glyph:cube-reg',
+    ('repo', 'flag'): 'glyph:checklist',
+    ('service', None): 'glyph:braces-fn', ('service', 'cron'): 'timer', ('service', 'etl'): 'glyph:funnel-etl', ('service', 'fn'): 'glyph:lambda',
+    ('service', 'lock'): 'glyph:key-lock', ('service', 'tool'): 'settings', ('service', 'worker'): 'settings',
+    ('service', 'cdc'): 'glyph:waves-stream',
+    ('window', None): 'internet', ('window', 'desktop'): 'net-client', ('window', 'laptop'): 'host', ('window', 'mobile'): 'device',
+    ('window', 'tablet'): 'device', ('window', 'iot'): 'glyph:signal-waves', ('window', 'terminal'): 'glyph:chevron-run',
+}
+
+
+def _tile_icon(pid: str, icon: str | None, cx: float, cy: float, d: float, c: str, style: str, ctx: dict, *,
+               glyph: str | None, family: tuple[str, str | None], own_icon: bool) -> list[dict]:
+    """The icon of a hatched tile, always in color.
+
+    `vector` draws it in the tile's hue: the product's drawing, else the one of its kind. `brand` shows the real logo,
+    unless the dark theme would swallow it. An icon the catalog does not know keeps its logo in both.
+    """
+    nap = ctx.get('nap_icon')
+    known = VC.resolve_preset(icon)[1] if own_icon else None
+    line = VC._giai_icon(icon, 'vector', nap)
+    if line and line['key'] == 'gateway':       # a bare diamond says less than the drawing of the kind
+        line = None
+    logo = VC._giai_icon(icon, 'brand', None, ctx.get('engine_icons'))
+    if logo and (style == 'brand' or (own_icon and not known and not line)) and not VC.logo_vanishes(logo):
+        sc = d * .74 / max(logo['w'], logo['h'], 1)
+        iw, ih = round(logo['w'] * sc, 2), round(logo['h'] * sc, 2)
+        fid = 'lg-' + re.sub(r'[^a-z0-9_-]+', '-', logo['key'].lower()).strip('-')
+        return [{'t': 'image', 'id': f'{pid}~ico~img', 'x': round(cx - iw / 2, 2), 'y': round(cy - ih / 2, 2),
+                 'w': iw, 'h': ih, 'fileId': fid, 'dataURL': logo['dataURL']}]
+    if known:
+        glyph, family = None, (known[0], known[4].get('kind'))
+    if not line and not glyph:
+        name = _FAMILY_ICONS.get(family) or _FAMILY_ICONS.get((family[0], None), 'glyph:cpu')
+        if name.startswith('glyph:'):
+            glyph = name.removeprefix('glyph:')
+        else:
+            line = VC._giai_icon(name, 'vector', nap)
+    if line:
+        raw, _, _ = VC._scale_vector_icon(VC.unframed_icon(line), cx - d * .36, cy - d * .36, d * .72, d * .72,
+                                          c, c, ctx['mau'], ctx['nen'])
+        return [{'t': 'raw', 'elements': raw}]
+    return [{**g, 'fillStyle': 'solid'} if g.get('fill') else g
+            for g in _draw_service_glyph(pid, glyph or 'cpu', cx - d * .5, cy - d * .5, d, d, c)]
+
+
+def _hatch_tile(e: dict, ctx: dict, *, pid: str, label: str, icon: str | None, glyph: str | None,
+                family: tuple[str, str | None], own_icon: bool) -> list[dict]:
+    """Square tile of surface `hatch`: cross-hatched in its own hue, outline and icon in the same hue, name below."""
+    x, y = float(e['x']), float(e['y'])
+    w, h = float(e.get('w', 64)), float(e.get('h', 64))
+    c = e.get('color', 'l4')
+    style = e.get('iconStyle', ctx.get('icon_style', 'vector'))
+    solid = e.get('fillStyle') == 'solid'
+    box = {'t': 'box', 'x': x, 'y': y, 'w': w, 'h': h, 'sharp': True, 'color': c}
+    out: list[dict] = []
+    if not solid:
+        out.append({**box, 'id': f'{pid}~gly~hatch', 'fill': VC._safe_fill(c, 'l4'), 'fillStyle': e.get('fillStyle', 'cross-hatch'),
+                    'weight': 1.25, 'opacity': 42, '_hatch': 'tile', '_no_accent': True})
+    out.append({**box, 'id': f'{pid}~body', 'weight': e.get('weight', 2), 'dashed': e.get('dashed'),
+                **({'fill': e.get('fill', c), 'fillStyle': 'solid'} if solid else {})})
+    anc = {'t': 'anchor', 'id': pid, 'x': x, 'y': y, 'w': w, 'h': h}
+    out.append(anc)
+    if style != 'none':
+        out += _tile_icon(pid, icon, x + w / 2, y + h / 2, min(w, h), c, style, ctx,
+                          glyph=glyph, family=family, own_icon=own_icon)
+    size, below = e.get('size', 16), 7
+    for part, txt, sz, col in (('lab', label, size, e.get('textColor', 'ink')),
+                               ('sub', e.get('sub'), max(12, size - 3), e.get('subColor', 'muted'))):
+        if txt:
+            out.append({'t': 'text', 'id': f'{pid}~{part}', 'x': round(x + w / 2, 2), 'y': round(y + h + below, 2),
+                        'align': 'center', 'text': str(txt), 'size': sz, 'color': col})
+            below += round((str(txt).count('\n') + 1) * sz * 1.35) + 2
+    anc['padB'] = below if below > 7 else 0
+    return out
+
+
 def render_node_variant(
     e: dict,
     variant: str,
@@ -1140,6 +1241,7 @@ def render_node_variant(
     provider: str | None = None,
     glyph: str | None = None,
     pid: str | None = None,
+    family: tuple[str, str | None] = ('service', None),
 ) -> list[dict]:
     """Render any `node` or `cloudsvc` in a modern display variant (`tile`, `card`, `badge`, `iso`)."""
     pid = pid or e.get('id') or f"node@{e.get('x', 0)},{e.get('y', 0)}"
@@ -1153,6 +1255,10 @@ def render_node_variant(
     eff_icon = e.get('icon') if 'icon' in e else (e.get('logo') if 'logo' in e else default_icon)
     sf = VC._safe_fill(c, 'l4')
     out: list[dict] = []
+
+    if variant == 'tile' and str(e.get('surface') or ctx.get('surface')) == 'hatch':
+        return _hatch_tile(e, ctx, pid=pid, label=label, icon=eff_icon, glyph=glyph, family=family,
+                           own_icon=bool(eff_icon) and eff_icon != default_icon)
 
     if variant == 'tile':
         # Cloud Architecture Hero Tile (provider-framed square/hex/chamfer + centered 44px icon + below label)

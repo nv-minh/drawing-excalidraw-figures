@@ -10,7 +10,7 @@ Distilled from multi-model benchmark runs, blind fresh-eyes reviews, and real-wo
 4. Each decision diamond: one outgoing edge per side (`left`/`bottom`/`right`), targets placed on those sides.
 5. Content spans ≤ 780 units (for default 666px article column).
 6. Free labels sit on straight segments, ≥12u clear of frames, lifelines, and axes.
-7. ≤3 accents; `err` only on what is broken/failed; frames stay `muted`.
+7. ≤3 accents and `muted` frames, or one hue per category (`hatch`/`colorful`); `err` only on what is broken/failed.
 8. Every term and premise is explained in plain words, replaced, or on the reader's "surely knows" list.
 9. Multi-region figures are numbered ① ② ③ in story order; every side panel joins its subject with one dashed line.
 
@@ -30,7 +30,7 @@ Distilled from multi-model benchmark runs, blind fresh-eyes reviews, and real-wo
 
 ### Color & Dark Mode
 11. **`err` means broken — nothing else:** warning notes are `warn`, neutral terminal states are `ink`, merely larger options are `ink`/`l4`.
-12. **Do not tint container frames with semantic outcomes:** keep `alt`/`opt`/group frames `muted` and color the messages inside.
+12. **Do not tint container frames with semantic outcomes:** keep `alt`/`opt`/group frames `muted` and color the messages inside. (In `hatch`/`colorful` a zone's hue only tells zones apart.)
 13. **One accent for the subject under discussion** (`l4` on the join table, the `DEL` path, or the newly added cache).
 14. **Use `lit-dark`/`lit-light` for literal physical brightness** (dark moths, night sky, white paper) so dark mode never inverts the lesson.
 15. **Keep multi-line body prose and table borders clean:** use `textColor: "ink"` inside accented boxes/spans and over solid fills; highlight `table` cells with `fill`/`textColor` (never colored borders).

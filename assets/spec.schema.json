@@ -63,7 +63,9 @@
         "blueprint",
         "modern-saas",
         "whiteboard",
-        "polished"
+        "polished",
+        "hatch",
+        "colorful"
       ],
       "default": "sketch"
     },
@@ -93,7 +95,8 @@
         "minimal",
         "cloud",
         "provider",
-        "tier"
+        "tier",
+        "role"
       ],
       "default": "minimal"
     },
@@ -123,7 +126,8 @@
       "enum": [
         "flat",
         "gradient",
-        "glass"
+        "glass",
+        "hatch"
       ],
       "default": "flat"
     },
@@ -243,7 +247,8 @@
             "tokyo-night",
             "solarized",
             "forest",
-            "okabe-ito"
+            "okabe-ito",
+            "excalidraw"
           ]
         },
         {
@@ -1543,7 +1548,8 @@
           "enum": [
             "flat",
             "gradient",
-            "glass"
+            "glass",
+            "hatch"
           ]
         },
         "elevation": {

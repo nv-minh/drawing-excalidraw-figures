@@ -685,7 +685,7 @@ class TestEntrypointsAndAllExamplesRegression:
 
     def test_all_45_examples_validate_and_dag_examples_35_to_44_stay_zero_warning(self):
         example_files = sorted((ROOT / 'examples').glob('*.json'))
-        assert len(example_files) == 56
+        assert len(example_files) == 58
         for path in example_files:
             sp = json.loads(path.read_text(encoding='utf-8'))
             built = ve.build_spec(sp, base_dir=path.parent, validate=True)

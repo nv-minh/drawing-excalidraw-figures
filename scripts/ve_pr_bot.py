@@ -1683,7 +1683,7 @@ def build_arg_parser() -> argparse.ArgumentParser:
         '--style',
         choices=tuple(_vc.STYLES),
         default=None,
-        help='Diagram style override (sketch, clean, blueprint).',
+        help='Diagram style override.',
     )
     parser.add_argument('--palette', default=None, help='Color palette name or JSON file path.')
     parser.add_argument('--hide-unchanged', action='store_true', help='Omit unchanged nodes from diff diagrams.')

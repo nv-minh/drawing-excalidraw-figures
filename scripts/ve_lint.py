@@ -384,6 +384,27 @@ def ngang_ve(e, *, style: str | None = None, ctx: RenderContext | None = None):
     return x, x + w
 
 
+def _over_paper(hex_color: str, opacity: float, paper: str) -> str:
+    """The color a translucent fill shows on the paper."""
+    k = opacity / 100
+    return '#' + ''.join(f'{round(int(hex_color[i:i + 2], 16) * k + int(paper[i:i + 2], 16) * (1 - k)):02x}' for i in (1, 3, 5))
+
+
+def _role_color_nudges(spec_els: list) -> list[str]:
+    """colorMode `role` allows many hues as long as each one means a single thing."""
+    flat = [e for e in _vc._iter_spec_dicts(spec_els) if e.get('t') in _vc._ROLE_SHAPES]
+    meaning: dict[str, list[str]] = {}
+    for label, hue in _vc.role_hues(flat).values():
+        meaning.setdefault(hue, []).append(label)
+    out = [f"color {hue} stands for {len(labels)} categories ({', '.join(labels)}): give each its own color, "
+           f"or drop `color` and let `category` pick one" for hue, labels in meaning.items() if len(labels) > 1]
+    loose = {resolve_color_token(e['color']) for e in flat if e.get('color') and _vc.role_category(e) is None} & ACCENT
+    if len(loose) > 3 and not any(e.get('t') == 'legend' for e in _vc._iter_spec_dicts(spec_els)):
+        out.append(f"{len(loose)} colors set by hand ({' '.join(sorted(loose))}) with no stated meaning: "
+                   f"give each shape a `category`, which picks its color and fills the legend")
+    return out
+
+
 def soat(
     conv,
     hinh,
@@ -1389,6 +1410,7 @@ def soat(
             bg, btok = duoi_f
             fp, bp = _pair_for_tok(ftok), _pair_for_tok(btok)
             if fp and bp:
+                bp = [_over_paper(h, bg.get('opacity', 100), p) for h, p in zip(bp, _pair_for_tok('paper'))]
                 c0 = _tuong_phan(fp[0], bp[0])
                 c1 = _tuong_phan(fp[1], bp[1])
                 if min(c0, c1) < 3.0:
@@ -1413,7 +1435,10 @@ def soat(
                     dung_mau.add(c_res)
     eff_color_mode = ctx.color_mode if ctx is not None else 'minimal'
     max_accents = 3 if eff_color_mode == 'minimal' else 8
-    if len(dung_mau) > max_accents:
+    if eff_color_mode == 'role':
+        for msg in _role_color_nudges(spec_raw or []):
+            _add_warn('GENERIC_WARNING', msg)
+    elif len(dung_mau) > max_accents:
         _add_warn(
             'GENERIC_WARNING',
             f"{len(dung_mau)} accent colors used ({' '.join(sorted(dung_mau))}): above {max_accents}, none stands out",
@@ -1422,7 +1447,8 @@ def soat(
     cam = [x[4] for x in lint_arrows]
     loai = {e['type'] for e in conv}
     hop = [e for e in conv if e['type'] == 'rectangle' and e.get('backgroundColor') != CANH_NEN]
-    if loai <= {'rectangle', 'arrow', 'text'} and len(hop) >= 4 and 'arrow' in loai \
+    colorful = ctx is not None and ctx.style == 'colorful'      # there the hue tells the roles apart, not the shape
+    if not colorful and loai <= {'rectangle', 'arrow', 'text'} and len(hop) >= 4 and 'arrow' in loai \
             and not (cam and all(a.get('text') for a in cam)) \
             and not any(e.get('strokeStyle') == 'dashed' or (e['type'] == 'rectangle' and e.get('roundness') is None) for e in conv):
         _add_warn(
@@ -1435,7 +1461,7 @@ def soat(
         _add_err('GENERIC_ERROR', msg)
     for msg in n2:
         _add_warn('GENERIC_WARNING', msg)
-    n3 = VC.lint_semantic_shapes(spec_raw, goc, strat) if spec_raw is not None else []
+    n3 = VC.lint_semantic_shapes(spec_raw, goc, strat, plain_boxes=colorful) if spec_raw is not None else []
     for msg in n3:
         _add_warn('GENERIC_WARNING', msg)
 
