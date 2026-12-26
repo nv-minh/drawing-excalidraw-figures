@@ -1,0 +1,54 @@
+{
+  "$schema": "../assets/spec.schema.json",
+  "_": "Enterprise Serverless GenAI RAG on Amazon Bedrock showcasing CloudFront + WAF + OAC, Cognito + API Gateway, RAG Lambda with least-privilege IAM Role & DLQ, Bedrock + Bedrock Guardrail, OpenSearch Serverless, and parallel CloudWatch Logs + Alarm.",
+  "caption": "Nền tảng GenAI RAG serverless trên AWS: CloudFront (kèm WAF và OAC) cùng Cognito bảo vệ API Gateway, gọi Lambda tra cứu vector trên OpenSearch Serverless và sinh câu trả lời qua Amazon Bedrock có Bedrock Guardrail kiểm duyệt, đồng thời xuất song song sang CloudWatch Logs và CloudWatch Alarm.",
+  "strategy": "architecture",
+  "target": "wide",
+  "style": "hatch",
+  "elbow": true,
+  "autoRoute": true,
+  "header": {
+    "title": "Enterprise Serverless RAG on Amazon Bedrock",
+    "subtitle": "Bedrock Guardrails, OpenSearch vector retrieval, least-privilege IAM & parallel observability",
+    "badge": "GenAI · us-east-1",
+    "color": "cyan"
+  },
+  "elements": [
+    { "t": "node", "id": "cf", "preset": "aws-cloudfront", "x": 12, "y": 56, "text": "CloudFront" },
+    { "t": "node", "id": "waf", "preset": "aws-waf", "x": 12, "y": 236, "text": "AWS WAF" },
+    { "t": "node", "id": "iam", "preset": "aws-iam", "x": 12, "y": 416, "text": "Execution\nIAM Role" },
+
+    { "t": "node", "id": "s3_kb", "preset": "aws-s3", "x": 256, "y": 56, "text": "Corpus S3", "sub": "OAC Private" },
+    { "t": "node", "id": "apigw", "preset": "aws-apigateway", "x": 256, "y": 236, "text": "API Gateway" },
+    { "t": "node", "id": "cog", "preset": "aws-cognito", "x": 256, "y": 416, "text": "Cognito SSO" },
+
+    { "t": "node", "id": "oss", "preset": "aws-opensearch", "x": 476, "y": 56, "text": "OpenSearch\nVector KB" },
+    { "t": "node", "id": "rag_fn", "preset": "aws-lambda", "x": 476, "y": 236, "text": "RAG Service\nLambda" },
+
+    { "t": "node", "id": "cwl", "preset": "aws-cloudwatch-logs", "x": 696, "y": 56, "text": "CW Logs" },
+    { "t": "node", "id": "guard", "preset": "aws-bedrock-guardrail", "x": 696, "y": 236, "text": "Bedrock\nGuardrail" },
+    { "t": "node", "id": "dlq", "preset": "aws-sqs", "x": 696, "y": 416, "text": "Invoke DLQ" },
+
+    { "t": "node", "id": "bedrock", "preset": "aws-bedrock", "x": 916, "y": 236, "text": "Amazon\nBedrock" },
+    { "t": "node", "id": "cwa", "preset": "aws-cloudwatch-alarm", "x": 916, "y": 416, "text": "CW Alarm" },
+
+    { "t": "cloudzone", "id": "reg", "zone": "aws-region", "title": "us-east-1", "sub": "Serverless GenAI Workload", "contains": ["s3_kb", "apigw", "cog", "oss", "rag_fn", "cwl", "guard", "dlq", "bedrock", "cwa"], "padX": 20, "padTop": 48, "padBottom": 24 },
+    { "t": "cloudzone", "id": "cld", "zone": "aws-cloud", "title": "AWS Cloud", "contains": ["cf", "waf", "iam", "reg"], "padX": 20, "padTop": 44, "padBottom": 96 },
+
+    { "t": "arrow", "from": "cf", "to": "waf", "fromSide": "bottom", "toSide": "top", "edgeKind": "mtls", "text": "WebACL", "labelDx": 44 },
+    { "t": "arrow", "from": "cf", "to": "s3_kb", "fromSide": "right", "toSide": "left", "edgeKind": "sync", "text": "OAC", "labelAt": 0.28, "labelDy": -18 },
+    { "t": "arrow", "from": "waf", "to": "apigw", "fromSide": "right", "toSide": "left", "edgeKind": "sync", "text": "REST", "labelAt": 0.28, "labelDy": -18 },
+    { "t": "arrow", "from": "cog", "to": "apigw", "fromSide": "top", "toSide": "bottom", "edgeKind": "mtls", "text": "JWT", "labelDx": 34 },
+    { "t": "arrow", "from": "iam", "to": "rag_fn", "fromSide": "bottom", "toSide": "bottom", "route": "u-bottom", "clearance": 52, "edgeKind": "async", "text": "assume", "labelAt": 0.25, "labelDy": -16 },
+
+    { "t": "arrow", "from": "s3_kb", "to": "oss", "fromSide": "right", "toSide": "left", "edgeKind": "stream", "text": "embed", "labelDy": -18 },
+    { "t": "arrow", "from": "apigw", "to": "rag_fn", "fromSide": "right", "toSide": "left", "edgeKind": "sync", "text": "POST /ask", "labelDy": -18 },
+    { "t": "arrow", "from": "rag_fn", "to": "oss", "fromSide": "top", "toSide": "bottom", "edgeKind": "sync", "text": "k-NN", "labelDx": 36 },
+    { "t": "arrow", "from": "rag_fn", "to": "guard", "fromSide": "right", "toSide": "left", "edgeKind": "sync", "text": "PII check", "labelDy": -18 },
+    { "t": "arrow", "from": "guard", "to": "bedrock", "fromSide": "right", "toSide": "left", "edgeKind": "sync", "text": "Converse", "labelDy": -18 },
+
+    { "t": "arrow", "from": "rag_fn", "to": "dlq", "fromSide": "bottom", "toSide": "left", "route": "vh", "edgeKind": "error", "text": "on fail", "labelAt": 0.72, "labelDy": -18 },
+    { "t": "arrow", "from": "oss", "to": "cwl", "fromSide": "right", "toSide": "left", "edgeKind": "async", "text": "audit", "labelDy": -18 },
+    { "t": "arrow", "from": "dlq", "to": "cwa", "fromSide": "right", "toSide": "left", "edgeKind": "async", "text": "alarm", "labelDy": -18 }
+  ]
+}

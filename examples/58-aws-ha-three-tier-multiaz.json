@@ -1,0 +1,60 @@
+{
+  "$schema": "../assets/spec.schema.json",
+  "_": "AWS 3-Tier Multi-AZ High-Availability Web Architecture showcasing aws-cloud -> aws-region -> aws-vpc -> 2x aws-az -> aws-subnet-public / aws-subnet-private / aws-subnet-isolated, Gateway VPC Endpoint to S3, NAT Gateway, and CloudWatch.",
+  "caption": "Kiến trúc AWS 3 tầng Multi-AZ trải đều qua hai Availability Zone với Public Subnet (ALB, NAT Gateway), Private Subnet (ECS Fargate), Isolated Subnet (Aurora Primary/Replica) và Gateway VPC Endpoint kết nối riêng tư ra S3.",
+  "strategy": "architecture",
+  "target": "wide",
+  "style": "modern-saas",
+  "palette": "cloud-vivid",
+  "colorMode": "provider",
+  "elbow": true,
+  "autoRoute": true,
+  "header": {
+    "title": "AWS 3-Tier Multi-AZ High-Availability Architecture",
+    "subtitle": "Public, Private & Isolated subnets across 2 AZs with S3 Gateway VPC Endpoint",
+    "badge": "Multi-AZ · 99.99%",
+    "color": "orange"
+  },
+  "elements": [
+    { "t": "node", "id": "r53", "preset": "aws-route53", "x": -62, "y": 64, "text": "Route 53" },
+    { "t": "node", "id": "waf", "preset": "aws-waf", "x": -62, "y": 394, "text": "AWS WAF" },
+
+    { "t": "node", "id": "alb_a", "preset": "aws-alb", "x": 212, "y": 64, "text": "ALB (AZ-a)" },
+    { "t": "node", "id": "ecs_a", "preset": "aws-ecs", "x": 464, "y": 64, "text": "ECS App A" },
+    { "t": "node", "id": "db_pri", "preset": "aws-aurora", "x": 692, "y": 64, "text": "Aurora\nPrimary" },
+
+    { "t": "node", "id": "nat_b", "preset": "aws-nat-gateway", "x": 212, "y": 394, "text": "NAT GW" },
+    { "t": "node", "id": "ecs_b", "preset": "aws-ecs", "x": 464, "y": 394, "text": "ECS App B" },
+    { "t": "node", "id": "db_rep", "preset": "aws-aurora", "x": 692, "y": 394, "text": "Aurora\nReplica" },
+
+    { "t": "node", "id": "vpce", "preset": "aws-vpc-endpoint", "x": 882, "y": 64, "text": "S3 VPC\nEndpoint" },
+    { "t": "node", "id": "s3", "preset": "aws-s3", "x": 1064, "y": 64, "text": "Assets S3" },
+    { "t": "node", "id": "cw", "preset": "aws-cloudwatch", "x": 1064, "y": 394, "text": "CloudWatch" },
+
+    { "t": "cloudzone", "id": "pub_a", "zone": "aws-subnet-public", "title": "Web", "contains": ["alb_a"], "padX": 14, "padTop": 44, "padBottom": 20 },
+    { "t": "cloudzone", "id": "priv_a", "zone": "aws-subnet-private", "title": "App", "contains": ["ecs_a"], "padX": 14, "padTop": 44, "padBottom": 20 },
+    { "t": "cloudzone", "id": "iso_a", "zone": "aws-subnet-isolated", "title": "Data", "contains": ["db_pri"], "padX": 14, "padTop": 44, "padBottom": 20 },
+    { "t": "cloudzone", "id": "az_a", "zone": "aws-az", "title": "ap-southeast-1a", "contains": ["pub_a", "priv_a", "iso_a"], "padX": 12, "padTop": 40, "padBottom": 16 },
+
+    { "t": "cloudzone", "id": "pub_b", "zone": "aws-subnet-public", "title": "Web", "contains": ["nat_b"], "padX": 14, "padTop": 44, "padBottom": 20 },
+    { "t": "cloudzone", "id": "priv_b", "zone": "aws-subnet-private", "title": "App", "contains": ["ecs_b"], "padX": 14, "padTop": 44, "padBottom": 20 },
+    { "t": "cloudzone", "id": "iso_b", "zone": "aws-subnet-isolated", "title": "Data", "contains": ["db_rep"], "padX": 14, "padTop": 44, "padBottom": 20 },
+    { "t": "cloudzone", "id": "az_b", "zone": "aws-az", "title": "ap-southeast-1b", "contains": ["pub_b", "priv_b", "iso_b"], "padX": 12, "padTop": 40, "padBottom": 16 },
+
+    { "t": "cloudzone", "id": "vpc", "zone": "aws-vpc", "title": "Production VPC (10.0.0.0/16)", "contains": ["az_a", "az_b", "vpce"], "padX": 12, "padTop": 40, "padBottom": 16 },
+    { "t": "cloudzone", "id": "reg", "zone": "aws-region", "title": "ap-southeast-1", "contains": ["vpc", "s3", "cw"], "padX": 14, "padTop": 40, "padBottom": 16 },
+    { "t": "cloudzone", "id": "cld", "zone": "aws-cloud", "title": "AWS Cloud", "contains": ["r53", "waf", "reg"], "padX": 16, "padTop": 42, "padBottom": 18 },
+
+    { "t": "arrow", "from": "waf", "to": "alb_a", "fromSide": "right", "toSide": "left", "route": "hvh", "edgeKind": "mtls", "text": "WebACL", "labelAt": 0.09, "labelDy": 20 },
+    { "t": "arrow", "from": "r53", "to": "alb_a", "fromSide": "right", "toSide": "left", "edgeKind": "sync", "text": "HTTPS", "labelAt": 0.22, "labelDy": -16 },
+    { "t": "arrow", "from": "alb_a", "to": "ecs_a", "fromSide": "right", "toSide": "left", "edgeKind": "sync", "text": ":443", "labelAt": 0.50, "labelDy": -16 },
+    { "t": "arrow", "from": "alb_a", "to": "ecs_b", "fromSide": "right", "toSide": "left", "route": "hvh", "edgeKind": "sync", "text": "AZ-b", "labelAt": 0.56, "labelDx": 30 },
+    { "t": "arrow", "from": "ecs_a", "to": "db_pri", "fromSide": "right", "toSide": "left", "edgeKind": "sync", "text": "R/W", "labelAt": 0.26, "labelDy": -16 },
+    { "t": "arrow", "from": "db_pri", "to": "db_rep", "fromSide": "bottom", "toSide": "top", "edgeKind": "replication", "text": "sync", "labelAt": 0.34, "labelDx": 34 },
+    { "t": "arrow", "from": "ecs_b", "to": "db_rep", "fromSide": "right", "toSide": "left", "edgeKind": "sync", "text": "Read", "labelAt": 0.26, "labelDy": -16 },
+    { "t": "arrow", "from": "ecs_b", "to": "nat_b", "fromSide": "left", "toSide": "right", "edgeKind": "async", "text": "NAT", "labelAt": 0.50, "labelDy": 18 },
+    { "t": "arrow", "from": "db_pri", "to": "vpce", "fromSide": "right", "toSide": "left", "edgeKind": "async", "text": "S3", "labelAt": 0.24, "labelDy": -16 },
+    { "t": "arrow", "from": "vpce", "to": "s3", "fromSide": "right", "toSide": "left", "edgeKind": "sync", "text": "VPCE", "labelAt": 0.68, "labelDy": -16 },
+    { "t": "arrow", "from": "db_rep", "to": "cw", "fromSide": "right", "toSide": "left", "edgeKind": "async", "text": "alarms", "labelAt": 0.88, "labelDy": -16 }
+  ]
+}

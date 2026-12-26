@@ -1,7 +1,7 @@
 {
   "$schema": "../assets/spec.schema.json",
-  "_": "AWS Serverless E-Commerce architecture showcasing provider-native AWS silhouettes, nested AWS Cloud/Region/VPC/Subnet zones, colorMode='cloud', palette='cloud-vivid', style='modern-saas', semantic edgeKind/traffic, header, and autoLegend.",
-  "caption": "Luồng đặt hàng serverless trên AWS đi từ CloudFront và WAF qua API Gateway vào Lambda, lưu DynamoDB và tách nhánh bất đồng bộ qua SQS, EventBridge tới Bedrock AI.",
+  "_": "AWS Serverless E-Commerce architecture showcasing true AWS scope boundaries (global CloudFront + WAF in aws-cloud outside aws-region; regional API Gateway, Lambda, DynamoDB, S3, SQS + DLQ, EventBridge, Bedrock, and CloudWatch inside ap-southeast-1).",
+  "caption": "Luồng đặt hàng serverless chuẩn kiến trúc AWS: CloudFront và WAF ở biên toàn cầu chuyển lưu lượng vào vùng ap-southeast-1 qua API Gateway tới Lambda, ghi DynamoDB, lưu hoá đơn S3 và xử lý bất đồng bộ qua SQS (kèm DLQ), EventBridge tới Bedrock AI dưới sự giám sát của CloudWatch.",
   "strategy": "architecture",
   "target": "wide",
   "style": "modern-saas",
@@ -11,40 +11,39 @@
   "autoRoute": true,
   "header": {
     "title": "AWS Serverless E-Commerce Pipeline",
-    "subtitle": "Event-driven checkout, async fulfillment & Bedrock recommendations",
+    "subtitle": "Global edge protection, regional serverless checkout, DLQ resilience & Bedrock AI",
     "badge": "AWS · ap-southeast-1",
     "color": "orange"
   },
   "autoLegend": "bottom",
   "elements": [
-    { "t": "actor", "id": "usr", "role": "user", "x": -6, "y": 54, "text": "Shopper", "color": "l4" },
+    { "t": "actor", "id": "usr", "role": "user", "x": -64, "y": 54, "text": "Shopper", "color": "l4" },
 
-    { "t": "node", "id": "cf", "preset": "aws-cloudfront", "x": 152, "y": 48, "text": "CloudFront" },
-    { "t": "node", "id": "waf", "preset": "aws-waf", "x": 292, "y": 48, "text": "AWS WAF" },
+    { "t": "node", "id": "cf", "preset": "aws-cloudfront", "x": 124, "y": 48, "text": "CloudFront" },
+    { "t": "node", "id": "waf", "preset": "aws-waf", "x": 268, "y": 48, "text": "AWS WAF" },
 
-    { "t": "node", "id": "apigw", "preset": "aws-apigateway", "x": 496, "y": 48, "text": "API Gateway" },
+    { "t": "node", "id": "apigw", "preset": "aws-apigateway", "x": 456, "y": 48, "text": "API Gateway" },
+    { "t": "node", "id": "fn", "preset": "aws-lambda", "x": 636, "y": 48, "text": "Checkout\nLambda" },
+    { "t": "node", "id": "ddb", "preset": "aws-dynamodb", "x": 816, "y": 48, "text": "Orders\nDynamoDB" },
+    { "t": "node", "id": "s3", "preset": "aws-s3", "x": 996, "y": 48, "text": "Invoices\nS3", "sub": "OAC Private" },
 
-    { "t": "node", "id": "fn", "preset": "aws-lambda", "x": 698, "y": 48, "text": "Checkout\nLambda" },
-    { "t": "node", "id": "ddb", "preset": "aws-dynamodb", "x": 898, "y": 48, "text": "Orders\nDynamoDB" },
-    { "t": "node", "id": "s3", "preset": "aws-s3", "x": 1092, "y": 48, "text": "Invoices\nS3" },
+    { "t": "node", "id": "cw", "preset": "aws-cloudwatch", "x": 456, "y": 258, "text": "CloudWatch" },
+    { "t": "node", "id": "sqs", "preset": "aws-sqs", "alignX": "fn", "y": 258, "text": "Fulfill SQS", "sub": "+ Order DLQ" },
+    { "t": "node", "id": "eb", "preset": "aws-eventbridge", "x": 816, "y": 258, "text": "EventBridge" },
+    { "t": "node", "id": "ai", "preset": "aws-bedrock", "x": 996, "y": 258, "text": "Bedrock AI" },
 
-    { "t": "node", "id": "sqs", "preset": "aws-sqs", "alignX": "fn", "y": 248, "text": "Fulfill\nSQS" },
-    { "t": "node", "id": "eb", "preset": "aws-eventbridge", "x": 898, "y": 248, "text": "EventBridge" },
-    { "t": "node", "id": "ai", "preset": "aws-bedrock", "x": 1092, "y": 248, "text": "Bedrock AI" },
+    { "t": "cloudzone", "id": "aws_reg", "zone": "aws-region", "title": "ap-southeast-1", "sub": "Regional Managed", "contains": ["apigw", "fn", "ddb", "s3", "cw", "sqs", "eb", "ai"], "padX": 20, "padTop": 50, "padBottom": 24 },
+    { "t": "cloudzone", "id": "aws_cld", "zone": "aws-cloud", "title": "AWS Cloud", "contains": ["cf", "waf", "aws_reg"], "padX": 20, "padTop": 46, "padBottom": 22 },
 
-    { "t": "cloudzone", "id": "sub_pub", "zone": "aws-subnet-public", "title": "Public", "contains": ["apigw"], "padX": 30, "padTop": 48, "padBottom": 26 },
-    { "t": "cloudzone", "id": "sub_priv", "zone": "aws-subnet-private", "title": "Private", "sub": "10.0.2.0/24", "contains": ["fn", "ddb", "s3", "sqs", "eb", "ai"], "padX": 18, "padTop": 50, "padBottom": 26 },
-    { "t": "cloudzone", "id": "vpc", "zone": "aws-vpc", "title": "Production VPC", "sub": "10.0.0.0/16", "contains": ["sub_pub", "sub_priv"], "padX": 22, "padTop": 44, "padBottom": 22 },
-    { "t": "cloudzone", "id": "aws_reg", "zone": "aws-region", "title": "ap-southeast-1", "contains": ["cf", "waf", "vpc"], "padX": 22, "padTop": 44, "padBottom": 22 },
-
-    { "t": "arrow", "from": "usr", "to": "cf", "fromSide": "right", "toSide": "left", "edgeKind": "sync", "traffic": "high", "text": "HTTPS", "labelAt": 0.36, "labelDy": -16 },
-    { "t": "arrow", "from": "cf", "to": "waf", "fromSide": "right", "toSide": "left", "edgeKind": "mtls", "text": "TLS", "labelDy": -16 },
-    { "t": "arrow", "from": "waf", "to": "apigw", "fromSide": "right", "toSide": "left", "edgeKind": "sync", "text": "REST", "labelAt": 0.78, "labelDy": -16 },
-    { "t": "arrow", "from": "apigw", "to": "fn", "fromSide": "right", "toSide": "left", "edgeKind": "sync", "text": "POST", "labelAt": 0.24, "labelDy": -16 },
-    { "t": "arrow", "from": "fn", "to": "ddb", "fromSide": "right", "toSide": "left", "edgeKind": "sync", "text": "PutItem", "labelDy": -16 },
-    { "t": "arrow", "from": "ddb", "to": "s3", "fromSide": "right", "toSide": "left", "edgeKind": "stream", "text": "Streams", "labelDy": -18 },
+    { "t": "arrow", "from": "usr", "to": "cf", "fromSide": "right", "toSide": "left", "edgeKind": "sync", "traffic": "high", "text": "TLS", "labelAt": 0.34, "labelDy": -16 },
+    { "t": "arrow", "from": "cf", "to": "waf", "fromSide": "right", "toSide": "left", "edgeKind": "mtls", "text": "WAF", "labelDy": -16 },
+    { "t": "arrow", "from": "waf", "to": "apigw", "fromSide": "right", "toSide": "left", "edgeKind": "sync", "text": "REST", "labelAt": 0.30, "labelDy": -16 },
+    { "t": "arrow", "from": "apigw", "to": "fn", "fromSide": "right", "toSide": "left", "edgeKind": "sync", "text": "POST", "labelDy": -16 },
+    { "t": "arrow", "from": "fn", "to": "ddb", "fromSide": "right", "toSide": "left", "edgeKind": "sync", "text": "Put", "labelDy": -16 },
+    { "t": "arrow", "from": "ddb", "to": "s3", "fromSide": "right", "toSide": "left", "edgeKind": "stream", "text": "CDC", "labelDy": -18 },
     { "t": "arrow", "from": "fn", "to": "sqs", "fromSide": "bottom", "toSide": "top", "edgeKind": "async", "text": "enqueue", "labelDx": 44 },
-    { "t": "arrow", "from": "sqs", "to": "eb", "fromSide": "right", "toSide": "left", "edgeKind": "async", "text": "OrderPaid", "labelDy": -18 },
-    { "t": "arrow", "from": "eb", "to": "ai", "fromSide": "right", "toSide": "left", "edgeKind": "async", "text": "recommend", "labelDy": -18 }
+    { "t": "arrow", "from": "sqs", "to": "cw", "fromSide": "left", "toSide": "right", "edgeKind": "error", "text": "DLQ", "labelDy": -18 },
+    { "t": "arrow", "from": "sqs", "to": "eb", "fromSide": "right", "toSide": "left", "edgeKind": "async", "text": "event", "labelDy": -18 },
+    { "t": "arrow", "from": "eb", "to": "ai", "fromSide": "right", "toSide": "left", "edgeKind": "async", "text": "infer", "labelDy": -18 }
   ]
 }

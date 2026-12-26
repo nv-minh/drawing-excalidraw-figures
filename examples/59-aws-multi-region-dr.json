@@ -1,0 +1,65 @@
+{
+  "$schema": "../assets/spec.schema.json",
+  "_": "AWS Multi-Region Active-Passive Disaster Recovery across us-east-1 (Primary) and us-west-2 (Warm Standby DR) with Route 53 health-check failover, WAF, Aurora Global Database, and S3 Cross-Region Replication.",
+  "caption": "Kiến trúc khôi phục thảm hoạ đa vùng AWS: Route 53 kiểm tra sức khoẻ chuyển hướng từ vùng chính us-east-1 sang vùng dự phòng us-west-2 trong khi Aurora Global Database và S3 Cross-Region Replication đồng bộ dữ liệu liên vùng dưới 1 giây.",
+  "strategy": "architecture",
+  "target": "wide",
+  "style": "modern-saas",
+  "palette": "cloud-vivid",
+  "colorMode": "cloud",
+  "elbow": true,
+  "autoRoute": true,
+  "header": {
+    "title": "AWS Multi-Region Disaster Recovery (Active-Passive)",
+    "subtitle": "Route 53 health-check failover, Aurora Global DB (<1s RPO) & S3 CRR",
+    "badge": "us-east-1 -> us-west-2",
+    "color": "orange"
+  },
+  "elements": [
+    { "t": "node", "id": "r53", "preset": "aws-route53", "x": -16, "y": 64, "text": "Route 53" },
+    { "t": "node", "id": "waf", "preset": "aws-waf", "x": -16, "y": 444, "text": "AWS WAF" },
+
+    { "t": "node", "id": "alb_p", "preset": "aws-alb", "x": 206, "y": 64, "text": "Primary ALB" },
+    { "t": "node", "id": "ecs_p", "preset": "aws-ecs", "x": 448, "y": 64, "text": "Primary ECS", "sub": "Multi-AZ" },
+    { "t": "node", "id": "db_p", "preset": "aws-aurora", "x": 612, "y": 64, "text": "Aurora Writer", "sub": "Multi-AZ" },
+    { "t": "node", "id": "vpce_p", "preset": "aws-vpc-endpoint", "x": 776, "y": 64, "text": "VPC Endpoint" },
+    { "t": "node", "id": "s3_p", "preset": "aws-s3", "x": 946, "y": 64, "text": "Primary S3" },
+
+    { "t": "node", "id": "alb_d", "preset": "aws-alb", "x": 206, "y": 444, "text": "Standby ALB" },
+    { "t": "node", "id": "ecs_d", "preset": "aws-ecs", "x": 448, "y": 444, "text": "Standby ECS", "sub": "Multi-AZ" },
+    { "t": "node", "id": "db_d", "preset": "aws-aurora", "x": 612, "y": 444, "text": "Aurora Reader", "sub": "Promotable" },
+    { "t": "node", "id": "vpce_d", "preset": "aws-vpc-endpoint", "x": 776, "y": 444, "text": "VPC Endpoint" },
+    { "t": "node", "id": "s3_d", "preset": "aws-s3", "x": 946, "y": 444, "text": "Replica S3" },
+    { "t": "node", "id": "cw", "preset": "aws-cloudwatch", "x": 1096, "y": 444, "text": "CloudWatch" },
+
+    { "t": "cloudzone", "id": "pub_p", "zone": "aws-subnet-public", "title": "Public", "contains": ["alb_p"], "padX": 14, "padTop": 44, "padBottom": 20 },
+    { "t": "cloudzone", "id": "priv_p", "zone": "aws-subnet-private", "title": "Private", "contains": ["ecs_p", "db_p", "vpce_p"], "padX": 14, "padTop": 44, "padBottom": 20 },
+    { "t": "cloudzone", "id": "vpc_p", "zone": "aws-vpc", "title": "Primary VPC (10.0.0.0/16)", "contains": ["pub_p", "priv_p"], "padX": 12, "padTop": 40, "padBottom": 16 },
+    { "t": "cloudzone", "id": "reg_p", "zone": "aws-region", "title": "Primary · us-east-1", "contains": ["vpc_p", "s3_p"], "padX": 14, "padTop": 40, "padBottom": 16 },
+
+    { "t": "cloudzone", "id": "pub_d", "zone": "aws-subnet-public", "title": "Public", "contains": ["alb_d"], "padX": 14, "padTop": 44, "padBottom": 20 },
+    { "t": "cloudzone", "id": "priv_d", "zone": "aws-subnet-private", "title": "Private", "contains": ["ecs_d", "db_d", "vpce_d"], "padX": 14, "padTop": 44, "padBottom": 20 },
+    { "t": "cloudzone", "id": "vpc_d", "zone": "aws-vpc", "title": "DR VPC (10.1.0.0/16)", "contains": ["pub_d", "priv_d"], "padX": 12, "padTop": 40, "padBottom": 16 },
+    { "t": "cloudzone", "id": "reg_d", "zone": "aws-region", "title": "Standby DR · us-west-2", "contains": ["vpc_d", "s3_d", "cw"], "padX": 14, "padTop": 40, "padBottom": 16 },
+
+    { "t": "cloudzone", "id": "cld", "zone": "aws-cloud", "title": "AWS Cloud", "contains": ["r53", "waf", "reg_p", "reg_d"], "padX": 16, "padTop": 42, "padBottom": 18 },
+
+    { "t": "arrow", "from": "r53", "to": "alb_p", "fromSide": "right", "toSide": "left", "edgeKind": "sync", "traffic": "high", "text": "DNS", "labelAt": 0.72, "labelDy": -16 },
+    { "t": "arrow", "from": "r53", "to": "alb_d", "fromSide": "right", "toSide": "left", "route": "hvh", "edgeKind": "fallback", "text": "failover", "labelAt": 0.44, "labelDx": 34 },
+    { "t": "arrow", "from": "waf", "to": "alb_d", "fromSide": "right", "toSide": "left", "edgeKind": "mtls", "text": "ACL", "labelAt": 0.76, "labelDy": 18 },
+
+    { "t": "arrow", "from": "alb_p", "to": "ecs_p", "fromSide": "right", "toSide": "left", "edgeKind": "sync", "text": ":443", "labelAt": 0.60, "labelDy": -16 },
+    { "t": "arrow", "from": "ecs_p", "to": "db_p", "fromSide": "right", "toSide": "left", "edgeKind": "sync", "text": "SQL", "labelDy": -16 },
+    { "t": "arrow", "from": "db_p", "to": "vpce_p", "fromSide": "right", "toSide": "left", "edgeKind": "async", "text": "export", "labelDy": -16 },
+    { "t": "arrow", "from": "vpce_p", "to": "s3_p", "fromSide": "right", "toSide": "left", "edgeKind": "sync", "text": "put", "labelAt": 0.74, "labelDy": -16 },
+
+    { "t": "arrow", "from": "alb_d", "to": "ecs_d", "fromSide": "right", "toSide": "left", "edgeKind": "sync", "text": ":443", "labelAt": 0.60, "labelDy": -16 },
+    { "t": "arrow", "from": "ecs_d", "to": "db_d", "fromSide": "right", "toSide": "left", "edgeKind": "sync", "text": "SQL", "labelDy": -16 },
+    { "t": "arrow", "from": "db_d", "to": "vpce_d", "fromSide": "right", "toSide": "left", "edgeKind": "async", "text": "verify", "labelDy": -16 },
+    { "t": "arrow", "from": "vpce_d", "to": "s3_d", "fromSide": "right", "toSide": "left", "edgeKind": "sync", "text": "get", "labelAt": 0.74, "labelDy": -16 },
+
+    { "t": "arrow", "from": "db_p", "to": "db_d", "fromSide": "bottom", "toSide": "top", "edgeKind": "replication", "text": "Global", "labelAt": 0.36, "labelDx": 44 },
+    { "t": "arrow", "from": "s3_p", "to": "s3_d", "fromSide": "bottom", "toSide": "top", "edgeKind": "replication", "text": "CRR", "labelAt": 0.36, "labelDx": 34 },
+    { "t": "arrow", "from": "s3_d", "to": "cw", "fromSide": "right", "toSide": "left", "edgeKind": "async", "text": "CW", "labelDy": -16 }
+  ]
+}
