@@ -1,4 +1,4 @@
-"""Unit tests for Phase P9B: AWS/GCP/Azure Cloud Visual Idioms, 132 Cloud Presets, 25+ Cloud Zones & Terraform."""
+"""Unit tests for Phase P9B: AWS/GCP/Azure Cloud Visual Idioms, 170 Cloud Presets, 27 Cloud Zones & Terraform."""
 from __future__ import annotations
 
 import pytest

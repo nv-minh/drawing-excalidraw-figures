@@ -162,7 +162,7 @@ class TestPresetAliasesAndSchema:
         assert errs == [] and warns == []
 
     def test_all_85_preset_aliases_validate_cleanly(self):
-        assert len(VC.PRESET_ALIASES) == 177
+        assert len(VC.PRESET_ALIASES) == 225
         els = [{'t': 'node', 'id': f'n{i}', 'x': i * 10, 'y': 0, 'preset': al}
                for i, al in enumerate(sorted(VC.PRESET_ALIASES))]
         errs, warns = VS.validate_spec({'elements': els}, ve, strict_keys=True)

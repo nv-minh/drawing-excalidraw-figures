@@ -128,8 +128,8 @@ def test_a_search_without_a_match_fails_with_the_same_hint(capsys):
 
 
 def test_without_a_word_the_whole_catalog_is_listed_as_before(capsys):
-    assert run(capsys, '--presets')[1].count(' -> ') == 414
-    assert sum(line.startswith('  ') for line in run(capsys, '--icons')[1].splitlines()) == 294 + 188
+    assert run(capsys, '--presets')[1].count(' -> ') == 452
+    assert sum(line.startswith('  ') for line in run(capsys, '--icons')[1].splitlines()) == 330 + 188
 
 
 # ── a nudge that says how much ──

@@ -26,7 +26,7 @@ def test_24_new_ai_and_hardware_presets_compile():
         'laptop', 'smartphone', 'tablet', 'desktop', 'server-rack', 'firewall-wall',
         'net-router', 'net-switch', 'iot-sensor', 'satellite',
     ]
-    assert len(VC.PRESETS) == 414
+    assert len(VC.PRESETS) == 452
     els = []
     for idx, pk in enumerate(ai_presets + hw_presets):
         assert pk in VC.PRESETS

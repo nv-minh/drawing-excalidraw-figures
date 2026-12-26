@@ -496,7 +496,7 @@ class TestConfigDslYamlUpgradeCli:
 class TestImportersAndMcp14Formats:
     EXPECTED_14_FORMATS = {
         'mermaid', 'compose', 'sql', 'k8s', 'gha', 'prisma', 'openapi', 'terraform',
-        'otel', 'excalidraw', 'drawio', 'dot', 'dbml', 'auto',
+        'cloudformation', 'otel', 'excalidraw', 'drawio', 'dot', 'dbml', 'auto',
     }
 
     def test_mcp_import_source_exposes_all_14_formats_and_imports_new_formats(self):
@@ -505,7 +505,7 @@ class TestImportersAndMcp14Formats:
         tools = {t['name']: t for t in resp['result']['tools']}
         imp_schema = tools['import_source']['inputSchema']['properties']['format']
         assert set(imp_schema['enum']) == self.EXPECTED_14_FORMATS
-        assert len(imp_schema['enum']) == 14
+        assert len(imp_schema['enum']) == 15
         assert set(VI.SUPPORTED_FORMATS) == self.EXPECTED_14_FORMATS
 
         samples = {

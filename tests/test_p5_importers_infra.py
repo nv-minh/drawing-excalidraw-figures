@@ -1104,7 +1104,7 @@ class TestTerraformImporter:
         assert len(czones) == 1 and czones[0]['zone'] == 'aws-vpc'
         frames = [e for e in spec['elements'] if e['t'] == 'frame']
         frame_zones = {f['zone'] for f in frames}
-        assert {'subnet-public', 'subnet-private'}.issubset(frame_zones)
+        assert {'aws-subnet-public', 'aws-subnet-private'}.issubset(frame_zones)
         # Outer VPC wraps subnet frames
         for f in frames:
             assert f['id'] in czones[0]['contains']
@@ -1248,7 +1248,7 @@ class TestFormatDetectionAndEdgeCases:
     def test_supported_formats_list_complete(self):
         expected = {
             'mermaid', 'compose', 'sql', 'k8s', 'gha', 'prisma', 'openapi', 'terraform',
-            'otel', 'excalidraw', 'drawio', 'dot', 'dbml', 'auto',
+            'cloudformation', 'otel', 'excalidraw', 'drawio', 'dot', 'dbml', 'auto',
         }
         assert expected == set(VI.SUPPORTED_FORMATS)
         assert VI.SUPPORTED_FORMATS == VI.VALID_IMPORT_FORMATS

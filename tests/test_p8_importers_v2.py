@@ -906,7 +906,7 @@ class TestDetectionAndInvariants:
     def test_supported_formats_and_detect_format_matrix(self):
         expected = {
             'mermaid', 'compose', 'sql', 'k8s', 'gha', 'prisma', 'openapi', 'terraform',
-            'otel', 'excalidraw', 'drawio', 'dot', 'dbml', 'auto',
+            'cloudformation', 'otel', 'excalidraw', 'drawio', 'dot', 'dbml', 'auto',
         }
         assert set(VI.SUPPORTED_FORMATS) == expected
         assert VI.SUPPORTED_FORMATS == VI.VALID_IMPORT_FORMATS
@@ -963,8 +963,8 @@ class TestDetectionAndInvariants:
         assert exca_s['elements'][0]['t'] == 'box' and exca_s['elements'][0]['fill'] == 'l4'
 
     def test_pure_stdlib_ast_and_zero_middle_dot_in_source_files(self):
-        allowed_local = {'theme', 've_components', 've_core', 've_importers', 've_importers_diagrams',
-                         've_importers_infra', 've_yaml'}
+        allowed_local = {'theme', 've_aws_rules', 've_components', 've_core', 've_importers',
+                         've_importers_diagrams', 've_importers_infra', 've_yaml'}
         stdlib = set(sys.stdlib_module_names)
 
         # Deeply nested JSON (2,000 levels) must fail cleanly without RecursionError

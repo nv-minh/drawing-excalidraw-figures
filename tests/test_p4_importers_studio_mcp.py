@@ -606,9 +606,9 @@ class TestMcpServerInProcess:
             'params': {'name': 'search_presets', 'arguments': {'query': 'pg', 'kind': 'all', 'limit': 10}},
         })
         s_data = json.loads(r_search['result']['content'][0]['text'])
-        assert s_data['counts']['totalPresets'] == len(VC.PRESETS) == 414
-        assert s_data['counts']['totalAliases'] == len(VC.PRESET_ALIASES) == 177
-        assert s_data['counts']['totalLogos'] == 294
+        assert s_data['counts']['totalPresets'] == len(VC.PRESETS) == 452
+        assert s_data['counts']['totalAliases'] == len(VC.PRESET_ALIASES) == 225
+        assert s_data['counts']['totalLogos'] == 330
         assert s_data['counts']['totalIcons'] == 188
         assert s_data['counts']['totalFamilies'] == 21
         assert any(p['preset'] == 'postgres' for p in s_data['presets'])

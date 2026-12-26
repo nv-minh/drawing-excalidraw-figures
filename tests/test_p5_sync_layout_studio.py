@@ -536,8 +536,8 @@ class TestLiveStudioV2:
             # 1. Default listing
             st, data = self._http_get_json(f'{base}/api/presets')
             assert st == 200 and data['ok'] is True
-            assert data['totalPresets'] == len(VC.PRESETS) == 414
-            assert data['totalAliases'] == len(VC.PRESET_ALIASES) == 177
+            assert data['totalPresets'] == len(VC.PRESETS) == 452
+            assert data['totalAliases'] == len(VC.PRESET_ALIASES) == 225
             assert len(data['presets']) == 40
 
             # 2. Direct name search: postgres

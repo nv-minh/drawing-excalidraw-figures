@@ -7,7 +7,7 @@ Covers:
   - `engine/icons.py`: `parse()`, `malformed()`, `_pack()`, `data_url()`, `closest()`,
     `suggest()`, and `mermaid_node_ids()`.
   - Bundled offline icon & brand logo pipeline (`assets/icons.json` = 188 icons,
-    `assets/tech-logos.json` = 294 brand logos + 125 aliases), normalization, 3-tier
+    `assets/tech-logos.json` = 330 brand logos + 143 aliases), normalization, 3-tier
     `_giai_icon()` resolution, SVG/vector geometry helpers, and unknown-icon fallback.
 """
 from __future__ import annotations
@@ -307,7 +307,7 @@ class TestBundledIconsAndLogos:
         logos_db = VC._nap_logos()
         brand_icons = logos_db.get('icons', {})
         aliases = logos_db.get('aliases', {})
-        assert len(brand_icons) == 294, f'Expected 294 bundled brand SVG logos, got {len(brand_icons)}'
+        assert len(brand_icons) == 330, f'Expected 330 bundled brand SVG logos, got {len(brand_icons)}'
         assert len(aliases) >= 70, f'Expected brand logo aliases, got {len(aliases)}'
         for alias, target in aliases.items():
             assert target in brand_icons, f'Alias {alias!r} points to missing logo {target!r}'
