@@ -1248,21 +1248,58 @@ def _strip_js_block_comments(source: str) -> str:
     return ''.join(out)
 
 
+_PY_STMT_CONTAINERS: tuple[type[ast.AST], ...] = tuple(
+    t for t in (
+        ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef,
+        ast.If, ast.For, ast.AsyncFor, ast.While,
+        ast.With, ast.AsyncWith, ast.Try, getattr(ast, 'TryStar', None),
+        ast.ExceptHandler, getattr(ast, 'Match', None), getattr(ast, 'match_case', None),
+    )
+    if t is not None
+)
+
+
 def _extract_python_imports(source: str) -> list[tuple[int, str | None, list[str]]]:
-    """Parse Python AST and return `[(level, module_or_None, imported_names), ...]`."""
+    """Parse Python AST and return `[(level, module_or_None, imported_names), ...]`.
+
+    Walks only statement suites (`body`, `orelse`, `handlers`, `finalbody`, `cases`) instead of
+    `ast.walk()` so expressions/literals are skipped while still capturing 100% of top-level,
+    conditional, and lazy `import`/`from ... import` statements.
+    """
     try:
         tree = ast.parse(source)
     except (SyntaxError, ValueError, TypeError, RecursionError):
         return []
     out: list[tuple[int, str | None, list[str]]] = []
-    for node in ast.walk(tree):
-        if isinstance(node, ast.Import):
-            for alias in node.names:
-                if alias.name:
-                    out.append((0, alias.name, []))
-        elif isinstance(node, ast.ImportFrom):
-            names = [a.name for a in node.names if a.name and a.name != '*']
-            out.append((int(node.level or 0), node.module, names))
+    stack: list[list[ast.AST]] = [tree.body]
+    containers = _PY_STMT_CONTAINERS
+    while stack:
+        stmts = stack.pop()
+        for node in stmts:
+            if isinstance(node, ast.Import):
+                for alias in node.names:
+                    if alias.name:
+                        out.append((0, alias.name, []))
+            elif isinstance(node, ast.ImportFrom):
+                names = [a.name for a in node.names if a.name and a.name != '*']
+                out.append((int(node.level or 0), node.module, names))
+            elif isinstance(node, containers):
+                # Push child suites in reverse so stack pops preserve top-to-bottom order
+                cases = getattr(node, 'cases', None)
+                if isinstance(cases, list) and cases:
+                    stack.append(cases)
+                finalbody = getattr(node, 'finalbody', None)
+                if isinstance(finalbody, list) and finalbody:
+                    stack.append(finalbody)
+                orelse = getattr(node, 'orelse', None)
+                if isinstance(orelse, list) and orelse:
+                    stack.append(orelse)
+                handlers = getattr(node, 'handlers', None)
+                if isinstance(handlers, list) and handlers:
+                    stack.append(handlers)
+                body = getattr(node, 'body', None)
+                if isinstance(body, list) and body:
+                    stack.append(body)
     return out
 
 
