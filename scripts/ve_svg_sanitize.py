@@ -17,6 +17,7 @@ from __future__ import annotations
 
 import base64
 import binascii
+import functools
 import re
 import urllib.parse
 import xml.etree.ElementTree as ET
@@ -476,6 +477,14 @@ def _is_safe_data_image_inner(cleaned: str, *, allow_percent_svg: bool, allow_sv
     return False
 
 
+_MAX_CACHED_DATA_URL_LEN = 65_536
+
+
+@functools.lru_cache(maxsize=512)
+def _is_safe_data_image_cached(cleaned: str) -> bool:
+    return _is_safe_data_image_inner(cleaned, allow_percent_svg=False, allow_svg_data=True)
+
+
 def is_safe_data_image_url(url: str) -> bool:
     """Validate a `t: "image"` `dataURL` value.
 
@@ -490,6 +499,8 @@ def is_safe_data_image_url(url: str) -> bool:
     cleaned = _CTRL_RE.sub('', url).strip()
     if not cleaned:
         return False
+    if len(cleaned) <= _MAX_CACHED_DATA_URL_LEN:
+        return _is_safe_data_image_cached(cleaned)
     return _is_safe_data_image_inner(cleaned, allow_percent_svg=False, allow_svg_data=True)
 
 

@@ -17,7 +17,7 @@ hand-drawn Excalidraw silhouette families (plus existing `person`, `doc`, `frame
 
 Plus `t: "node", preset: "..."` resolving 100+ real-world technologies & patterns.
 """
-import base64, copy, difflib, json, math, pathlib, re
+import base64, copy, difflib, functools, json, math, pathlib, re
 
 SKILL = pathlib.Path(__file__).resolve().parents[1]
 
@@ -98,7 +98,16 @@ def _canon_logo_key(name):
     return aliases.get(slug, slug)
 
 
+@functools.lru_cache(maxsize=512)
+def _svg_data_url_cached(w, h, body):
+    svg = (f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 {w} {h}" '
+           f'preserveAspectRatio="xMidYMid meet">{body}</svg>')
+    return 'data:image/svg+xml;base64,' + base64.b64encode(svg.encode('utf-8')).decode('ascii')
+
+
 def _svg_data_url(w, h, body):
+    if isinstance(body, str) and len(body) <= 32_768:
+        return _svg_data_url_cached(w, h, body)
     svg = (f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 {w} {h}" '
            f'preserveAspectRatio="xMidYMid meet">{body}</svg>')
     return 'data:image/svg+xml;base64,' + base64.b64encode(svg.encode('utf-8')).decode('ascii')

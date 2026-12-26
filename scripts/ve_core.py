@@ -906,36 +906,82 @@ def cao_chu(s, size):
 
 def _cat_doan_hcn(p, q, r, co=6):
     """Whether segment p-q passes through rectangle r (shrunk inward by `co` units)."""
-    x0, y0, x1, y1 = r['x'] + co, r['y'] + co, r['x'] + r['w'] - co, r['y'] + r['h'] - co
+    rx, ry = r['x'], r['y']
+    x0, y0, x1, y1 = rx + co, ry + co, rx + r['w'] - co, ry + r['h'] - co
     if x1 <= x0 or y1 <= y0:
         return False
-    dx, dy = q[0] - p[0], q[1] - p[1]
+    px, py = p[0], p[1]
+    qx, qy = q[0], q[1]
+    if (px < x0 and qx < x0) or (px > x1 and qx > x1) or (py < y0 and qy < y0) or (py > y1 and qy > y1):
+        return False
     t0, t1 = 0.0, 1.0
-    for d, a, b in ((dx, x0 - p[0], x1 - p[0]), (dy, y0 - p[1], y1 - p[1])):
-        if abs(d) < 1e-9:
-            if a > 0 or b < 0:
-                return False
-        else:
-            ta, tb = a / d, b / d
-            if ta > tb:
-                ta, tb = tb, ta
-            t0, t1 = max(t0, ta), min(t1, tb)
-            if t0 > t1:
-                return False
+    dx = qx - px
+    if -1e-9 < dx < 1e-9:
+        if x0 > px or x1 < px:
+            return False
+    else:
+        ta = (x0 - px) / dx
+        tb = (x1 - px) / dx
+        if ta > tb:
+            ta, tb = tb, ta
+        if ta > t0:
+            t0 = ta
+        if tb < t1:
+            t1 = tb
+        if t0 > t1:
+            return False
+    dy = qy - py
+    if -1e-9 < dy < 1e-9:
+        if y0 > py or y1 < py:
+            return False
+    else:
+        ta = (y0 - py) / dy
+        tb = (y1 - py) / dy
+        if ta > tb:
+            ta, tb = tb, ta
+        if ta > t0:
+            t0 = ta
+        if tb < t1:
+            t1 = tb
+        if t0 > t1:
+            return False
     return t1 - t0 > 0.02
 
 
 def _xuyen(pts, A, B, than, co=6):
     """First shape the path pts runs through that is not one of its ends A, B nor a frame holding one of them."""
+    n_seg = len(pts) - 1
+    if n_seg <= 0 or not than:
+        return None
+    min_px = max_px = pts[0][0]
+    min_py = max_py = pts[0][1]
+    for k in range(1, n_seg + 1):
+        px, py = pts[k]
+        if px < min_px:
+            min_px = px
+        elif px > max_px:
+            max_px = px
+        if py < min_py:
+            min_py = py
+        elif py > max_py:
+            max_py = py
+    ax0, ay0 = A['x'], A['y']
+    ax1, ay1 = ax0 + A['w'], ay0 + A['h']
+    bx0, by0 = B['x'], B['y']
+    bx1, by1 = bx0 + B['w'], by0 + B['h']
     for h in than:
         if h is A or h is B:
             continue
-        chua = lambda o: (h['x'] - 4 <= o['x'] and h['y'] - 4 <= o['y'] and h['x'] + h['w'] + 4 >= o['x'] + o['w']
-                          and h['y'] + h['h'] + 4 >= o['y'] + o['h'])
-        if chua(A) or chua(B):
+        hx0, hy0 = h['x'], h['y']
+        hx1, hy1 = hx0 + h['w'], hy0 + h['h']
+        if max_px < hx0 + co or min_px > hx1 - co or max_py < hy0 + co or min_py > hy1 - co:
             continue
-        if any(_cat_doan_hcn(pts[k], pts[k + 1], h, co) for k in range(len(pts) - 1)):
-            return h
+        if ((hx0 - 4 <= ax0 and hy0 - 4 <= ay0 and hx1 + 4 >= ax1 and hy1 + 4 >= ay1)
+                or (hx0 - 4 <= bx0 and hy0 - 4 <= by0 and hx1 + 4 >= bx1 and hy1 + 4 >= by1)):
+            continue
+        for k in range(n_seg):
+            if _cat_doan_hcn(pts[k], pts[k + 1], h, co):
+                return h
     return None
 
 
@@ -2908,9 +2954,11 @@ def _builtin_logo_urls() -> frozenset[str]:
 
 
 def _is_allowed_image_data_url(url) -> bool:
-    if VSAN.is_safe_data_image_url(url):
+    if not isinstance(url, str) or not url:
+        return False
+    if url in _builtin_logo_urls():
         return True
-    return isinstance(url, str) and url in _builtin_logo_urls()
+    return VSAN.is_safe_data_image_url(url)
 
 
 MAX_LINK_LEN = 2048
@@ -3579,66 +3627,74 @@ def _tag_v7_fx(kids: list[dict], e_work: dict, active: RenderContext) -> list[di
     explicit_fw = _normalize_font_weight(e_work.get('fontWeight'))
     fp = active.font_preset
 
-    # Identify primary body indices among kids
-    body_idxs = [
-        idx for idx, c in enumerate(kids)
-        if isinstance(c, dict) and _is_primary_fx_candidate(c)
-        and (str(c.get('id') or '').endswith('~body') or str(c.get('id') or '').endswith('~gly~body'))
-    ]
-    if not body_idxs:
-        iso_idxs = [
-            idx for idx, c in enumerate(kids)
-            if isinstance(c, dict) and _is_primary_fx_candidate(c)
-            and (str(c.get('id') or '').endswith('~gly~isol') or str(c.get('id') or '').endswith('~gly~isor'))
-        ]
-        if iso_idxs:
-            body_idxs = iso_idxs
-        else:
-            body_idxs = [
-                idx for idx, c in enumerate(kids)
-                if isinstance(c, dict) and _is_primary_fx_candidate(c)
-            ][:1]
+    needs_body_fx = bool(
+        eff_elev or eff_surf != 'flat' or eff_glow or explicit_elev or explicit_surf or e_work.get('fillStyle')
+    )
+    needs_font_fx = bool(explicit_fw or fp in ('technical', 'editorial', 'mono-tech'))
+    if not needs_body_fx and not needs_font_fx:
+        return kids
 
-    if eff_surf == 'glass' and is_container and not body_idxs:
+    if needs_body_fx:
+        # Identify primary body indices among kids
         body_idxs = [
             idx for idx, c in enumerate(kids)
-            if isinstance(c, dict) and c.get('t') == 'box' and not c.get('ghost')
-            and str(c.get('id') or '').endswith('~body')
+            if isinstance(c, dict) and _is_primary_fx_candidate(c)
+            and (str(c.get('id') or '').endswith('~body') or str(c.get('id') or '').endswith('~gly~body'))
         ]
+        if not body_idxs:
+            iso_idxs = [
+                idx for idx, c in enumerate(kids)
+                if isinstance(c, dict) and _is_primary_fx_candidate(c)
+                and (str(c.get('id') or '').endswith('~gly~isol') or str(c.get('id') or '').endswith('~gly~isor'))
+            ]
+            if iso_idxs:
+                body_idxs = iso_idxs
+            else:
+                body_idxs = [
+                    idx for idx, c in enumerate(kids)
+                    if isinstance(c, dict) and _is_primary_fx_candidate(c)
+                ][:1]
 
-    if eff_elev or eff_surf != 'flat' or eff_glow or explicit_elev or explicit_surf:
-        for idx in body_idxs:
-            c = kids[idx]
-            upd = {}
-            if explicit_elev:
-                upd['_ve_elev'] = eff_elev
-            elif eff_elev and not c.get('_ve_elev'):
-                upd['_ve_elev'] = eff_elev
-            if eff_glow:
-                upd['_ve_glow'] = eff_glow
-            if eff_surf == 'gradient' and (explicit_surf or not c.get('_ve_surf')):
-                ft = resolve_color_token(c.get('fill')) if c.get('fill') else None
-                if ft == 'soft' or (isinstance(ft, str) and ft in ACCENT):
-                    upd['_ve_surf'] = f'gradient:{ft}'
-            elif eff_surf == 'glass' and (explicit_surf or not c.get('_ve_surf')):
-                if c.get('fill'):
-                    upd['_ve_surf'] = 'glass'
-            elif explicit_surf and eff_surf == 'flat' and c.get('_ve_surf'):
-                upd['_ve_surf'] = None
-            if upd:
-                kids[idx] = {**c, **upd}
+        if eff_surf == 'glass' and is_container and not body_idxs:
+            body_idxs = [
+                idx for idx, c in enumerate(kids)
+                if isinstance(c, dict) and c.get('t') == 'box' and not c.get('ghost')
+                and str(c.get('id') or '').endswith('~body')
+            ]
 
-    if eff_surf == 'hatch' and (t in _ZONE_TYPES or not is_container or explicit_surf):
-        asked = {k: e_work[k] for k in ('fillStyle', 'weight') if e_work.get(k)}
-        for idx in _hatch_parts(e_work, kids, body_idxs):       # leave out what a macro writes by default
-            part = {k: v for k, v in kids[idx].items() if (k, v) not in (('fillStyle', 'solid'), ('weight', 1))}
-            kids[idx] = _hatched({**part, **asked}, zone=is_container)
-    elif e_work.get('fillStyle'):
-        for idx in _hatch_parts(e_work, kids, body_idxs):
-            if kids[idx].get('fill'):
-                kids[idx] = {**kids[idx], 'fillStyle': e_work['fillStyle']}
+        if eff_elev or eff_surf != 'flat' or eff_glow or explicit_elev or explicit_surf:
+            for idx in body_idxs:
+                c = kids[idx]
+                upd = {}
+                if explicit_elev:
+                    upd['_ve_elev'] = eff_elev
+                elif eff_elev and not c.get('_ve_elev'):
+                    upd['_ve_elev'] = eff_elev
+                if eff_glow:
+                    upd['_ve_glow'] = eff_glow
+                if eff_surf == 'gradient' and (explicit_surf or not c.get('_ve_surf')):
+                    ft = resolve_color_token(c.get('fill')) if c.get('fill') else None
+                    if ft == 'soft' or (isinstance(ft, str) and ft in ACCENT):
+                        upd['_ve_surf'] = f'gradient:{ft}'
+                elif eff_surf == 'glass' and (explicit_surf or not c.get('_ve_surf')):
+                    if c.get('fill'):
+                        upd['_ve_surf'] = 'glass'
+                elif explicit_surf and eff_surf == 'flat' and c.get('_ve_surf'):
+                    upd['_ve_surf'] = None
+                if upd:
+                    kids[idx] = {**c, **upd}
 
-    if explicit_fw or fp in ('technical', 'editorial', 'mono-tech'):
+        if eff_surf == 'hatch' and (t in _ZONE_TYPES or not is_container or explicit_surf):
+            asked = {k: e_work[k] for k in ('fillStyle', 'weight') if e_work.get(k)}
+            for idx in _hatch_parts(e_work, kids, body_idxs):       # leave out what a macro writes by default
+                part = {k: v for k, v in kids[idx].items() if (k, v) not in (('fillStyle', 'solid'), ('weight', 1))}
+                kids[idx] = _hatched({**part, **asked}, zone=is_container)
+        elif e_work.get('fillStyle'):
+            for idx in _hatch_parts(e_work, kids, body_idxs):
+                if kids[idx].get('fill'):
+                    kids[idx] = {**kids[idx], 'fillStyle': e_work['fillStyle']}
+
+    if needs_font_fx:
         for idx, c in enumerate(kids):
             if not isinstance(c, dict):
                 continue

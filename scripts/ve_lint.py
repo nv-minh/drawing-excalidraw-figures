@@ -1014,26 +1014,55 @@ def soat(
         h = min(p['y'] + p['height'], q['y'] + q['height']) - max(p['y'], q['y'])
         return max(w, 0) * max(h, 0)
 
-    def dung_chu(p, q):
-        (p0, p1), (q0, q1) = ngang_ve(p, style=eff_style), ngang_ve(q, style=eff_style)
-        tp, tq = p['height'] * 0.15, q['height'] * 0.15
-        w = min(p1, q1) - max(p0, q0)
-        h = min(p['y'] + p['height'] - tp, q['y'] + q['height'] - tq) - max(p['y'] + tp, q['y'] + tq)
-        return w >= 6 and h >= 6
+    is_hand_style = bool(_vc.STYLE_PRESETS.get(eff_style, {}).get('hand_font', eff_style == 'sketch'))
+
+    def _text_geom(e):
+        x0 = e['x']
+        y0 = e['y']
+        w = e['width']
+        h = e['height']
+        if e.get('fontFamily') == 3 or not is_hand_style:
+            nx0, nx1 = x0, x0 + w
+        else:
+            nw = w * 0.88
+            al = e.get('textAlign')
+            nx0 = x0 + ((w - nw) / 2 if al == 'center' else (w - nw if al == 'right' else 0))
+            nx1 = nx0 + nw
+        tp = h * 0.15
+        return (e, x0, y0, x0 + w, y0 + h, w * h, nx0, nx1, y0 + tp, y0 + h - tp)
+
+    alltext_geom = [_text_geom(e) for e in alltext]
+    free_geom = [g for g in alltext_geom if not g[0].get('containerId')]
+    bound_geom = [g for g in alltext_geom if g[0].get('containerId')]
+    bound_texts = [g[0] for g in bound_geom]
 
     seen = set()
-    for f in free:
-        for o in alltext:
-            if o is f or (o['id'], f['id']) in seen:
+    for f, fx0, fy0, fx1, fy1, f_area, fnx0, fnx1, fny0, fny1 in free_geom:
+        fid = f['id']
+        for o, ox0, oy0, ox1, oy1, o_area, onx0, onx1, ony0, ony1 in alltext_geom:
+            if o is f or fx1 <= ox0 or ox1 <= fx0 or fy1 <= oy0 or oy1 <= fy0:
                 continue
-            if giao(f, o) > 0.18 * min(f['width'] * f['height'], o['width'] * o['height']) or dung_chu(f, o):
-                seen.add((f['id'], o['id']))
-                xuong, len_ = o['y'] + o['height'] + 4 - f['y'], f['y'] + f['height'] + 4 - o['y']
-                y_down, y_up = round(f['y'] + xuong, 1), round(f['y'] - len_, 1)
+            oid = o['id']
+            if (oid, fid) in seen:
+                continue
+            ow = (fx1 if fx1 < ox1 else ox1) - (fx0 if fx0 > ox0 else ox0)
+            oh = (fy1 if fy1 < oy1 else oy1) - (fy0 if fy0 > oy0 else oy0)
+            ov_area = ow * oh
+            min_area = f_area if f_area < o_area else o_area
+            hit = ov_area > 0.18 * min_area
+            if not hit:
+                dw = (fnx1 if fnx1 < onx1 else onx1) - (fnx0 if fnx0 > onx0 else onx0)
+                if dw >= 6:
+                    dh = (fny1 if fny1 < ony1 else ony1) - (fny0 if fny0 > ony0 else ony0)
+                    hit = dh >= 6
+            if hit:
+                seen.add((fid, oid))
+                xuong, len_ = oy1 + 4 - fy0, fy1 + 4 - oy0
+                y_down, y_up = round(fy0 + xuong, 1), round(fy0 - len_, 1)
                 _add_warn(
                     'LABEL_COLLISION',
-                    f"text “{f['text'][:22]}” overlaps text “{o['text'][:22]}”: move it to y≈{f['y'] + xuong:.0f} "
-                    f"(down {xuong:.0f}) or y≈{f['y'] - len_:.0f} (up {len_:.0f})",
+                    f"text “{f['text'][:22]}” overlaps text “{o['text'][:22]}”: move it to y≈{fy0 + xuong:.0f} "
+                    f"(down {xuong:.0f}) or y≈{fy0 - len_:.0f} (up {len_:.0f})",
                     element_id=f.get('id'),
                     target_id=o.get('id'),
                     patch={
@@ -1046,13 +1075,27 @@ def soat(
                         'obstacle': True,
                     },
                 )
-    bound_texts = [e for e in conv if e['type'] == 'text' and e.get('containerId')]
-    for i_bt, p in enumerate(bound_texts):
-        for q in bound_texts[i_bt + 1:]:
-            if p['containerId'] == q['containerId'] or (p['id'], q['id']) in seen or (q['id'], p['id']) in seen:
+    for i_bt, (p, px0, py0, px1, py1, p_area, pnx0, pnx1, pny0, pny1) in enumerate(bound_geom):
+        pid, pcid = p['id'], p['containerId']
+        for q, qx0, qy0, qx1, qy1, q_area, qnx0, qnx1, qny0, qny1 in bound_geom[i_bt + 1:]:
+            if px1 <= qx0 or qx1 <= px0 or py1 <= qy0 or qy1 <= py0:
                 continue
-            if giao(p, q) > 0.18 * min(p['width'] * p['height'], q['width'] * q['height']) or dung_chu(p, q):
-                seen.add((p['id'], q['id']))
+            if pcid == q['containerId']:
+                continue
+            qid = q['id']
+            if (pid, qid) in seen or (qid, pid) in seen:
+                continue
+            ow = (px1 if px1 < qx1 else qx1) - (px0 if px0 > qx0 else qx0)
+            oh = (py1 if py1 < qy1 else qy1) - (py0 if py0 > qy0 else qy0)
+            min_area = p_area if p_area < q_area else q_area
+            hit = (ow * oh) > 0.18 * min_area
+            if not hit:
+                dw = (pnx1 if pnx1 < qnx1 else qnx1) - (pnx0 if pnx0 > qnx0 else qnx0)
+                if dw >= 6:
+                    dh = (pny1 if pny1 < qny1 else qny1) - (pny0 if pny0 > qny0 else qny0)
+                    hit = dh >= 6
+            if hit:
+                seen.add((pid, qid))
                 _add_warn(
                     'LABEL_COLLISION',
                     f"bound label “{p['text'][:22]}” overlaps bound label “{q['text'][:22]}”: "
@@ -1069,16 +1112,29 @@ def soat(
                         'obstacle': True,
                     },
                 )
-    for f in free:
-        fx0, fx1 = ngang_ve(f, style=eff_style)
-        f_ve = dict(f, x=fx0, width=fx1 - fx0)
-        for s in conv:
-            if s['type'] != 'rectangle' or s.get('strokeColor') == 'transparent' \
-                    or '~ico~' in str(s.get('id', '')) or '~gly~' in str(s.get('id', '')):
+    rect_shapes = [
+        (s, s['x'], s['y'], s['x'] + s['width'], s['y'] + s['height'])
+        for s in conv
+        if s['type'] == 'rectangle' and s.get('strokeColor') != 'transparent'
+        and '~ico~' not in str(s.get('id', '')) and '~gly~' not in str(s.get('id', ''))
+    ]
+    for f, _fx0, fy0, _fx1, fy1, _fa, fx0, fx1, _fny0, _fny1 in free_geom:
+        fw = fx1 - fx0
+        fh = fy1 - fy0
+        dt = fw * fh
+        if dt < 1e-9:
+            dt = 1e-9
+        f_ve = None
+        for s, sx0, sy0, sx1, sy1 in rect_shapes:
+            if fx1 <= sx0 or sx1 <= fx0 or fy1 <= sy0 or sy1 <= fy0:
                 continue
-            g, dt = giao(f_ve, s), max(f_ve['width'] * f_ve['height'], 1e-9)
+            ow = (fx1 if fx1 < sx1 else sx1) - (fx0 if fx0 > sx0 else sx0)
+            oh = (fy1 if fy1 < sy1 else sy1) - (fy0 if fy0 > sy0 else sy0)
+            g = ow * oh
             if 0.12 * dt < g < 0.88 * dt:
-                bx = (f" (box x {s['x']:.0f}-{s['x'] + s['width']:.0f}, y {s['y']:.0f}-{s['y'] + s['height']:.0f})"
+                if f_ve is None:
+                    f_ve = dict(f, x=fx0, width=fw)
+                bx = (f" (box x {sx0:.0f}-{sx1:.0f}, y {sy0:.0f}-{sy1:.0f})"
                       if str(s['id']).startswith('_') else '')
                 _add_warn(
                     'LABEL_COLLISION',
@@ -1095,10 +1151,9 @@ def soat(
                         'suggested_coords': _ra_vao_coords(f_ve, s),
                     },
                 )
-            elif g >= 0.88 * dt and s['width'] >= 3 * f_ve['width'] and s['height'] >= 3 * f_ve['height'] \
+            elif g >= 0.88 * dt and s['width'] >= 3 * fw and s['height'] >= 3 * fh \
                     and not str(f['id']).startswith(f"{s['id']}.") \
-                    and (ke := min(f_ve['x'] - s['x'], f_ve['y'] - s['y'], s['x'] + s['width'] - f_ve['x'] - f_ve['width'],
-                                   s['y'] + s['height'] - f_ve['y'] - f_ve['height'])) > -3:       # further out it "crosses", below
+                    and (ke := min(fx0 - sx0, fy0 - sy0, sx1 - fx1, sy1 - fy1)) > -3:       # further out it "crosses", below
                 if ke < 4:
                     _add_warn(
                         'LABEL_COLLISION',
@@ -1117,13 +1172,12 @@ def soat(
                     )
             elif 0 < g < dt * 0.995 and not str(f['id']).startswith(f"{s['id']}."):
                 if g >= 0.88 * dt:
-                    vuot = max(0, s['x'] - f_ve['x'], f_ve['x'] + f_ve['width'] - (s['x'] + s['width']),
-                               s['y'] - f_ve['y'], f_ve['y'] + f_ve['height'] - (s['y'] + s['height']))
+                    vuot = max(0, sx0 - fx0, fx1 - sx1, sy0 - fy0, fy1 - sy1)
                 else:
-                    ow = min(f_ve['x'] + f_ve['width'], s['x'] + s['width']) - max(f_ve['x'], s['x'])
-                    oh = min(f_ve['y'] + f_ve['height'], s['y'] + s['height']) - max(f_ve['y'], s['y'])
-                    vuot = min(ow, oh)
+                    vuot = ow if ow < oh else oh
                 if vuot >= 3:
+                    if f_ve is None:
+                        f_ve = dict(f, x=fx0, width=fw)
                     _add_warn(
                         'LABEL_COLLISION',
                         f"text “{f['text'][:22]}” crosses the border of shape '{s['id']}' by {vuot:.0f} units: "
@@ -1294,24 +1348,62 @@ def soat(
         return max(xs) - min(xs) <= 30 and max(ys) - min(ys) <= 30
 
     nlab_pills = [
-        (e, by[e['containerId']])
+        (e, by[e['containerId']], by[e['containerId']]['x'], by[e['containerId']]['y'],
+         by[e['containerId']]['x'] + by[e['containerId']]['width'],
+         by[e['containerId']]['y'] + by[e['containerId']]['height'])
         for e in bound_texts
         if e.get('containerId') in by and '~gly~nlab_' in str(e['containerId'])
     ]
+    free_3d = [
+        (f, f['x'], f['y'], f['x'] + f['width'], f['y'] + f['height'], str(f.get('id', '')).startswith('_lab'))
+        for f in free
+    ]
+    alltext_3d = None
 
     for ar in (e for e in conv if len(e.get('points', [])) >= 2 and (e['type'] == 'arrow' or
                (e['type'] == 'line' and '~life~' not in str(e.get('id', '')) and '~gly~' not in str(e.get('id', ''))
                 and not _la_dau_nho(e)))):
         P = VCONN.drawn_line([(ar['x'] + p[0], ar['y'] + p[1]) for p in ar['points']], bool(ar.get('roundness')))
+        n_p = len(P) - 1
+        if n_p <= 0:
+            continue
+        p_min_x = p_max_x = P[0][0]
+        p_min_y = p_max_y = P[0][1]
+        for k in range(1, n_p + 1):
+            px, py = P[k]
+            if px < p_min_x:
+                p_min_x = px
+            elif px > p_max_x:
+                p_max_x = px
+            if py < p_min_y:
+                p_min_y = py
+            elif py > p_max_y:
+                p_max_y = py
+        is_arrow_el = ar['type'] == 'arrow'
         ameta = arrow_meta.get(str(ar.get('id', '')))
         a_from = ameta[0] if ameta else None
         b_to = ameta[1] if ameta else None
-        for f in (free if ar['type'] == 'arrow' else [g for g in alltext if not _che(g, ar)]):
-            r = {'x': f['x'], 'y': f['y'], 'w': f['width'], 'h': f['height']}
-            nhan = ar['type'] == 'arrow' and str(f.get('id', '')).startswith('_lab')
-            cat = [k for k in range(len(P) - 1) if _cat_doan_hcn(P[k], P[k + 1], r, co=-1 if nhan else 2)]
-            if cat:
-                (x1, y1), (x2, y2) = P[cat[0]], P[cat[0] + 1]
+        if is_arrow_el:
+            targets_3d = free_3d
+        else:
+            if alltext_3d is None:
+                alltext_3d = [(g, g['x'], g['y'], g['x'] + g['width'], g['y'] + g['height'], False) for g in alltext]
+            targets_3d = alltext_3d
+        for f, fx0, fy0, fx1, fy1, is_lab in targets_3d:
+            nhan = is_arrow_el and is_lab
+            co_t = -1 if nhan else 2
+            if p_max_x < fx0 + co_t or p_min_x > fx1 - co_t or p_max_y < fy0 + co_t or p_min_y > fy1 - co_t:
+                continue
+            if not is_arrow_el and _che(f, ar):
+                continue
+            r = {'x': fx0, 'y': fy0, 'w': f['width'], 'h': f['height']}
+            hit_k = -1
+            for k in range(n_p):
+                if _cat_doan_hcn(P[k], P[k + 1], r, co=co_t):
+                    hit_k = k
+                    break
+            if hit_k >= 0:
+                (x1, y1), (x2, y2) = P[hit_k], P[hit_k + 1]
                 doc = abs(y2 - y1) / max(abs(x2 - x1), 1e-6)
                 min_dx = 0.0
                 min_dy = 0.0
@@ -1330,7 +1422,7 @@ def soat(
                     f"arrow label “{f['text'][:22].replace(chr(10), ' ')}” rests on an arrow's line: {can}, or move it"
                     if nhan else
                     (f"an arrow's line runs through text “{f['text'][:22]}”: move the text, or the arrow's side/route"
-                     if ar['type'] == 'arrow' else
+                     if is_arrow_el else
                      f"a `line` runs through text “{f['text'][:22]}”: move the text, or end the line before it")
                 )
                 patch_3d: dict[str, Any] = {
@@ -1353,10 +1445,12 @@ def soat(
                     target_id=ar.get('id'),
                     patch=patch_3d,
                 )
-        if ar['type'] == 'arrow' and nlab_pills:
-            for txt_el, box_el in nlab_pills:
-                rb = {'x': box_el['x'], 'y': box_el['y'], 'w': box_el['width'], 'h': box_el['height']}
-                if any(_cat_doan_hcn(P[k], P[k + 1], rb, co=2) for k in range(len(P) - 1)):
+        if is_arrow_el and nlab_pills:
+            for txt_el, box_el, bx0, by0, bx1, by1 in nlab_pills:
+                if p_max_x < bx0 + 2 or p_min_x > bx1 - 2 or p_max_y < by0 + 2 or p_min_y > by1 - 2:
+                    continue
+                rb = {'x': bx0, 'y': by0, 'w': box_el['width'], 'h': box_el['height']}
+                if any(_cat_doan_hcn(P[k], P[k + 1], rb, co=2) for k in range(n_p)):
                     _add_warn(
                         'ARROW_CROSS_TEXT',
                         f"an arrow's line runs through label pill “{txt_el['text'][:22]}”: reroute the arrow or reposition the label",
