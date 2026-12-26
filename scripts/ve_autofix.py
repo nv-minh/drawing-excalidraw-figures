@@ -399,6 +399,7 @@ class _EvalReport:
     tight_boxes: list[_TightBoxIssue] = field(default_factory=list)
     neg_bounds: tuple[float, float] | None = None
     scale_metrics: _ScaleMetrics | None = None
+    has_detours: bool = True
 
     @property
     def all_warnings(self) -> list[str]:
@@ -870,6 +871,7 @@ def _evaluate_spec(
     *,
     ctx: _vc.RenderContext | None = None,
     base_dir: pathlib.Path | None = None,
+    compute_detours: bool = True,
 ) -> _EvalReport:
     """Compile and lint a spec dict cleanly, catching `(Exception, SystemExit)` (incl. `Loi`)."""
     if not isinstance(spec, dict):
@@ -897,6 +899,7 @@ def _evaluate_spec(
         conv = _build_lint_conv(sk, raw)
         cung, nhac, soat_diags = _vl.soat_diagnostics(
             conv, hinh, lint_arrows, goc, sk, strat, spec_raw=els, ctx=active_ctx,
+            compute_detours=compute_detours,
         )
     except (Exception, SystemExit) as exc:
         msg = str(exc)
@@ -1016,6 +1019,7 @@ def _evaluate_spec(
         tight_boxes=tight_boxes,
         neg_bounds=neg_bounds,
         scale_metrics=scale_metrics,
+        has_detours=compute_detours,
     )
 
 
@@ -1178,7 +1182,7 @@ def _fix_tight_boxes(
 
         # Test keeping origin stable vs preserving horizontal center (only if non-negative)
         best_cand = cand
-        best_eval = _evaluate_spec(cand, ctx=ctx, base_dir=base_dir)
+        best_eval = _evaluate_spec(cand, ctx=ctx, base_dir=base_dir, compute_detours=False)
         best_actions = proposed
 
         w_act = next((a for a in proposed if a.field == 'w'), None)
@@ -1192,7 +1196,7 @@ def _fix_tight_boxes(
                 new_x = _snap_nearest(centered_x, 2)
                 if new_x >= 0 and new_x != old_x:
                     c2_ent.elem['x'] = new_x
-                    eval2 = _evaluate_spec(cand2, ctx=ctx, base_dir=base_dir)
+                    eval2 = _evaluate_spec(cand2, ctx=ctx, base_dir=base_dir, compute_detours=False)
                     if _score_report(eval2) < _score_report(best_eval):
                         best_cand = cand2
                         best_eval = eval2
@@ -1366,7 +1370,7 @@ def _fix_sibling_overlaps(
                 old_v = el.get(fld)
                 new_v = _snap_nearest(float(old_v or 0) + delta, 4)
                 el[fld] = new_v
-            c_eval = _evaluate_spec(cand, ctx=ctx, base_dir=base_dir)
+            c_eval = _evaluate_spec(cand, ctx=ctx, base_dir=base_dir, compute_detours=False)
             if _is_strictly_better(cur_eval, c_eval):
                 if best_cand is None or _score_report(c_eval) < _score_report(best_eval):
                     best_cand = cand
@@ -1955,50 +1959,62 @@ def _fix_arrow_labels_and_routes(
                 seen_dy.add(dv)
                 candidates.append({'labelDy': dv})
 
-        # For ER endpoint or stubborn obstacle collisions, also try sliding `labelAt`
+        # Primary candidates: direct labelDy / labelDx offsets; try expensive labelAt grid only if needed
+        fallback_candidates: list[dict[str, Any]] = []
         if hint.get('er_end') or hint.get('obstacle') or aggressive:
             for alt_at in (0.5, 0.35, 0.65, 0.25, 0.75):
                 if abs(alt_at - at) > 0.03:
-                    candidates.append({'labelAt': alt_at})
+                    fallback_candidates.append({'labelAt': alt_at})
                     if not near_vert:
                         base_dy = _snap_up(th / 2.0 + 6.0, 2)
                         for ld in (-base_dy, -22, -24, base_dy, 22):
-                            candidates.append({'labelAt': alt_at, 'labelDy': ld})
+                            fallback_candidates.append({'labelAt': alt_at, 'labelDy': ld})
 
         best_cand = None
         best_eval = cur_eval
         best_patch: dict[str, Any] | None = None
         best_cost = 1e18
+        arr_len = max(_polyline_len(pts), 100.0)
 
-        for patch in candidates:
-            cand = copy.deepcopy(working)
-            c_ent = _collect_spec_entries(cand)[eidx]
-            changed_any = False
-            for pk, pv in patch.items():
-                if c_ent.elem.get(pk) != pv:
-                    c_ent.elem[pk] = pv
-                    changed_any = True
-            if not changed_any:
-                continue
-            c_eval = _evaluate_spec(cand, ctx=ctx, base_dir=base_dir)
-            if not _is_strictly_better(cur_eval, c_eval):
-                continue
-            # Prefer fewer warnings, then smallest visual displacement (normalize fractional labelAt to px)
-            arr_len = max(_polyline_len(pts), 100.0)
-            cost = 0.0
-            for pk, pv in patch.items():
-                if not _is_num(pv):
+        def _try_label_patches(patch_list: list[dict[str, Any]]) -> None:
+            nonlocal best_cand, best_eval, best_patch, best_cost
+            for patch in patch_list:
+                cand = copy.deepcopy(working)
+                c_ent = _collect_spec_entries(cand)[eidx]
+                changed_any = False
+                for pk, pv in patch.items():
+                    if c_ent.elem.get(pk) != pv:
+                        c_ent.elem[pk] = pv
+                        changed_any = True
+                if not changed_any:
                     continue
-                old_pv = float(el0.get(pk, 0.5 if pk == 'labelAt' else 0.0))
-                diff = abs(float(pv) - old_pv)
-                cost += (diff * arr_len) if pk == 'labelAt' else diff
-            if best_cand is None or _score_report(c_eval) < _score_report(best_eval) or (
-                _score_report(c_eval) == _score_report(best_eval) and cost < best_cost
-            ):
-                best_cand = cand
-                best_eval = c_eval
-                best_patch = patch
-                best_cost = cost
+                c_eval = _evaluate_spec(cand, ctx=ctx, base_dir=base_dir, compute_detours=False)
+                if not _is_strictly_better(cur_eval, c_eval):
+                    continue
+                # Prefer fewer warnings, then smallest visual displacement (normalize fractional labelAt to px)
+                cost = 0.0
+                for pk, pv in patch.items():
+                    if not _is_num(pv):
+                        continue
+                    old_pv = float(el0.get(pk, 0.5 if pk == 'labelAt' else 0.0))
+                    diff = abs(float(pv) - old_pv)
+                    cost += (diff * arr_len) if pk == 'labelAt' else diff
+                if best_cand is None or _score_report(c_eval) < _score_report(best_eval) or (
+                    _score_report(c_eval) == _score_report(best_eval) and cost < best_cost
+                ):
+                    best_cand = cand
+                    best_eval = c_eval
+                    best_patch = patch
+                    best_cost = cost
+
+        _try_label_patches(candidates)
+        if fallback_candidates:
+            need_fallback = (
+                best_cand is None
+                or any(o_idx == eidx for o_idx, _, _ in _find_offending_arrows(best_eval))
+            )
+            if need_fallback:
+                _try_label_patches(fallback_candidates)
 
         if best_cand is not None and best_patch is not None:
             for pk, pv in best_patch.items():
@@ -2093,6 +2109,8 @@ def _fix_arrow_labels_and_routes(
                         working, cur_eval = cand, c_eval
 
     # 3. Fix route-slide (`ROUTE_SLIDE`) and crossing detours (`ARROW_CROSS_SHAPE`), with regex fallback
+    if not cur_eval.has_detours and any(d.code == 'ARROW_CROSS_SHAPE' for d in cur_eval.diagnostics):
+        cur_eval = _evaluate_spec(working, ctx=ctx, base_dir=base_dir, compute_detours=True)
     route_ops: list[tuple[str, str, str, str, dict[str, Any]]] = []
     for d in list(cur_eval.diagnostics):
         p = d.patch if isinstance(d.patch, dict) else None
@@ -2165,7 +2183,7 @@ def _fix_arrow_labels_and_routes(
             old_v = c_ent.elem.get('route')
             if old_v != new_r:
                 c_ent.elem['route'] = new_r
-                c_eval = _evaluate_spec(cand, ctx=ctx, base_dir=base_dir)
+                c_eval = _evaluate_spec(cand, ctx=ctx, base_dir=base_dir, compute_detours=False)
                 if _is_strictly_better(cur_eval, c_eval):
                     actions.append(FixAction(
                         c_ent.target_label, 'route', old_v, new_r,
@@ -2183,7 +2201,7 @@ def _fix_arrow_labels_and_routes(
                 cleared_keys[rk] = c_ent.elem.pop(rk, None)
         for k, v in patch.items():
             c_ent.elem[k] = v
-        c_eval = _evaluate_spec(cand, ctx=ctx, base_dir=base_dir)
+        c_eval = _evaluate_spec(cand, ctx=ctx, base_dir=base_dir, compute_detours=False)
         if _is_strictly_better(cur_eval, c_eval):
             for rk, rv in cleared_keys.items():
                 actions.append(FixAction(
@@ -2246,7 +2264,7 @@ def _fix_arrow_labels_and_routes(
                     c_ent.elem.pop('bend', None)
                 for k, v in tp.items():
                     c_ent.elem[k] = v
-                c_eval = _evaluate_spec(cand, ctx=ctx, base_dir=base_dir)
+                c_eval = _evaluate_spec(cand, ctx=ctx, base_dir=base_dir, compute_detours=False)
                 if _is_strictly_better(cur_eval, c_eval):
                     for k, v in tp.items():
                         if old_map[k] != v:
@@ -2343,7 +2361,7 @@ def _fix_arrow_labels_and_routes(
                     c_ent.elem.pop('route', None)
                 for k, v in tc.items():
                     c_ent.elem[k] = v
-                c_eval = _evaluate_spec(cand, ctx=ctx, base_dir=base_dir)
+                c_eval = _evaluate_spec(cand, ctx=ctx, base_dir=base_dir, compute_detours=False)
                 if _is_strictly_better(cur_eval, c_eval):
                     for k, v in tc.items():
                         if old_map[k] != v:
@@ -2929,7 +2947,7 @@ def _fix_free_text_collisions(
             cand = copy.deepcopy(working)
             c_ent = _collect_spec_entries(cand)[ent0.entry_idx]
             c_ent.elem[axis] = new_v
-            c_eval = _evaluate_spec(cand, ctx=ctx, base_dir=base_dir)
+            c_eval = _evaluate_spec(cand, ctx=ctx, base_dir=base_dir, compute_detours=False)
             if not _is_strictly_better(cur_eval, c_eval):
                 continue
             dist = abs(float(new_v) - float(old_v))
@@ -3047,6 +3065,9 @@ def autofix_spec(
             break
 
         all_actions.extend(round_actions)
+
+    if not cur_eval.has_detours and any(d.code == 'ARROW_CROSS_SHAPE' for d in cur_eval.diagnostics):
+        cur_eval = _evaluate_spec(working, ctx=ctx, base_dir=eff_base, compute_detours=True)
 
     warnings_after = list(cur_eval.all_warnings)
     changed = bool(all_actions) and working != spec

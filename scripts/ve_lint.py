@@ -416,6 +416,7 @@ def soat(
     *,
     ctx: RenderContext | None = None,
     diagnostics_out: list[Diagnostic] | None = None,
+    compute_detours: bool = True,
 ):
     """Run all geometric, overlap, contrast, accent, reading-path, and semantic-shape lint rules."""
     eff_style = ctx.style if ctx is not None else 'sketch'
@@ -617,7 +618,11 @@ def soat(
             )
         h = _xuyen(_sample_arrow_pts(pts, spec), A, B, than)
         if h:
-            detour = _goi_y_duong_dict(spec, A, B, than) if spec.get('from') and spec['from'] != spec.get('to') else None
+            detour = (
+                _goi_y_duong_dict(spec, A, B, than)
+                if (compute_detours and spec.get('from') and spec['from'] != spec.get('to'))
+                else None
+            )
             goi = ', '.join(f'"{k}": {json.dumps(v)}' for k, v in detour.items()) if detour else None
             _add_warn(
                 'ARROW_CROSS_SHAPE',
@@ -1609,12 +1614,14 @@ def soat_diagnostics(
     spec_raw=None,
     *,
     ctx: RenderContext | None = None,
+    compute_detours: bool = True,
 ) -> tuple[list[str], list[str], list[Diagnostic]]:
     """Run all lint rules and return `(hard_errors, nudges, diagnostics)` from a single source of truth."""
     diags: list[Diagnostic] = []
     if soat is _ORIG_SOAT:
         cung, nhac = soat(
-            conv, hinh, lint_arrows, goc, sk, strat, spec_raw=spec_raw, ctx=ctx, diagnostics_out=diags,
+            conv, hinh, lint_arrows, goc, sk, strat, spec_raw=spec_raw, ctx=ctx,
+            diagnostics_out=diags, compute_detours=compute_detours,
         )
         return cung, nhac, diags
 
