@@ -887,34 +887,72 @@ def _detect_periodic_canvas_pattern(
         return ()
 
     bg_lum = relative_luminance((br, bg, bb))
+    srgb = _SRGB_LINEAR
     hits: Counter[tuple[int, int, int]] = Counter()
     max_p = max(periods)
+    period_offsets = tuple((p * 3, p * w3, p * w3 + p * 3) for p in periods)
     scan_ys = list(range(ay0, min(ay0 + 70 * s_int, ay1 - max_p), max(1, s_int)))
     scan_ys += list(range(max(ay0, ay1 - 70 * s_int), ay1 - max_p, max(1, s_int)))
     step_x = max(1, s_int)
+    span_px = (ax1 - max_p) - ax0
+    if span_px <= 0:
+        return ()
+    span_b = span_px * 3
+    x0_b = ax0 * 3
+    bg_row_i = int.from_bytes(bytes((br, bg, bb)) * span_px, 'little')
+    mv = memoryview(rgb)
+    not_zero = _NOT_ZERO.search
+    cr_cache: dict[int, bool] = {}
 
     for y in scan_ys:
-        row_off = y * w3
-        for x in range(ax0, ax1 - max_p, step_x):
-            i = row_off + x * 3
+        r0 = y * w3 + x0_b
+        diff = int.from_bytes(mv[r0:r0 + span_b], 'little') ^ bg_row_i
+        if not diff:
+            continue
+        dbuf = diff.to_bytes(span_b, 'little')
+        pos = 0
+        while pos < span_b:
+            m = not_zero(dbuf, pos)
+            if m is None:
+                break
+            px_off = m.start() // 3
+            if step_x > 1:
+                rem = px_off % step_x
+                if rem:
+                    px_off += step_x - rem
+                    if px_off >= span_px:
+                        break
+                    pos = px_off * 3
+                    if not (dbuf[pos] or dbuf[pos + 1] or dbuf[pos + 2]):
+                        pos += step_x * 3
+                        continue
+                else:
+                    pos = px_off * 3
+            else:
+                pos = px_off * 3
+            i = r0 + pos
+            pos += step_x * 3
             r, g, b = rgb[i], rgb[i + 1], rgb[i + 2]
             if abs(r - br) < 4 and abs(g - bg) < 4 and abs(b - bb) < 4:
                 continue
-            lum = relative_luminance((r, g, b))
-            cr = (lum + 0.05) / (bg_lum + 0.05) if lum >= bg_lum else (bg_lum + 0.05) / (lum + 0.05)
-            if cr > 2.65:
+            ck = (r << 16) | (g << 8) | b
+            ok_cr = cr_cache.get(ck)
+            if ok_cr is None:
+                lum = 0.2126 * srgb[r] + 0.7152 * srgb[g] + 0.0722 * srgb[b]
+                cr = (lum + 0.05) / (bg_lum + 0.05) if lum >= bg_lum else (bg_lum + 0.05) / (lum + 0.05)
+                ok_cr = cr <= 2.65
+                cr_cache[ck] = ok_cr
+            if not ok_cr:
                 continue
-            for p in periods:
-                ix = i + p * 3
-                iy = i + p * w3
-                ixy = iy + p * 3
-                if (
-                    abs(rgb[ix] - r) <= 5 and abs(rgb[ix + 1] - g) <= 5 and abs(rgb[ix + 2] - b) <= 5
-                    and abs(rgb[iy] - r) <= 5 and abs(rgb[iy + 1] - g) <= 5 and abs(rgb[iy + 2] - b) <= 5
-                    and abs(rgb[ixy] - r) <= 5 and abs(rgb[ixy + 1] - g) <= 5 and abs(rgb[ixy + 2] - b) <= 5
-                ):
-                    hits[((r >> 2) << 2, (g >> 2) << 2, (b >> 2) << 2)] += 1
-                    break
+            for ox, oy, oxy in period_offsets:
+                ix = i + ox
+                if abs(rgb[ix] - r) <= 5 and abs(rgb[ix + 1] - g) <= 5 and abs(rgb[ix + 2] - b) <= 5:
+                    iy = i + oy
+                    if abs(rgb[iy] - r) <= 5 and abs(rgb[iy + 1] - g) <= 5 and abs(rgb[iy + 2] - b) <= 5:
+                        ixy = i + oxy
+                        if abs(rgb[ixy] - r) <= 5 and abs(rgb[ixy + 1] - g) <= 5 and abs(rgb[ixy + 2] - b) <= 5:
+                            hits[((r >> 2) << 2, (g >> 2) << 2, (b >> 2) << 2)] += 1
+                            break
 
     if not hits:
         return ()
@@ -1237,11 +1275,50 @@ def _sample_wcag_contrast(
 
         bg_tuple = (fbr, fbg, fbb)
         pat_cache_c: dict[int, bool] = {}
-        axes_steps = ((d * 3, s_int * 3, w3), (d * w3, s_int * w3, 3))
+        d3 = d * 3
+        dw = d * w3
+        axes_steps = ((d3, s_int * 3, w3), (dw, s_int * w3, 3))
+        x0_b = inner_x0 * 3
+        span_px = inner_x1 - inner_x0 + 1
+        span_b = span_px * 3
+        mv = memoryview(rgb)
+        not_zero = _NOT_ZERO.search
         for y in range(inner_y0, inner_y1 + 1, step_xy):
-            row = y * w3
-            for x in range(inner_x0, inner_x1 + 1, step_xy):
-                i = row + x * 3
+            r0 = y * w3 + x0_b
+            r1 = r0 + span_b
+            cur_i = int.from_bytes(mv[r0:r1], 'little')
+            diff = (
+                (cur_i ^ int.from_bytes(mv[r0 - d3:r1 - d3], 'little'))
+                | (cur_i ^ int.from_bytes(mv[r0 + d3:r1 + d3], 'little'))
+                | (cur_i ^ int.from_bytes(mv[r0 - dw:r1 - dw], 'little'))
+                | (cur_i ^ int.from_bytes(mv[r0 + dw:r1 + dw], 'little'))
+            )
+            if not diff:
+                continue
+            dbuf = diff.to_bytes(span_b, 'little')
+            pos = 0
+            while pos < span_b:
+                m = not_zero(dbuf, pos)
+                if m is None:
+                    break
+                px_off = m.start() // 3
+                if step_xy > 1:
+                    rem = px_off % step_xy
+                    if rem:
+                        px_off += step_xy - rem
+                        if px_off >= span_px:
+                            break
+                        pos = px_off * 3
+                        if not (dbuf[pos] or dbuf[pos + 1] or dbuf[pos + 2]):
+                            pos += step_xy * 3
+                            continue
+                    else:
+                        pos = px_off * 3
+                else:
+                    pos = px_off * 3
+                x = inner_x0 + px_off
+                i = r0 + pos
+                pos += step_xy * 3
                 r, g, b = rgb[i], rgb[i + 1], rgb[i + 2]
                 best_cr = 0.0
 
@@ -1810,6 +1887,7 @@ def visual_diff_png(
     if out_diff_path is not None:
         safe_out_p = _validate_out_png_path_no_symlinks(out_diff_path)
 
+    raw_a: bytes | None = None
     if isinstance(baseline, PngImage):
         img_a = baseline
         base_path: str | None = None
@@ -1822,7 +1900,10 @@ def visual_diff_png(
         curr_path: str | None = None
     else:
         raw_b, curr_path = _read_png_bytes(current)
-        img_b = decode_png(raw_b)
+        if raw_a is not None and raw_a == raw_b:
+            img_b = img_a
+        else:
+            img_b = decode_png(raw_b)
 
     bw, bh = img_a.width, img_a.height
     cw, ch = img_b.width, img_b.height
