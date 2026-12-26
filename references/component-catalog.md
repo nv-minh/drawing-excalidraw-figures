@@ -1,8 +1,8 @@
-# Technical Component Catalog: 22 Domains, 21 Shape Families, 414 Presets
+# Technical Component Catalog: 22 Domains, 21 Shape Families, 452 Presets
 
-Never draw PostgreSQL, Redis, Kafka, Nginx, S3, AWS Lambda, GCP BigQuery, Azure Cosmos DB, a router, a CI/CD pipeline, a lakehouse, and a K8s Pod as identical rectangles. Every component maps to **1 of 21 hand-drawn silhouette families** (including provider-native **AWS / GCP / Azure `cloudsvc`** visual idioms) paired with **294 offline brand SVG logos** (`assets/tech-logos.json`, 125 aliases for logos) or **188 hand-drawn vector icons** (`assets/icons.json`).
+Never draw PostgreSQL, Redis, Kafka, Nginx, S3, AWS Lambda, GCP BigQuery, Azure Cosmos DB, a router, a CI/CD pipeline, a lakehouse, and a K8s Pod as identical rectangles. Every component maps to **1 of 21 hand-drawn silhouette families** (including provider-native **AWS / GCP / Azure `cloudsvc`** visual idioms) paired with **330 offline brand SVG logos** (`assets/tech-logos.json`, 143 aliases for logos) or **188 hand-drawn vector icons** (`assets/icons.json`).
 
-Search instead of reading this file: `python3 scripts/ve.py --presets <word>` · `python3 scripts/ve.py --icons <word>` (without a word they list all 414 presets, 294 logos and 188 icons).
+Search instead of reading this file: `python3 scripts/ve.py --presets <word>` · `python3 scripts/ve.py --icons <word>` (without a word they list all 452 presets, 330 logos and 188 icons).
 
 ## Usage Rules
 
@@ -11,7 +11,7 @@ Search instead of reading this file: `python3 scripts/ve.py --presets <word>` ·
 - **Keep ≤ ~6 shape families per figure** so the diagram scans cleanly.
 - **Type `sequence` actors and `swimlane` nodes** using `preset`, `kind`, or `icon`.
 
-## The 22 Domains (414 Presets)
+## The 22 Domains (452 Presets)
 
 ### 1. Clients & Entry Points (14)
 | Component | Macro / `kind` | Silhouette | Presets |
@@ -167,17 +167,17 @@ Search instead of reading this file: `python3 scripts/ve.py --presets <word>` ·
 | WebSocket / Bi-Di | `bus` (`socket`) | Stadium conduit + `⇄` arrows | `websocket`, `socketio`, `webrtc`, `mqtt` |
 | Ring Buffer / SHM | `bus` (`ipc`) | 6-slot concentric ring buffer | `ringbuffer`, `shm` |
 
-### 18. AWS Cloud Services (56)
+### 18. AWS Cloud Services (94)
 | Component | Macro / `kind` | Silhouette | Presets |
 |---|---|---|---|
-| AWS Compute & Containers | `cloudsvc` (`aws`) | 12-pin CPU chip (`ec2`), chamfered `λ` octagon (`lambda`), rounded-square tiles | `aws-ec2`, `aws-lambda`, `aws-ecs`, `aws-eks`, `aws-fargate`, `aws-batch`, `aws-lightsail`, `aws-beanstalk`, `aws-app-runner` |
-| AWS Storage | `cloudsvc` (`aws`) | Bucket + bail handle (`s3`), disc/tree/snowflake tiles | `aws-s3`, `aws-ebs`, `aws-efs`, `aws-glacier`, `aws-fsx` |
-| AWS Databases & Cache | `cloudsvc` (`aws`) | Typed DB cylinders (arrows/halo/bolt/col/doc/graph/ts/search) & RAM slab | `aws-rds`, `aws-aurora`, `aws-dynamodb`, `aws-redshift`, `aws-elasticache`, `aws-documentdb`, `aws-neptune`, `aws-timestream`, `aws-opensearch` |
-| AWS Messaging & Integration | `cloudsvc` (`aws`) | Open FIFO rail (`sqs`/`mq`), megaphone (`sns`), bridge, workflow | `aws-sqs`, `aws-sns`, `aws-eventbridge`, `aws-stepfunctions`, `aws-appsync`, `aws-mq` |
-| AWS Networking & Edge | `cloudsvc` (`aws`) | Portal gate, LB fan, CDN globe, Route 53 compass, hub/links | `aws-apigateway`, `aws-alb`, `aws-nlb`, `aws-cloudfront`, `aws-route53`, `aws-transitgateway`, `aws-privatelink`, `aws-directconnect` |
-| AWS Security & Identity | `cloudsvc` (`aws`) | Heraldic shield (`waf`/`guardduty`/`shield`), badge, lock | `aws-waf`, `aws-iam`, `aws-kms`, `aws-cognito`, `aws-secretsmanager`, `aws-guardduty`, `aws-shield` |
-| AWS Analytics & AI/ML | `cloudsvc` (`aws`) | Stream wave tube (`kinesis`/`msk`), SQL lens, ETL funnel, AI sparkle/mesh | `aws-kinesis`, `aws-athena`, `aws-glue`, `aws-msk`, `aws-bedrock`, `aws-sagemaker` |
-| AWS Observability & DevOps | `cloudsvc` (`aws`) | Waveform scope, trace waterfall, scroll, registry cube, pipeline | `aws-cloudwatch`, `aws-xray`, `aws-cloudtrail`, `aws-ecr`, `aws-codepipeline`, `aws-amplify` |
+| AWS Compute & Containers | `cloudsvc` (`aws`) | 12-pin CPU chip (`ec2`), chamfered `λ` octagon (`lambda`), rounded-square tiles | `aws-ec2`, `aws-lambda`, `aws-ecs`, `aws-eks`, `aws-fargate`, `aws-auto-scaling-group`, `aws-batch`, `aws-lightsail`, `aws-beanstalk`, `aws-app-runner` |
+| AWS Storage & Backup | `cloudsvc` (`aws`) | Bucket + bail handle (`s3`), disc/tree/snowflake/vault/tunnel tiles | `aws-s3`, `aws-ebs`, `aws-efs`, `aws-glacier`, `aws-fsx`, `aws-backup`, `aws-transfer-family` |
+| AWS Databases & Cache | `cloudsvc` (`aws`) | Typed DB cylinders (arrows/halo/bolt/col/doc/graph/ts/search) & RAM slab | `aws-rds`, `aws-aurora`, `aws-dynamodb`, `aws-redshift`, `aws-elasticache`, `aws-memorydb`, `aws-documentdb`, `aws-neptune`, `aws-timestream`, `aws-opensearch`, `aws-dms` |
+| AWS Messaging & Integration | `cloudsvc` (`aws`) | Open FIFO rail (`sqs`/`mq`), megaphone (`sns`/`ses`), bridge, workflow | `aws-sqs`, `aws-sns`, `aws-eventbridge`, `aws-stepfunctions`, `aws-appsync`, `aws-mq`, `aws-ses`, `aws-iot-core` |
+| AWS Networking & Edge | `cloudsvc` (`aws`) | Portal gate, LB fan, CDN globe, Route 53 compass, VPC/IGW/NAT/VPCE/TGW links | `aws-apigateway`, `aws-alb`, `aws-nlb`, `aws-elb`, `aws-cloudfront`, `aws-route53`, `aws-global-accelerator`, `aws-vpc`, `aws-internet-gateway`, `aws-nat-gateway`, `aws-vpc-endpoint`, `aws-vpc-lattice`, `aws-transitgateway`, `aws-privatelink`, `aws-directconnect` |
+| AWS Security & Governance | `cloudsvc` (`aws`) | Heraldic shield (`waf`/`guardduty`/`shield`/`acm`/`security-hub`), badge, lock | `aws-waf`, `aws-network-firewall`, `aws-origin-access-control`, `aws-iam`, `aws-organizations`, `aws-identity-center`, `aws-kms`, `aws-acm`, `aws-cognito`, `aws-secretsmanager`, `aws-ssm-parameter`, `aws-guardduty`, `aws-security-hub`, `aws-inspector`, `aws-macie`, `aws-shield` |
+| AWS Analytics & AI/ML | `cloudsvc` (`aws`) | Stream wave tube (`kinesis`/`firehose`/`msk`), SQL lens, ETL funnel, AI sparkle/guardrail | `aws-kinesis`, `aws-firehose`, `aws-athena`, `aws-glue`, `aws-msk`, `aws-emr`, `aws-lake-formation`, `aws-quicksight`, `aws-bedrock`, `aws-bedrock-guardrail`, `aws-sagemaker` |
+| AWS Observability & DevOps | `cloudsvc` (`aws`) | Waveform scope, logs/alarms, Grafana gauge, scroll, registry cube, CI/CD & IaC | `aws-cloudwatch`, `aws-cloudwatch-logs`, `aws-cloudwatch-alarm`, `aws-managed-grafana`, `aws-xray`, `aws-cloudtrail`, `aws-config`, `aws-ssm`, `aws-ecr`, `aws-codepipeline`, `aws-codebuild`, `aws-codedeploy`, `aws-codecommit`, `aws-cloudformation`, `aws-appconfig`, `aws-amplify` |
 
 ### 19. GCP Cloud Services (39)
 | Component | Macro / `kind` | Silhouette | Presets |

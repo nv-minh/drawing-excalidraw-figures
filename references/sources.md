@@ -32,7 +32,7 @@ Extracted from `excalidraw/excalidraw-libraries` under MIT (`assets/ICONS-LICENS
 | `gcp-` | `google-icons` | 29 |
 | `db-` / `tech-` | `microsoft-fabric`, `data-platform`, `technology-logos` | 10 |
 
-## Bundled Brand SVG Logos (`assets/tech-logos.json` — 294 logos, 125 aliases for logos)
+## Bundled Brand SVG Logos (`assets/tech-logos.json` — 330 logos, 143 aliases for logos)
 
 Curated across all **22 technical domains** (~364 KB offline JSON, zero runtime npm dependencies). Rebuild via `python3 scripts/build_logos.py <path-to-node_modules>`.
 

@@ -1,4 +1,4 @@
-# Figure Types: All 58 Templates + Rare Types
+# Figure Types: All 61 Templates + Rare Types
 
 Copy the matching file from `examples/` and edit it. Extended specialized recipes (SPSC ownership, paged B-Trees, Flink slots, cursor walkers, watermarks, query-plan rewrites, saga compensation, Chandy-Lamport barriers, etc.) live in `docs/design-notes.md`.
 
@@ -91,7 +91,7 @@ Copy the matching file from `examples/` and edit it. Extended specialized recipe
 
 ### 20. Icons — `20-icon.json`
 **Use when** combining conceptual icons (`user`, `firewall`, `key`, `clock`, `mail`) or cloud service topologies with semantic shapes.
-- Bundled catalogs: **294 brand SVG logos** (`assets/tech-logos.json`), **188 hand-drawn vector icons** (`assets/icons.json`), and **414 technical presets across 22 domains** (`ve.py --presets`, `ve.py --icons`).
+- Bundled catalogs: **330 brand SVG logos** (`assets/tech-logos.json`), **188 hand-drawn vector icons** (`assets/icons.json`), and **452 technical presets across 22 domains** (`ve.py --presets`, `ve.py --icons`).
 - **Hybrid rule:** System components (DBs, caches, queues, streams, LBs, services, monitors, AI) MUST use semantic macros/`node` presets with embedded logo badges; reserve standalone `{"t":"icon"}` for human/conceptual symbols, `frame` corner markers, or AWS/Azure/GCP deployment grids (≤4–5 icon kinds per figure, always labelled below with service + role). Place Internet Gateways just outside the VPC `frame` border so hollow icons don't show the border inside.
 
 ---
@@ -283,6 +283,23 @@ Copy the matching file from `examples/` and edit it. Extended specialized recipe
 - `style: "colorful"`; every `box` has a `category`; set `color` once per category to choose its hue; the legend at the bottom writes itself.
 - Outer `frame`s stay empty (dashed outline, one hue each); inner groups take a `fill` (pale panel) or `dashed: false`. Nest ≤4 levels and inset each level by 14–20u.
 - **Pitfall:** a second hue for the same role, or two roles in one hue: the lint reports both.
+
+---
+
+## AWS Reference Architectures (58–60)
+
+### 58. AWS 3-tier Multi-AZ HA — `58-aws-ha-three-tier-multiaz.json`
+**Use when** an AWS workload spans two Availability Zones with strict Public / Private / Isolated subnet separation and private S3 egress.
+- Canonical nesting (`aws-cloud` → `aws-region` → `aws-vpc` → 2× `aws-az` → `aws-subnet-public` / `aws-subnet-private` / `aws-subnet-isolated`), `aws-vpc-endpoint` for S3 without NAT data charges, global `Route 53` + `AWS WAF` outside `aws-region`.
+- Passes `ve.py --dry-run --strict --aws-check` (see `references/aws-guide.md`).
+
+### 59. AWS multi-region disaster recovery — `59-aws-multi-region-dr.json`
+**Use when** active-passive failover across two AWS Regions (`us-east-1` → `us-west-2`), RPO/RTO, Aurora Global Database replication, and S3 CRR must be shown side by side.
+- Global DNS/WAF outside both regions; `edgeKind: "fallback"` marks standby DNS failover and `edgeKind: "replication"` marks cross-region database and object sync.
+
+### 60. AWS Bedrock serverless RAG — `60-aws-bedrock-rag-genai.json`
+**Use when** an enterprise GenAI RAG pipeline on AWS needs guardrails, least-privilege IAM, OAC-protected S3 corpus, OpenSearch vector retrieval, DLQ resilience, and parallel observability.
+- `style: "hatch"`; global `CloudFront` + `WAF` + `IAM Role` outside `us-east-1`; regional `API Gateway`, `Cognito`, `Lambda`, `Bedrock Guardrail`, `Amazon Bedrock`, `OpenSearch`, `SQS` DLQ, and parallel `CW Logs` + `CW Alarm`.
 
 ---
 

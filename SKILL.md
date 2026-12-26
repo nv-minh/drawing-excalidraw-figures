@@ -18,7 +18,7 @@ Turn time into length, data into cells holding real values, limits into dashed l
 
 ### 1. Ask what is unclear, then name reader, strategy & one sentence
 
-**Ask once, before drawing.** When the reader, the scope, the look or a number is open *and* the answer would change the figure, ask one round of **≤3 questions** (`AskUserQuestion` if you have it, else a numbered list), each with 2–4 concrete suggestions taken from the request, the recommended one first (question bank: `references/strategies.md`). For the look, show `docs/images/looks.png`, or `--looks` once a draft exists. Clear request → draw right away. Nobody to answer → take the recommended options and list them as assumptions at hand-over.
+**Ask once, before drawing.** When reader, scope, look, or a number is open *and* would change the figure, ask one round of **≤3 questions** (`AskUserQuestion` or numbered list), each with 2–4 concrete options (recommended first; bank: `references/strategies.md`). For look, show `docs/images/looks.png`, or `--looks` on a draft. Clear request → draw directly. Unattended → use defaults and note assumptions.
 
 1. **Pick reader:**
    - **Newcomer** → *Explainer mode*: everyday example/metaphor (`08`, `30`), gloss every term, 3–5 clusters, split via `extends` (`17a`/`17b`).
@@ -33,7 +33,7 @@ Turn time into length, data into cells holding real values, limits into dashed l
 - **Technical/process:** list components (tagged with semantic preset `postgres`/`redis`/`kafka`/`aws-lambda`/`ai-agent`...), real endpoints/commands/events/timeouts, exact numbers copied verbatim, and normal-case premises.
 - **Rough idea:** concepts (writer's words), relations (verbs or `+`/`-`), core tension/loop, claim.
 
-### 3. Pick a template (58 templates in `examples/`)
+### 3. Pick a template (61 templates in `examples/`)
 
 | Goal / Figure Family | Starter Templates (`examples/<stem>.json`) |
 |---|---|
@@ -45,7 +45,7 @@ Turn time into length, data into cells holding real values, limits into dashed l
 | State machines, business swimlanes, ER/UML, hash ring | `12-state-machine`, `23-composite-state`, `22-swimlane`, `13-er-table`, `24-er-crowfoot`, `14-hash-ring` |
 | System design, VPC zones, event mesh, clean slides | `56-ride-hailing-hatched`, `57-eks-ai-platform-colorful`, `20-icon`, `25-system-two-flows`, `31-cloud-vpc-zones`, `32-event-mesh-pipeline`, `34-clean-slide-blueprint` |
 | Auto-DAG architectures (K8s, RAG, C4, Saga, GitOps) | `35-dag-microservices-k8s` .. `39-dag-cicd-gitops-deploy`, `44-dag-progressive-cloud-story` |
-| AWS / GCP / Azure cloud & multi-cloud DR | `45-aws-serverless-ecommerce`, `46-gcp-data-ai-lakehouse`, `47-azure-enterprise-landing-zone`, `48-multicloud-dr-active-active` |
+| AWS / GCP / Azure cloud & multi-cloud DR | `45-aws-serverless-ecommerce`, `46-gcp-data-ai-lakehouse`, `47-azure-enterprise-landing-zone`, `48-multicloud-dr-active-active`, `58-aws-ha-three-tier-multiaz`, `59-aws-multi-region-dr`, `60-aws-bedrock-rag-genai` |
 | Polished production cards, AI/Agentic Glass, 2.5D Iso | `49-isometric-cloud-platform`, `50-cloud-visual-showcase`, `51-polished-production-microservices`, `52-ai-agentic-rag-platform`, `54-isometric-cloudcraft-vpc` |
 | Bento overview & Tech Radar | `55-platform-bento-and-tech-radar` |
 | Ideas, strategy, funnels, Sankey, 2×2, wireframes, metaphors | `08-metaphor-token-bucket`, `26-causal-loop`, `27-matrix-2x2`, `28-funnel`, `29-concept-map`, `42-sankey-conversion-funnel`, `43-priority-matrix-wireframe` |
@@ -56,9 +56,9 @@ Read the matching section of `references/figure-types.md` before authoring. Neve
 
 Look things up, do not read whole references: `ve.py --explain arrow frame layout` prints just those types, keys or sections of `spec.md`; `ve.py --presets <word>` and `--icons <word>` search the catalog. Specs accept `.json`, `.yaml`/`.yml`, or `.ve` DSL (`--emit-dsl`), plus repo defaults in `ve.config.json`. Core rules:
 1. **Layout & smart routing:** Use `"layout": "dag-auto" | "dag-lr" | "dag-tb" | "radial" | "grid" | "bento"` (`colSpan`/`rowSpan`), or relative anchors (`rightOf`/`below`/`centerX`), auto-fit `frame`/`cloudzone` (`contains`), `boundary` (`between`), `callout`, `route: "auto" | "astar" | "spline" | "u-top" | "u-bottom"`, `fanout`/`fanin`/`trunk` (metro bus)/`pair`, `labelStyle: "auto-halo"`, named `ports` (`api:gRPC -> orders:gRPC`), ER field anchors (`orders.user_id -> users.id`), `jumps: true`, and `--animate flow|pulse|steps|packets`.
-2. **Semantic shapes & anatomy:** Use `{"t":"node","preset":"..."}` (**414 presets / 22 domains** incl. 132 AWS/GCP/Azure + 24 AI/Hardware, **294 offline logos**, **188 vector icons**; `references/component-catalog.md`), 5 variants (`silhouette`/`tile`/`card`/`badge`/`iso`), card anatomy (`metrics`, `statusDot`, `tech`, `ribbon`, `replicas`, `badgePos`), and systems macros (`context_window`, `packet`, `radar`, `datastruct`, `isoscene`).
+2. **Semantic shapes & anatomy:** Use `{"t":"node","preset":"..."}` (**452 presets / 22 domains** incl. 170 AWS/GCP/Azure + 24 AI/Hardware, **330 offline logos**, **188 vector icons**; `references/component-catalog.md`), 5 variants (`silhouette`/`tile`/`card`/`badge`/`iso`), card anatomy (`metrics`, `statusDot`, `tech`, `ribbon`, `replicas`, `badgePos`), and systems macros (`context_window`, `packet`, `radar`, `datastruct`, `isoscene`).
 3. **Real values:** `user:1`, `429`, `POST /orders`, `TTL 60s` — never placeholders.
-4. **Look & color:** Architecture, cloud and platform figures are colorful by default: `"style": "hatch"` when blocks carry icons (hatched zones, colored icon tiles; `"autoLegend": true` if hues need a key), `"style": "colorful"` when they are mostly text boxes (pastel blocks, dashed nested frames, automatic legend). Give each plain box a `category` (a preset has one): **one hue, one meaning**, no cap. Add `"iconStyle": "brand"` when the products themselves matter. Lessons, mechanisms and notes stay in `sketch` with `ink` + ≤3 accents (`colorMode: "minimal"`). Also: `clean`, `blueprint`, `modern-saas`, `whiteboard`, `polished`; `colorMode: "cloud"|"provider"|"tier"` (≤8 accents); **13 WCAG palettes**; `surface` (`flat`/`gradient`/`glass`/`hatch`), `elevation` (`0..3`), `glow`, `fontPreset`, `edgeKind`, `canvasBg`, `header`/`footer`, `autoLegend`.
+4. **Look & color:** Architecture, cloud and platform figures default to color: `"style": "hatch"` for icon blocks (hatched zones, colored tiles; `"autoLegend": true` if needed), `"style": "colorful"` for text boxes (pastel blocks, dashed frames, auto legend). Give plain boxes a `category`: **one hue, one meaning**. Add `"iconStyle": "brand"` when products matter. Lessons/mechanisms/notes use `sketch` (`ink` + ≤3 accents, `colorMode: "minimal"`). Also: `clean`, `blueprint`, `modern-saas`, `whiteboard`, `polished`; `colorMode: "cloud"|"provider"|"tier"` (≤8 accents); **13 WCAG palettes**; `surface` (`flat`/`gradient`/`glass`/`hatch`), `elevation` (`0..3`), `glow`, `fontPreset`, `edgeKind`, `canvasBg`, `header`/`footer`, `autoLegend`.
 5. **Guide the eye:** Number multi-region stories ① ② ③; connect side panels with one dashed pointer; gloss terms.
 6. **Target width:** a document, README, lesson or report is `article` (default, `666px`; drop a copied template's `target`; stack instead of shrinking). Only a page as wide as the figure is `--target docs`; also `slide|wide|og`.
 
@@ -105,12 +105,13 @@ Keep `<name>.json` beside its outputs:
 | File | Read when |
 |---|---|
 | `references/strategies.md` | Step 1: question bank, rules and pitfalls for the 13 strategies |
-| `references/figure-types.md` | Step 3: rules & gotchas for all 58 templates + rare types |
-| `references/component-catalog.md` | When `--presets <word>` is not enough: 22 domains, 21 families, 414 presets, 294 logos |
+| `references/figure-types.md` | Step 3: rules & gotchas for all 61 templates + rare types |
+| `references/aws-guide.md` | AWS scope hierarchy, 4-step checklist, `--aws-check`, TF/CFN/Draw.io import |
+| `references/component-catalog.md` | When `--presets <word>` is not enough: 22 domains, 21 families, 452 presets, 330 logos |
 | `references/spec.md` | When `--explain` is not enough: full CLI/MCP flags, lint rules |
 | `references/visual-language.md` | Shape semantics, color tokens, 13 palettes, 8 styles, arrow rules |
 | `references/review.md` | Step 6: 3-pass checklist, Fresh-eyes prompt, common fixes |
 | `references/lessons-from-runs.md` | Distilled empirical rules & pre-render checklist |
 | `references/sources.md` | Licenses, attributions, `references/samples/` |
 | `docs/design-notes.md` | Renderer internals, 4-model trial logs, extended recipes |
-| `examples/*.json` | Always: copy one of the 58 templates as your starting point |
+| `examples/*.json` | Always: copy one of the 61 templates as your starting point |
