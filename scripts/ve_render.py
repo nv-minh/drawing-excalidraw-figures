@@ -1876,6 +1876,8 @@ def _render_via_daemon_batch(jobs_targets, co, cli_col, cli_pal, lang, scale, sv
         )
         if eff_anim is not None:
             daemon_kw['animate'] = eff_anim
+        if co.get('--aws-check') or getattr(job_ctx, 'aws_check', False):
+            daemon_kw['aws_check'] = True
         if page_opt is not None:
             if single_page_title is not None:
                 daemon_kw['title'] = single_page_title
@@ -1894,6 +1896,9 @@ def _render_via_daemon_batch(jobs_targets, co, cli_col, cli_pal, lang, scale, sv
                     return False, 0
                 if 'animate' in daemon_kw and 'animate' in err_s:
                     daemon_kw.pop('animate', None)
+                    resp = _vd.render_via_daemon(spec_arg, **daemon_kw)
+                elif 'aws_check' in daemon_kw and 'aws_check' in err_s:
+                    daemon_kw.pop('aws_check', None)
                     resp = _vd.render_via_daemon(spec_arg, **daemon_kw)
                 else:
                     raise
@@ -2887,7 +2892,7 @@ def chay(co, specs, *, ctx: RenderContext | None = None, engine_fn=None, legacy_
         if emit_spec and not import_fmt:
             chet(
                 '--emit-spec requires --from '
-                '<mermaid|compose|sql|k8s|gha|prisma|openapi|terraform|otel|excalidraw|drawio|dot|dbml|auto> '
+                '<mermaid|compose|sql|k8s|gha|prisma|openapi|terraform|cloudformation|otel|excalidraw|drawio|dot|dbml|auto> '
                 'or --diff/--diff-git'
             )
         if emit_spec == '-' and json_mode:
@@ -3585,7 +3590,7 @@ CO = {
     '--steps': 0, '--steps-dim': 0, '--steps-html': 0, '--no-steps-html': 0,
     '--steps-pptx': 0, '--steps-apng': 0, '--steps-gif': 0,
     '--scan-render': 0, '--scan-html': 0, '--audit-visual': 0, '--looks': 0,
-    '--upgrade-preview': 0, '--upgrade-fix': 0,
+    '--upgrade-preview': 0, '--upgrade-fix': 0, '--aws-check': 0,
 }
 
 _ANIMATE_CHOICES = frozenset({'flow', 'pulse', 'steps', 'packets'})

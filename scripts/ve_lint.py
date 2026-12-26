@@ -35,6 +35,7 @@ from ve_core import (
     resolve_color_token,
     rong_chu,
 )
+import ve_aws_rules as _var
 import ve_metrics as _vm
 
 
@@ -56,6 +57,7 @@ DIAGNOSTIC_CODES: tuple[str, ...] = (
     'OVERFLOW_CANVAS',
     'GENERIC_WARNING',
     'GENERIC_ERROR',
+    *_var.AWS_DIAGNOSTIC_CODES,
 )
 
 
@@ -1481,6 +1483,11 @@ def soat(
     n3 = VC.lint_semantic_shapes(spec_raw, goc, strat, plain_boxes=colorful) if spec_raw is not None else []
     for msg in n3:
         _add_warn('GENERIC_WARNING', msg)
+    if spec_raw is not None and (ctx is None or getattr(ctx, 'aws_lint', True)):
+        aws_wa = bool(ctx is not None and getattr(ctx, 'aws_check', False))
+        aws_title = getattr(ctx, 'doc_title', None) if ctx is not None else None
+        for af in _var.lint_aws_spec(spec_raw, include_wa=aws_wa, title=aws_title):
+            _add_warn(af.code, af.message, element_id=af.element_id, target_id=af.target_id, patch=af.patch)
 
     dedup_nhac = list(dict.fromkeys(nhac))
     if diagnostics_out is not None:

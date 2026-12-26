@@ -6,11 +6,11 @@
     python3 scripts/ve.py <spec> --looks     one picture of the figure in four styles, to choose a style by eye
     python3 scripts/ve.py <spec> [--palette NAME|PATH] [--scale N]
     python3 scripts/ve.py <spec> [--transparent] [--frameless] [--standalone-svg] [--interactive] [--svg-only|--no-png]
-    python3 scripts/ve.py <spec> [--validate|--dry-run] [--strict] [--json] [--watch] [--emit-dsl [PATH|-]]
+    python3 scripts/ve.py <spec> [--validate|--dry-run] [--strict] [--aws-check] [--json] [--watch] [--emit-dsl [PATH|-]]
     python3 scripts/ve.py <spec> --fix [--fix-in-place|-o PATH] [--fix-aggressive] [--dry-run] [--json]
     python3 scripts/ve.py <spec> --daemon [--daemon-idle-timeout 300] | --daemon-start|--daemon-stop|--daemon-status
     python3 scripts/ve.py --sync-md <doc.md> [...] [--assets-dir DIR] [--include-mermaid] [--md-format png|svg] [--md-dialect github|obsidian|slidev|marp|docusaurus] [--check] [--dry-run] [--force] [--collapse-source]
-    python3 scripts/ve.py <input> --from mermaid|compose|sql|k8s|gha|prisma|openapi|terraform|otel|excalidraw|drawio|dot|dbml|auto [--emit-spec PATH|-] [--emit-dsl [PATH|-]] [--out DIR] [--dry-run]
+    python3 scripts/ve.py <input> --from mermaid|compose|sql|k8s|gha|prisma|openapi|terraform|cloudformation|otel|excalidraw|drawio|dot|dbml|auto [--emit-spec PATH|-] [--emit-dsl [PATH|-]] [--out DIR] [--dry-run]
     python3 scripts/ve.py --diff <old> <new> [--from FMT] [--diff-hide-unchanged] [--diff-title T] [--emit-spec PATH|-] [--dry-run]
     python3 scripts/ve.py --diff-git <revA..revB:path> [--diff-hide-unchanged] [--emit-spec PATH|-] [--dry-run]
     python3 scripts/ve.py <spec> --sync-layout <file.excalidraw> [--in-place|-o PATH] [--no-sync-size] [--detach-relative] [--dry-run]

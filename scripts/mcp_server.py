@@ -13,8 +13,8 @@ JSON-RPC protocol frames.
 
 Exposed MCP tools (10):
   1. `validate_spec`     — schema + build + static geometric lint (zero Chromium)
-  2. `search_presets`    — search all 414 presets (+177 aliases), 294 brand logos, 188 icons, 21 families (with provider & category filters)
-  3. `import_source`     — convert Mermaid (9 types) / Compose / SQL / K8s / GHA / Prisma / OpenAPI / Terraform / OTel / Excalidraw / Draw.io / DOT / DBML to spec JSON
+  2. `search_presets`    — search all 452 presets (+225 aliases), 330 brand logos, 188 icons, 21 families (with provider & category filters)
+  3. `import_source`     — convert Mermaid (9 types) / Compose / SQL / K8s / GHA / Prisma / OpenAPI / Terraform / CloudFormation / OTel / Excalidraw / Draw.io / DOT / DBML to spec JSON
   4. `render_diagram`    — warm daemon-backed (with direct fallback) render to .excalidraw, .svg, PNGs, optional images & audit_visual
   5. `autofix_spec`      — iteratively auto-repair geometric lint warnings without Chromium
   6. `diff_diagrams`     — color-coded architecture diff spec, structured summary, and Markdown report
@@ -112,6 +112,7 @@ TOOLS: list[dict] = [
             'properties': {
                 'spec': {'description': 'Spec JSON object or string with "elements".', 'oneOf': [{'type': 'object'}, {'type': 'string'}]},
                 'strict': {'type': 'boolean', 'description': 'Treat warnings and unknown keys as errors.', 'default': False},
+                'aws_check': {'type': 'boolean', 'description': 'AWS Well-Architected checks.', 'default': False},
                 'compact': {'type': 'boolean', 'description': 'Omit empty fields for minimal token output.', 'default': False},
             },
             'required': ['spec'],
@@ -119,7 +120,7 @@ TOOLS: list[dict] = [
     },
     {
         'name': 'search_presets',
-        'description': 'Search 414 technical/cloud/AI presets (+177 aliases), 294 offline logos, 188 vector icons, and 21 shape families.',
+        'description': 'Search 452 technical/cloud/AI presets (+225 aliases), 330 offline logos, 188 vector icons, and 21 shape families.',
         'inputSchema': {
             'type': 'object',
             'properties': {
@@ -134,7 +135,7 @@ TOOLS: list[dict] = [
     },
     {
         'name': 'import_source',
-        'description': 'Convert Mermaid, Compose, SQL, K8s, GHA, Prisma, OpenAPI, Terraform, OTel, Excalidraw, Draw.io, DOT, or DBML into a valid spec JSON.',
+        'description': 'Convert Mermaid/Compose/SQL/K8s/GHA/Prisma/OpenAPI/Terraform/CloudFormation/OTel/Excalidraw/Draw.io/DOT/DBML to spec JSON.',
         'inputSchema': {
             'type': 'object',
             'properties': {
@@ -175,6 +176,7 @@ TOOLS: list[dict] = [
                 },
                 'dry_run': {'type': 'boolean', 'default': False, 'description': 'Validate + static lint without Chromium.'},
                 'strict': {'type': 'boolean', 'default': False, 'description': 'Fail on warnings or unknown keys.'},
+                'aws_check': {'type': 'boolean', 'default': False, 'description': 'AWS Well-Architected checks.'},
                 'include_svg': {'type': 'boolean', 'default': False, 'description': 'Also return the SVG text (large; its path is in "outputs").'},
                 'use_daemon': {'type': 'boolean', 'default': True, 'description': 'Use warm ve_daemon (falls back directly; VE_MCP_NO_DAEMON=1 disables).'},
                 'include_images': {'type': 'boolean', 'default': False, 'description': 'Attach Light/Dark PNGs as MCP image blocks.'},
@@ -425,6 +427,7 @@ def _tool_validate_spec(args: dict) -> tuple[dict, bool]:
         return {'ok': False, 'errors': [str(exc)], 'warnings': []}, True
 
     strict = bool(args.get('strict', False))
+    aws_check = bool(args.get('aws_check', False))
     schema_errs, schema_warns = VS.validate_spec(spec_dict, _vc, strict_keys=strict)
     if schema_errs:
         return {
@@ -435,7 +438,10 @@ def _tool_validate_spec(args: dict) -> tuple[dict, bool]:
         }, False
 
     try:
-        ctx = RenderContext.from_spec(spec_dict)
+        ctx = RenderContext.from_spec(
+            spec_dict,
+            cli_flags={'--aws-check': True} if aws_check else None,
+        )
         built = build_spec(spec_dict, ctx=ctx, strict=strict, validate=False)
         sk, raw, hinh, lint_arrows, goc = built['precomputed']
         conv = _vl._synth_conv(sk, raw)
@@ -1125,6 +1131,7 @@ def _render_with_backend(
     standalone: bool = False,
     dry_run: bool = False,
     strict: bool = False,
+    aws_check: bool = False,
     lang: str | None = None,
     labels: dict[str, str] | None = None,
     animate: str | bool | None = None,
@@ -1147,6 +1154,7 @@ def _render_with_backend(
                 standalone=standalone,
                 lang=lang,
                 animate=animate,
+                aws_check=aws_check,
                 include_svg=include_svg,
                 auto_start=True,
                 socket_path=sock_override,
@@ -1266,6 +1274,7 @@ def _tool_render_diagram(args: dict) -> tuple[dict, bool]:
 
     dry_run = bool(args.get('dry_run', False))
     strict = bool(args.get('strict', False))
+    aws_check = bool(args.get('aws_check', False))
     standalone = bool(args.get('standalone', args.get('standalone_svg', False)))
     svg_only = bool(args.get('svg_only', False))
     include_svg = bool(args.get('include_svg', False))
@@ -1324,6 +1333,8 @@ def _tool_render_diagram(args: dict) -> tuple[dict, bool]:
         if safe_pal is not None:
             cli_pal = VS.load_palette(safe_pal, _vc.chet)
         scale_val = _parse_scale_arg(args.get('scale', 1.0))
+        if aws_check:
+            cli_flags['--aws-check'] = True
         ctx = RenderContext.from_spec(
             spec_dict,
             cli_flags=cli_flags,
@@ -1360,6 +1371,7 @@ def _tool_render_diagram(args: dict) -> tuple[dict, bool]:
                 standalone=standalone,
                 dry_run=dry_run,
                 strict=strict,
+                aws_check=aws_check,
                 lang=lang,
                 labels=labels,
                 animate=raw_animate,
@@ -2161,7 +2173,7 @@ Reader, scope, look or a key number unclear → one round of ≤3 questions, eac
 - `header`: `{"title","subtitle","badge","color"}` · `footer`: `{"text","right"}` · `autoLegend`: `true | "bottom" | "right"`
 
 ## High-Signal Elements & Macros
-- `node` + `preset` (414 presets: `aws-*`, `gcp-*`, `azure-*`, `ai-agent`, `llm-core`, `mcp-server`, `vector-db`, `postgres`, `redis`, `kafka`...) + `variant`: `silhouette` | `tile` | `card` | `badge` | `iso`
+- `node` + `preset` (452 presets: `aws-*`, `gcp-*`, `azure-*`, `ai-agent`, `llm-core`, `mcp-server`, `vector-db`, `postgres`, `redis`, `kafka`...) + `variant`: `silhouette` | `tile` | `card` | `badge` | `iso`
 - Production card anatomy: `metrics: [["p99","6ms"]]`, `tech: ["Go","gRPC"]`, `statusDot: "healthy"|"degraded"|"down"|"beta"`, `ribbon: "v2.4"`, `replicas: 3`, `glow: true`, `ports: {"left":["HTTP"],"right":["SQL"]}` (`api:HTTP -> orders:HTTP`)
 - Systems & 2.5D macros: `context_window`, `packet` (bit ruler), `radar` (Tech Radar), `datastruct` (`btree`/`lsm-levels`/`linked-list`/`ring-buffer`/`hash-table`), `isoscene` (2.5D dimetric multi-tier cloud planes + prisms + risers)
 - Diagrams: `sequence`, `swimlane`, `state`, `entity` (field anchors `orders.user_id -> users.id`), `frame`/`cloudzone` (`contains`), `boundary` (`between`), `code`, `trace`, `sankey`, `funnel`, `matrix`, `wireframe`, `gantt`, `mindmap`

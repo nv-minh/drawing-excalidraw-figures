@@ -472,6 +472,8 @@ _CLOUD_GLYPH_SVG = {
     'db-doc':       '<path fill="none" stroke="#fff" stroke-width="3.2" stroke-linecap="round" d="M25 20l-6 12 6 12M39 20l6 12-6 12"/>',
     'db-graph':     '<circle cx="22" cy="24" r="4.5" fill="#fff"/><circle cx="42" cy="24" r="4.5" fill="#fff"/><circle cx="32" cy="42" r="4.5" fill="#fff"/><path stroke="#fff" stroke-width="2.6" d="M22 24h20L32 42z"/>',
     'db-ts':        '<path fill="none" stroke="#fff" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round" d="M16 38l8-12 7 9 7-13 10 9"/>',
+    'doc-stack':    '<rect x="21" y="16" width="24" height="30" rx="2.5" fill="none" stroke="#fff" stroke-width="2.6"/><path stroke="#fff" stroke-width="2.4" stroke-linecap="round" d="M17 22v26h22M26 25h14M26 32h14M26 39h10"/>',
+    'lens-rings':   '<circle cx="32" cy="32" r="15" fill="none" stroke="#fff" stroke-width="2.6"/><circle cx="32" cy="32" r="9" fill="none" stroke="#fff" stroke-width="2.4"/><circle cx="32" cy="32" r="3.5" fill="#fff"/>',
     'col-grid':     '<rect x="17" y="18" width="30" height="28" rx="3" fill="none" stroke="#fff" stroke-width="2.8"/><path stroke="#fff" stroke-width="2.2" d="M27 18v28M37 18v28M17 28h30M17 37h30"/>',
     'clock':        '<circle cx="32" cy="32" r="14" fill="none" stroke="#fff" stroke-width="3"/><path stroke="#fff" stroke-width="3" stroke-linecap="round" d="M32 22v10l7 4"/>',
     'checklist':    '<rect x="17" y="19" width="6" height="6" rx="1" fill="#fff"/><path stroke="#fff" stroke-width="3" stroke-linecap="round" d="M28 22h18"/><rect x="17" y="29" width="6" height="6" rx="1" fill="#fff"/><path stroke="#fff" stroke-width="3" stroke-linecap="round" d="M28 32h18"/><rect x="17" y="39" width="6" height="6" rx="1" fill="#fff"/><path stroke="#fff" stroke-width="3" stroke-linecap="round" d="M28 42h14"/>',
@@ -505,6 +507,12 @@ CLOUD_LOGO_ALIASES = {
     'sagemaker': 'aws-sagemaker', 'athena': 'aws-athena', 'glue': 'aws-glue',
     'xray': 'aws-xray', 'cloudtrail': 'aws-cloudtrail', 'guardduty': 'aws-guardduty',
     'transitgateway': 'aws-transitgateway', 'ecr': 'aws-ecr',
+    'igw': 'aws-internet-gateway', 'vpc-endpoint': 'aws-vpc-endpoint', 'ssm': 'aws-ssm',
+    'acm': 'aws-acm', 'organizations': 'aws-organizations', 'identity-center': 'aws-identity-center',
+    'ses': 'aws-ses', 'firehose': 'aws-firehose', 'dms': 'aws-dms', 'emr': 'aws-emr',
+    'codebuild': 'aws-codebuild', 'codedeploy': 'aws-codedeploy', 'codecommit': 'aws-codecommit',
+    'cloudformation': 'aws-cloudformation', 'quicksight': 'aws-quicksight', 'memorydb': 'aws-memorydb',
+    'cw-logs': 'aws-cloudwatch-logs', 'cw-alarm': 'aws-cloudwatch-alarm',
     'gce': 'gcp-gce', 'gke': 'gcp-gke', 'spanner': 'gcp-spanner', 'bigtable': 'gcp-bigtable',
     'alloydb': 'gcp-alloydb', 'memorystore': 'gcp-memorystore', 'dataflow': 'gcp-dataflow',
     'dataproc': 'gcp-dataproc', 'composer': 'gcp-composer', 'vertexai': 'gcp-vertexai',
@@ -537,6 +545,7 @@ def _make_cloud_svg_badge(provider, category, glyph):
 
 def sync_cloud_logos(dst):
     """Merge curated offline AWS/GCP/Azure 64x64 SVG badges into `assets/tech-logos.json` (zero npm deps)."""
+    import ve_components  # noqa: F401 — ensure canonical import order before ve_cloud
     import ve_cloud as VCL
 
     dst = pathlib.Path(dst)

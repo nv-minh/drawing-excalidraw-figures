@@ -689,7 +689,7 @@ SPEC_TOP_KEYS = frozenset({
     'elbow', 'corner', 'autoRoute', 'autoSpread', 'jumps',
     'transparent', 'frameless', 'standaloneSvg',
     'layout', 'layoutGap', 'layoutRankGap', 'layoutAlign',
-    'steps', 'animate',
+    'steps', 'animate', 'awsLint',
 })
 
 RELATIVE_KEYS = frozenset({
@@ -1180,6 +1180,8 @@ def validate_spec(spec, ve_mod, strict_keys=False, base_dir=None, libs=None):
             errors.append(f"elevation '{ev_v}' is invalid (use: 0 1 2 3 or boolean).")
     if spec.get('fontPreset') is not None and spec['fontPreset'] not in VALID_FONT_PRESETS:
         errors.append(f"fontPreset '{spec['fontPreset']}' is invalid (use: {' '.join(VALID_FONT_PRESETS)}).{_suggest(spec['fontPreset'], VALID_FONT_PRESETS)}")
+    if 'awsLint' in spec and spec['awsLint'] is not None and not isinstance(spec['awsLint'], bool):
+        errors.append(f"awsLint must be a boolean, got {spec['awsLint']!r}")
     aleg_v = spec.get('autoLegend')
     if aleg_v is not None and not isinstance(aleg_v, bool):
         if not isinstance(aleg_v, str) or aleg_v not in VALID_AUTO_LEGEND:
@@ -2139,6 +2141,11 @@ def generate_json_schema(ve_mod) -> dict:
             'transparent': {'type': 'boolean', 'default': False},
             'frameless': {'type': 'boolean', 'default': False},
             'standaloneSvg': {'type': 'boolean', 'default': False},
+            'awsLint': {
+                'type': 'boolean',
+                'default': True,
+                'description': 'Enable AWS scope, container hierarchy, and diagram hygiene checks.',
+            },
             'layout': {
                 'oneOf': [
                     {'type': 'string', 'enum': list(VALID_LAYOUT_MODES)},

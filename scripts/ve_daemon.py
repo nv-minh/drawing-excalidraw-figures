@@ -775,6 +775,7 @@ def _validate_render_request(
         'scale': scale,
         'svg_only': bool(req.get('svg_only', False)),
         'strict': bool(req.get('strict', False)),
+        'aws_check': bool(req.get('aws_check', False)),
         'pdf': is_pdf,
         'page': eff_page,
         'title': title,
@@ -1204,6 +1205,8 @@ class _PlaywrightWorker:
             cli_flags['--frameless'] = True
         if req['standalone']:
             cli_flags['--standalone-svg'] = True
+        if req.get('aws_check'):
+            cli_flags['--aws-check'] = True
 
         cli_pal = None
         if req['palette'] is not None:
@@ -2341,6 +2344,7 @@ def render_via_daemon(
     include_svg: bool | None = None,
     dry_run: bool = False,
     animate: str | bool | None = None,
+    aws_check: bool = False,
 ) -> dict:
     """Render a diagram spec via the warm renderer daemon (auto-starting it if needed)."""
     sock = pathlib.Path(socket_path) if socket_path is not None else default_socket_path()
@@ -2414,6 +2418,8 @@ def render_via_daemon(
         req['dry_run'] = True
     if animate is not None:
         req['animate'] = animate
+    if aws_check:
+        req['aws_check'] = True
 
     try:
         return send_request(sock, req, timeout=timeout)

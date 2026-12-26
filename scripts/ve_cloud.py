@@ -1,4 +1,4 @@
-"""Cloud Provider Visual Idioms & 122 Specialized AWS / GCP / Azure Silhouettes (Phase P9B).
+"""Cloud Provider Visual Idioms & 170 Specialized AWS / GCP / Azure Silhouettes (Phase P9B+).
 
 Pure Python 3.11+ stdlib only (zero external dependencies).
 Every emitted stroke/shape uses canonical theme tokens (via `ve_core.mau`/`nen`),
@@ -23,7 +23,16 @@ from __future__ import annotations
 import math
 import re
 
-import ve_components as VC
+_VC_MOD = None
+
+
+def _vc():
+    """Lazily resolve `ve_components` so importing `ve_cloud` standalone never triggers a circular import."""
+    global _VC_MOD
+    if _VC_MOD is None:
+        import ve_components as _vc_mod
+        _VC_MOD = _vc_mod
+    return _VC_MOD
 
 PROVIDERS: tuple[str, ...] = ('aws', 'gcp', 'azure')
 VALID_VARIANTS: tuple[str, ...] = ('silhouette', 'tile', 'card', 'badge', 'iso')
@@ -50,75 +59,113 @@ PROVIDER_DEFAULT_COLOR: dict[str, str] = {
     'azure': 'cyan',
 }
 
-# ───────────────────────── 122 Cloud Service Definitions ─────────────────────────
+# ───────────────────────── 170 Cloud Service Definitions ─────────────────────────
 # Each entry: key -> (provider, category, glyph, label, icon_key, silhouette_kind)
 # silhouette_kind: 'auto' (provider frame) | 'bucket' | 'chip' | 'octagon' | 'cylinder'
 #                  | 'shield' | 'queue' | 'pipe' | 'cloud'
 CLOUD_SERVICES: dict[str, tuple[str, str, str, str, str, str]] = {
-    # ── AWS (46 services) ───────────────────────────────────────────────────────
-    # Compute & Containers (9)
+    # ── AWS (94 services) ───────────────────────────────────────────────────────
+    # Compute & Containers (10)
     'aws-ec2':             ('aws', 'compute',       'cpu',          'Amazon EC2',       'ec2',                'chip'),
     'aws-lambda':          ('aws', 'compute',       'lambda',       'AWS Lambda',       'lambda',             'octagon'),
     'aws-ecs':             ('aws', 'compute',       'containers',   'Amazon ECS',       'ecs',                'auto'),
     'aws-eks':             ('aws', 'compute',       'k8s-wheel',    'Amazon EKS',       'eks',                'auto'),
     'aws-fargate':         ('aws', 'compute',       'fargate',      'AWS Fargate',      'aws-fargate',        'auto'),
+    'aws-auto-scaling-group': ('aws', 'compute',    'containers',   'Auto Scaling',     'aws-auto-scaling-group', 'auto'),
     'aws-batch':           ('aws', 'compute',       'batch-bars',   'AWS Batch',        'aws-batch',          'auto'),
     'aws-lightsail':       ('aws', 'compute',       'sail',         'Lightsail',        'aws-lightsail',      'auto'),
     'aws-beanstalk':       ('aws', 'compute',       'sprout',       'Beanstalk',        'aws-beanstalk',      'auto'),
     'aws-app-runner':      ('aws', 'compute',       'chevron-run',  'App Runner',       'aws-app-runner',     'auto'),
-    # Storage (5)
+    # Storage & Backup (7)
     'aws-s3':              ('aws', 'storage',       's3-bucket',    'Amazon S3',        's3',                 'bucket'),
     'aws-ebs':             ('aws', 'storage',       'vol-disc',     'Amazon EBS',       'aws-ebs',            'auto'),
     'aws-efs':             ('aws', 'storage',       'folder-tree',  'Amazon EFS',       'aws-efs',            'auto'),
     'aws-glacier':         ('aws', 'storage',       'snowflake',    'S3 Glacier',       'aws-glacier',        'auto'),
     'aws-fsx':             ('aws', 'storage',       'trays',        'Amazon FSx',       'aws-fsx',            'auto'),
-    # Databases & Cache (9)
+    'aws-backup':          ('aws', 'storage',       'vault-lock',   'AWS Backup',       'aws-backup',         'auto'),
+    'aws-transfer-family': ('aws', 'storage',       'tunnel-link',  'Transfer Family',  'aws-transfer-family','auto'),
+    # Databases & Cache (11)
     'aws-rds':             ('aws', 'database',      'db-arrows',    'Amazon RDS',       'rds',                'cylinder'),
     'aws-aurora':          ('aws', 'database',      'db-halo',      'Amazon Aurora',    'aurora',             'cylinder'),
     'aws-dynamodb':        ('aws', 'database',      'db-bolt',      'DynamoDB',         'dynamodb',           'cylinder'),
     'aws-redshift':        ('aws', 'database',      'db-col',       'Redshift',         'redshift',           'cylinder'),
     'aws-elasticache':     ('aws', 'cache',         'ram-bolt',     'ElastiCache',      'elasticache',        'auto'),
+    'aws-memorydb':        ('aws', 'cache',         'ram-bolt',     'MemoryDB',         'aws-memorydb',       'auto'),
     'aws-documentdb':      ('aws', 'database',      'db-doc',       'DocumentDB',       'aws-documentdb',     'cylinder'),
     'aws-neptune':         ('aws', 'database',      'db-graph',     'Amazon Neptune',   'aws-neptune',        'cylinder'),
     'aws-timestream':      ('aws', 'database',      'db-ts',        'Timestream',       'aws-timestream',     'cylinder'),
     'aws-opensearch':      ('aws', 'database',      'db-search',    'OpenSearch',       'opensearch',         'cylinder'),
-    # Integration & Messaging (6)
+    'aws-dms':             ('aws', 'database',      'db-arrows',    'AWS DMS',          'aws-dms',            'cylinder'),
+    # Integration & Messaging (8)
     'aws-sqs':             ('aws', 'messaging',     'queue-rail',   'Amazon SQS',       'sqs',                'queue'),
     'aws-sns':             ('aws', 'messaging',     'megaphone',    'Amazon SNS',       'sns',                'auto'),
     'aws-eventbridge':     ('aws', 'messaging',     'bridge',       'EventBridge',      'eventbridge',        'auto'),
     'aws-stepfunctions':   ('aws', 'messaging',     'workflow',     'Step Functions',   'aws-stepfunctions',  'auto'),
     'aws-appsync':         ('aws', 'messaging',     'graphql-hex',  'AWS AppSync',      'aws-appsync',        'auto'),
     'aws-mq':              ('aws', 'messaging',     'queue-rail',   'Amazon MQ',        'aws-mq',             'queue'),
-    # Networking & Edge (8)
+    'aws-ses':             ('aws', 'messaging',     'megaphone',    'Amazon SES',       'aws-ses',            'auto'),
+    'aws-iot-core':        ('aws', 'messaging',     'pubsub-star',  'AWS IoT Core',     'aws-iot-core',       'auto'),
+    # Networking & Edge (15)
     'aws-apigateway':      ('aws', 'networking',    'gate',         'API Gateway',      'apigateway',         'auto'),
     'aws-alb':             ('aws', 'networking',    'lb-fan',       'AWS ALB',          'alb',                'auto'),
     'aws-nlb':             ('aws', 'networking',    'lb-fan',       'AWS NLB',          'aws-nlb',            'auto'),
+    'aws-elb':             ('aws', 'networking',    'lb-fan',       'Elastic LB',       'aws-elb',            'auto'),
     'aws-cloudfront':      ('aws', 'networking',    'globe-cdn',    'CloudFront',       'cloudfront',         'auto'),
     'aws-route53':         ('aws', 'networking',    'route53',      'Route 53',         'route53',            'auto'),
+    'aws-global-accelerator': ('aws', 'networking', 'globe-cdn',    'Global Accel.',    'aws-global-accelerator', 'auto'),
+    'aws-vpc':             ('aws', 'networking',    'hub-4',        'Amazon VPC',       'aws-vpc',            'auto'),
+    'aws-internet-gateway':('aws', 'networking',    'portal-door',  'Internet GW',      'aws-internet-gateway', 'auto'),
+    'aws-nat-gateway':     ('aws', 'networking',    'nat-split',    'NAT Gateway',      'aws-nat-gateway',    'auto'),
+    'aws-vpc-endpoint':    ('aws', 'networking',    'chain-link',   'VPC Endpoint',     'aws-vpc-endpoint',   'auto'),
+    'aws-vpc-lattice':     ('aws', 'networking',    'col-grid',     'VPC Lattice',      'aws-vpc-lattice',    'auto'),
     'aws-transitgateway':  ('aws', 'networking',    'hub-4',        'Transit GW',       'aws-transitgateway', 'auto'),
     'aws-privatelink':     ('aws', 'networking',    'chain-link',   'PrivateLink',      'aws-privatelink',    'auto'),
     'aws-directconnect':   ('aws', 'networking',    'tunnel-link',  'Direct Connect',   'aws-directconnect',  'auto'),
-    # Security & Identity (7)
+    # Security, Identity & Governance (17)
     'aws-waf':             ('aws', 'security',      'shield-waf',   'AWS WAF',          'waf',                'shield'),
+    'aws-network-firewall':('aws', 'security',      'shield-waf',   'Network FW',       'aws-network-firewall', 'shield'),
+    'aws-origin-access-control': ('aws', 'security','key-lock',     'CloudFront OAC',   'aws-origin-access-control', 'auto'),
     'aws-iam':             ('aws', 'security',      'id-badge',     'AWS IAM',          'iam',                'auto'),
+    'aws-organizations':   ('aws', 'security',      'prism-dia',    'Organizations',    'aws-organizations',  'auto'),
+    'aws-identity-center': ('aws', 'security',      'id-badge',     'Identity Center',  'aws-identity-center','auto'),
     'aws-kms':             ('aws', 'security',      'key-lock',     'AWS KMS',          'kms',                'auto'),
+    'aws-acm':             ('aws', 'security',      'shield-check', 'AWS ACM',          'aws-acm',            'shield'),
     'aws-cognito':         ('aws', 'security',      'user-sync',    'Cognito',          'cognito',            'auto'),
     'aws-secretsmanager':  ('aws', 'security',      'vault-lock',   'Secrets Mgr',      'secretsmanager',     'auto'),
+    'aws-ssm-parameter':   ('aws', 'security',      'key-ring',     'SSM Parameter',    'aws-ssm-parameter',  'auto'),
     'aws-guardduty':       ('aws', 'security',      'shield-eye',   'GuardDuty',        'aws-guardduty',      'shield'),
+    'aws-security-hub':    ('aws', 'security',      'shield-check', 'Security Hub',     'aws-security-hub',   'shield'),
+    'aws-inspector':       ('aws', 'security',      'shield-eye',   'AWS Inspector',    'aws-inspector',      'shield'),
+    'aws-macie':           ('aws', 'security',      'shield-eye',   'Amazon Macie',     'aws-macie',          'shield'),
     'aws-shield':          ('aws', 'security',      'shield-check', 'AWS Shield',       'aws-shield',         'shield'),
-    # Analytics & AI/ML (6)
+    # Analytics & AI/ML (11)
     'aws-kinesis':         ('aws', 'analytics',     'waves-stream', 'Kinesis',          'kinesis',            'pipe'),
+    'aws-firehose':        ('aws', 'analytics',     'waves-stream', 'Data Firehose',    'aws-firehose',       'pipe'),
     'aws-athena':          ('aws', 'analytics',     'lens-sql',     'Amazon Athena',    'aws-athena',         'auto'),
     'aws-glue':            ('aws', 'analytics',     'funnel-etl',   'AWS Glue',         'aws-glue',           'auto'),
     'aws-msk':             ('aws', 'analytics',     'stream-nodes', 'Amazon MSK',       'aws-msk',            'pipe'),
+    'aws-emr':             ('aws', 'analytics',     'spark-bars',   'Amazon EMR',       'aws-emr',            'auto'),
+    'aws-lake-formation':  ('aws', 'analytics',     'lens-bars',    'Lake Formation',   'aws-lake-formation', 'auto'),
+    'aws-quicksight':      ('aws', 'analytics',     'lens-rings',   'QuickSight',       'aws-quicksight',     'auto'),
     'aws-bedrock':         ('aws', 'ai',            'sparkle-ai',   'Amazon Bedrock',   'aws-bedrock',        'auto'),
+    'aws-bedrock-guardrail': ('aws', 'ai',          'shield-check', 'Bedrock Guardrail','aws-bedrock-guardrail', 'shield'),
     'aws-sagemaker':       ('aws', 'ai',            'neural-mesh',  'SageMaker',        'aws-sagemaker',      'auto'),
-    # Observability & DevOps (6)
+    # Observability, Operations & DevOps (15)
     'aws-cloudwatch':      ('aws', 'observability', 'lens-wave',    'CloudWatch',       'cloudwatch',         'auto'),
+    'aws-cloudwatch-logs': ('aws', 'observability', 'audit-scroll', 'CW Logs',          'aws-cloudwatch-logs','auto'),
+    'aws-cloudwatch-alarm':('aws', 'observability', 'gauge-dial',   'CW Alarm',         'aws-cloudwatch-alarm','auto'),
+    'aws-managed-grafana': ('aws', 'observability', 'gauge-dial',   'Managed Grafana',  'aws-managed-grafana','auto'),
     'aws-xray':            ('aws', 'observability', 'trace-bars',   'AWS X-Ray',        'aws-xray',           'auto'),
     'aws-cloudtrail':      ('aws', 'observability', 'audit-scroll', 'CloudTrail',       'aws-cloudtrail',     'auto'),
+    'aws-config':          ('aws', 'observability', 'checklist',    'AWS Config',       'aws-config',         'auto'),
+    'aws-ssm':             ('aws', 'observability', 'gear-wing',    'Systems Mgr',      'aws-ssm',            'auto'),
     'aws-ecr':             ('aws', 'devops',        'cube-reg',     'Amazon ECR',       'aws-ecr',            'auto'),
     'aws-codepipeline':    ('aws', 'devops',        'pipeline',     'CodePipeline',     'aws-codepipeline',   'auto'),
+    'aws-codebuild':       ('aws', 'devops',        'braces-fn',    'AWS CodeBuild',    'aws-codebuild',      'auto'),
+    'aws-codedeploy':      ('aws', 'devops',        'chevron-run',  'AWS CodeDeploy',   'aws-codedeploy',     'auto'),
+    'aws-codecommit':      ('aws', 'devops',        'cube-reg',     'AWS CodeCommit',   'aws-codecommit',     'auto'),
+    'aws-cloudformation':  ('aws', 'devops',        'doc-stack',    'CloudFormation',   'aws-cloudformation', 'auto'),
+    'aws-appconfig':       ('aws', 'devops',        'checklist',    'AWS AppConfig',    'aws-appconfig',      'auto'),
     'aws-amplify':         ('aws', 'devops',        'amplify-a',    'AWS Amplify',      'aws-amplify',        'auto'),
 
     # ── GCP (39 services) — All wear signature Flat-Top Google Cloud Hexagon ────
@@ -277,7 +324,7 @@ def _draw_service_glyph(pid: str, glyph: str, x: float, y: float, w: float, h: f
     s = min(w, h)
     r = s * 0.5
     out: list[dict] = []
-    sf = VC._safe_fill(c, 'l4')
+    sf = _vc()._safe_fill(c, 'l4')
 
     def _ln(k: str, pts, *, closed=False, smooth=False, wt=1.8, fill=None, dashed=False):
         d = {'t': 'line', 'id': f'{pid}~gly~{k}',
@@ -388,7 +435,7 @@ def _draw_service_glyph(pid: str, glyph: str, x: float, y: float, w: float, h: f
         # < ⚡ > Azure Functions signature
         _ln('bl', [[cx - s * 0.24, cy - s * 0.24], [cx - s * 0.40, cy], [cx - s * 0.24, cy + s * 0.24]], wt=2.1)
         _ln('br', [[cx + s * 0.24, cy - s * 0.24], [cx + s * 0.40, cy], [cx + s * 0.24, cy + s * 0.24]], wt=2.1)
-        out.extend(VC._gly_bolt(pid, cx - s * 0.16, cy - s * 0.30, s * 0.32, s * 0.60, c))
+        out.extend(_vc()._gly_bolt(pid, cx - s * 0.16, cy - s * 0.30, s * 0.32, s * 0.60, c))
 
     elif glyph == 'orbit-cosmos':
         # Azure Cosmos DB iconic tilted orbital rings around central sphere
@@ -567,7 +614,7 @@ def _draw_service_glyph(pid: str, glyph: str, x: float, y: float, w: float, h: f
     elif glyph == 'tunnel-link':
         # VPN / Direct Connect cylinder + lock
         _bx('tn0', cx - s * 0.34, cy - s * 0.18, s * 0.68, s * 0.36, fill='soft', wt=1.7)
-        out.extend(VC._gly_lock(pid, cx - s * 0.14, cy - s * 0.15, s * 0.28, c))
+        out.extend(_vc()._gly_lock(pid, cx - s * 0.14, cy - s * 0.15, s * 0.28, c))
 
     elif glyph in ('shield-waf', 'shield-eye', 'shield-check'):
         if glyph == 'shield-waf':
@@ -594,11 +641,11 @@ def _draw_service_glyph(pid: str, glyph: str, x: float, y: float, w: float, h: f
             _ln('ids2', [[cx + s * 0.34, cy - s * 0.10], [cx + s * 0.26, cy - s * 0.28]], wt=1.4)
 
     elif glyph in ('key-lock', 'vault-lock'):
-        out.extend(VC._gly_lock(pid, cx - s * 0.24, cy - s * 0.28, s * 0.48, c))
+        out.extend(_vc()._gly_lock(pid, cx - s * 0.24, cy - s * 0.28, s * 0.48, c))
 
     elif glyph == 'ram-bolt':
         _bx('rm0', cx - s * 0.34, cy - s * 0.24, s * 0.68, s * 0.48, fill='soft', wt=1.7)
-        out.extend(VC._gly_bolt(pid, cx - s * 0.14, cy - s * 0.22, s * 0.28, s * 0.44, c))
+        out.extend(_vc()._gly_bolt(pid, cx - s * 0.14, cy - s * 0.22, s * 0.28, s * 0.44, c))
 
     elif glyph == 'waves-stream':
         for k, dy in enumerate((-0.20, 0.0, 0.20)):
@@ -624,7 +671,7 @@ def _draw_service_glyph(pid: str, glyph: str, x: float, y: float, w: float, h: f
         ], closed=True, fill='soft', wt=1.8)
 
     elif glyph == 'sparkle-ai':
-        out.extend(VC._gly_sparkle(pid, cx - s * 0.34, cy - s * 0.34, s * 0.68, c))
+        out.extend(_vc()._gly_sparkle(pid, cx - s * 0.34, cy - s * 0.34, s * 0.68, c))
 
     elif glyph in ('neural-mesh', 'neural-dia'):
         # 3-node neural mesh / Vertex AI diamond
@@ -708,7 +755,7 @@ def _draw_service_glyph(pid: str, glyph: str, x: float, y: float, w: float, h: f
         _el('dh1', cx - s * 0.10, cy - s * 0.10, s * 0.20, s * 0.20, fill=sf, wt=1.5)
 
     elif glyph == 'db-bolt':
-        out.extend(VC._gly_bolt(pid, cx - s * 0.16, cy - s * 0.24, s * 0.32, s * 0.48, c))
+        out.extend(_vc()._gly_bolt(pid, cx - s * 0.16, cy - s * 0.24, s * 0.32, s * 0.48, c))
 
     elif glyph == 'db-col':
         for i, bh in enumerate((0.28, 0.42, 0.34)):
@@ -744,7 +791,7 @@ def _draw_service_glyph(pid: str, glyph: str, x: float, y: float, w: float, h: f
             _ln(f'cgh{i}', [[cx - gw / 2, cy - gh / 2 + gh * i / 3], [cx + gw / 2, cy - gh / 2 + gh * i / 3]], wt=1.3)
 
     elif glyph == 'clock':
-        out.extend(VC._gly_clock(pid, cx - s * 0.28, cy - s * 0.28, s * 0.56, c))
+        out.extend(_vc()._gly_clock(pid, cx - s * 0.28, cy - s * 0.28, s * 0.56, c))
 
     elif glyph == 'checklist':
         for i, dy in enumerate((-0.20, 0.0, 0.20)):
@@ -772,7 +819,7 @@ def _draw_service_glyph(pid: str, glyph: str, x: float, y: float, w: float, h: f
 
     elif glyph in ('gear-wing', 'nat-split', 'arc-wave', 'lens-rings', 'spark-bars', 'graphql-hex', 'sail', 'sprout', 'amplify-a'):
         if glyph == 'gear-wing':
-            out.extend(VC._gly_gear(pid, cx - s * 0.24, cy - s * 0.24, s * 0.48, c))
+            out.extend(_vc()._gly_gear(pid, cx - s * 0.24, cy - s * 0.24, s * 0.48, c))
         elif glyph == 'nat-split':
             _ln('ns1', [[cx - s * 0.32, cy], [cx, cy], [cx + s * 0.30, cy - s * 0.20]], wt=1.9)
             _ln('ns2', [[cx, cy], [cx + s * 0.30, cy + s * 0.20]], wt=1.9)
@@ -783,7 +830,7 @@ def _draw_service_glyph(pid: str, glyph: str, x: float, y: float, w: float, h: f
             _el('lr0', cx - s * 0.28, cy - s * 0.16, s * 0.34, s * 0.34, fill='soft', wt=1.7)
             _el('lr1', cx - s * 0.04, cy - s * 0.24, s * 0.34, s * 0.34, fill=sf, wt=1.7)
         elif glyph == 'spark-bars':
-            out.extend(VC._gly_sparkle(pid, cx - s * 0.22, cy - s * 0.34, s * 0.44, c))
+            out.extend(_vc()._gly_sparkle(pid, cx - s * 0.22, cy - s * 0.34, s * 0.44, c))
             _ln('sb1', [[cx - s * 0.30, cy + s * 0.24], [cx + s * 0.30, cy + s * 0.24]], wt=2.0)
         elif glyph == 'graphql-hex':
             _ln('gq0', [[cx, cy - s * 0.30], [cx + s * 0.28, cy + s * 0.22], [cx - s * 0.28, cy + s * 0.22]],
@@ -926,7 +973,7 @@ def m_cloudsvc(e: dict, ctx: dict) -> list[dict]:
                 out.append({'t': 'line', 'id': f'{pid}~gly~pb{i}', 'points': [[round(px, 2), round(by + bh, 2)], [round(px, 2), round(y + h, 2)]], 'color': c, 'weight': 1.6, '_no_accent': True})
                 out.append({'t': 'line', 'id': f'{pid}~gly~pl{i}', 'points': [[round(x, 2), round(py, 2)], [round(bx, 2), round(py, 2)]], 'color': c, 'weight': 1.6, '_no_accent': True})
                 out.append({'t': 'line', 'id': f'{pid}~gly~pr{i}', 'points': [[round(bx + bw, 2), round(py, 2)], [round(x + w, 2), round(py, 2)]], 'color': c, 'weight': 1.6, '_no_accent': True})
-            sf = VC._safe_fill(c, 'orange')
+            sf = _vc()._safe_fill(c, 'orange')
             out.append({'t': 'box', 'id': f'{pid}~gly~die', 'x': round(bx + bw * 0.24, 2), 'y': round(by + bh * 0.24, 2),
                         'w': round(bw * 0.52, 2), 'h': round(bh * 0.52, 2), 'color': c, 'fill': 'soft', 'weight': 1.5, 'sharp': True, '_no_accent': True})
             out.append({'t': 'box', 'id': f'{pid}~gly~core', 'x': round(bx + bw * 0.38, 2), 'y': round(by + bh * 0.38, 2),
@@ -971,7 +1018,7 @@ def m_cloudsvc(e: dict, ctx: dict) -> list[dict]:
                         'ghost': True, 'fill': fill, '_no_accent': True})
             out.append({'t': 'line', 'id': f'{pid}~gly~qt', 'points': [[x, round(qy, 2)], [x + w, round(qy, 2)]], 'color': c, 'weight': wt, 'dashed': dashed, '_no_accent': True})
             out.append({'t': 'line', 'id': f'{pid}~gly~qb', 'points': [[x, round(qy + qh, 2)], [x + w, round(qy + qh, 2)]], 'color': c, 'weight': wt, 'dashed': dashed, '_no_accent': True})
-            sf = VC._safe_fill(c, 'magenta')
+            sf = _vc()._safe_fill(c, 'magenta')
             sw = (w - 20) / 3.4
             for i in range(3):
                 sx = x + 10 + i * (sw + 5)
@@ -1019,7 +1066,7 @@ def m_cloudsvc(e: dict, ctx: dict) -> list[dict]:
             bx = x + w - 1 if prov != 'gcp' else x + w * 0.86
             by = y + h - 1 if sil_kind not in ('queue', 'pipe') else y + h * 0.80
         e_ic = dict(e, icon=eff_icon)
-        out.extend(VC._place_badge(e_ic, pid, bx, by, d, c, ctx))
+        out.extend(_vc()._place_badge(e_ic, pid, bx, by, d, c, ctx))
 
     # 3. Clean below-label (+ optional subtitle), adjusting anchor `padB` so layout never clips
     label = e.get('text', def_label)
@@ -1057,7 +1104,7 @@ def m_cloudsvc(e: dict, ctx: dict) -> list[dict]:
 
 
 def cloud_presets_table() -> dict[str, tuple]:
-    """Build the `PRESETS`-compatible dict for all 122 AWS/GCP/Azure `cloudsvc` presets."""
+    """Build the `PRESETS`-compatible dict for all 170 AWS/GCP/Azure `cloudsvc` presets."""
     group_names = {
         'aws': 'AWS Cloud Services',
         'gcp': 'GCP Cloud Services',
@@ -1103,7 +1150,7 @@ def _place_hero_icon(
     """Place a crisp hero brand SVG logo (or vector/service glyph fallback) centered at `(cx, cy)`."""
     style = e.get('iconStyle', ctx.get('icon_style', 'brand'))
     if icon_name and style != 'none':
-        res = VC._giai_icon(icon_name, style, ctx.get('nap_icon'), ctx.get('engine_icons'))
+        res = _vc()._giai_icon(icon_name, style, ctx.get('nap_icon'), ctx.get('engine_icons'))
         if res is not None:
             if res['mode'] == 'brand':
                 pad_d = d * (0.68 if framed_circle else 0.88)
@@ -1120,7 +1167,7 @@ def _place_hero_icon(
                             'x': round(cx - iw / 2, 2), 'y': round(cy - ih / 2, 2),
                             'w': iw, 'h': ih, 'fileId': fid, 'dataURL': res['dataURL']})
                 return out
-            raw, _, _ = VC._scale_vector_icon(
+            raw, _, _ = _vc()._scale_vector_icon(
                 res['elements'], cx - d * 0.42, cy - d * 0.42, d * 0.84, d * 0.84,
                 color, 'soft', ctx['mau'], ctx['nen'],
             )
@@ -1173,12 +1220,13 @@ def _tile_icon(pid: str, icon: str | None, cx: float, cy: float, d: float, c: st
     unless the dark theme would swallow it. An icon the catalog does not know keeps its logo in both.
     """
     nap = ctx.get('nap_icon')
-    known = VC.resolve_preset(icon)[1] if own_icon else None
-    line = VC._giai_icon(icon, 'vector', nap)
+    vc = _vc()
+    known = vc.resolve_preset(icon)[1] if own_icon else None
+    line = vc._giai_icon(icon, 'vector', nap)
     if line and line['key'] == 'gateway':       # a bare diamond says less than the drawing of the kind
         line = None
-    logo = VC._giai_icon(icon, 'brand', None, ctx.get('engine_icons'))
-    if logo and (style == 'brand' or (own_icon and not known and not line)) and not VC.logo_vanishes(logo):
+    logo = vc._giai_icon(icon, 'brand', None, ctx.get('engine_icons'))
+    if logo and (style == 'brand' or (own_icon and not known and not line)) and not vc.logo_vanishes(logo):
         sc = d * .74 / max(logo['w'], logo['h'], 1)
         iw, ih = round(logo['w'] * sc, 2), round(logo['h'] * sc, 2)
         fid = 'lg-' + re.sub(r'[^a-z0-9_-]+', '-', logo['key'].lower()).strip('-')
@@ -1191,10 +1239,10 @@ def _tile_icon(pid: str, icon: str | None, cx: float, cy: float, d: float, c: st
         if name.startswith('glyph:'):
             glyph = name.removeprefix('glyph:')
         else:
-            line = VC._giai_icon(name, 'vector', nap)
+            line = vc._giai_icon(name, 'vector', nap)
     if line:
-        raw, _, _ = VC._scale_vector_icon(VC.unframed_icon(line), cx - d * .36, cy - d * .36, d * .72, d * .72,
-                                          c, VC._safe_fill(c, 'soft'), ctx['mau'], ctx['nen'])
+        raw, _, _ = vc._scale_vector_icon(vc.unframed_icon(line), cx - d * .36, cy - d * .36, d * .72, d * .72,
+                                          c, vc._safe_fill(c, 'soft'), ctx['mau'], ctx['nen'])
         return [{'t': 'raw', 'elements': raw}]
     return [{**g, 'fillStyle': 'solid'} if g.get('fill') else g
             for g in _draw_service_glyph(pid, glyph or 'cpu', cx - d * .5, cy - d * .5, d, d, c)]
@@ -1206,7 +1254,7 @@ def _hatch_tile(e: dict, ctx: dict, *, pid: str, label: str, icon: str | None, g
     x, y = float(e['x']), float(e['y'])
     w, h = float(e.get('w', 64)), float(e.get('h', 64))
     c = e.get('color', 'l4')
-    tint = VC._safe_fill(c, 'soft')
+    tint = _vc()._safe_fill(c, 'soft')
     style = e.get('iconStyle', ctx.get('icon_style', 'vector'))
     solid = e.get('fillStyle') == 'solid'
     box = {'t': 'box', 'x': x, 'y': y, 'w': w, 'h': h, 'sharp': True, 'color': c}
@@ -1272,7 +1320,7 @@ def render_node_variant(
     label = e.get('text', default_label)
     sub = e.get('sub')
     eff_icon = e.get('icon') if 'icon' in e else (e.get('logo') if 'logo' in e else default_icon)
-    sf = VC._safe_fill(c, 'l4')
+    sf = _vc()._safe_fill(c, 'l4')
     out: list[dict] = []
 
     if variant == 'tile' and str(e.get('surface') or ctx.get('surface')) == 'hatch':

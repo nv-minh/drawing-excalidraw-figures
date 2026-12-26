@@ -255,6 +255,9 @@ class RenderContext:
     layout_gap: float | None = None
     layout_rank_gap: float | None = None
     layout_align: str | None = None
+    aws_lint: bool = True
+    aws_check: bool = False
+    doc_title: str | None = None
     _icons_cache: dict | None = field(default=None, repr=False, compare=False)
 
     def __post_init__(self):
@@ -577,6 +580,14 @@ class RenderContext:
         eff_aleg = spec['autoLegend'] if 'autoLegend' in spec else _style_brings(st, 'auto_legend', base_ctx)
         eff_hdr = spec['header'] if 'header' in spec else (copy.deepcopy(base_ctx.header) if base_ctx else None)
         eff_ftr = spec['footer'] if 'footer' in spec else (copy.deepcopy(base_ctx.footer) if base_ctx else None)
+        eff_aws_lint = bool(spec['awsLint']) if 'awsLint' in spec and spec['awsLint'] is not None else (
+            base_ctx.aws_lint if base_ctx is not None else True
+        )
+        eff_aws_check = bool(co.get('--aws-check') or (base_ctx.aws_check if base_ctx is not None else False))
+        raw_doc_title = spec.get('title') or (eff_hdr.get('title') if isinstance(eff_hdr, dict) else eff_hdr)
+        eff_doc_title = str(raw_doc_title).strip() if isinstance(raw_doc_title, str) and raw_doc_title.strip() else (
+            base_ctx.doc_title if base_ctx is not None else None
+        )
         return cls(
             style=st,
             target=tgt,
@@ -608,6 +619,9 @@ class RenderContext:
             layout_gap=eff_lgap,
             layout_rank_gap=eff_lrgap,
             layout_align=eff_lalign,
+            aws_lint=eff_aws_lint,
+            aws_check=eff_aws_check,
+            doc_title=eff_doc_title,
         )
 
 

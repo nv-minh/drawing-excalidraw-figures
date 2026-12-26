@@ -6,7 +6,7 @@ Runs a local `http.server.ThreadingHTTPServer` bound to `127.0.0.1` serving:
                           click-to-jump SVG hit overlay, drag to move, corner handles to resize, edge dots
                           to connect two shapes, undo/redo, an inspector for label, color, fill style and
                           size, 1-click Auto-Fix, template / code import modal, searchable preset picker
-                          (414 presets + 177 aliases), lint panel, PNG/SVG/Excalidraw/JSON downloads,
+                          (452 presets + 225 aliases), lint panel, PNG/SVG/Excalidraw/JSON downloads,
                           and a live JSON editor with Save.
   - `GET /api/state`      Current render state snapshot JSON (including `node_map`).
   - `GET /api/spec`       Current spec JSON.
