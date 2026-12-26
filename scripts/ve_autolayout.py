@@ -1310,29 +1310,89 @@ def _place_compound_clusters(
             if iu and iv and iu != iv:
                 lifted_labeled.append((iu, iv, txt, sz, is_bidir, is_pill))
 
-        # 3. Rank & order direct items via Sugiyama
-        local_order = {it: item_order.get(it, i) for i, it in enumerate(items)}
-        local_dag, _ = _break_cycles_dfs(items, local_edges)
+        # 3. Boundary flow bias & Sugiyama / compact shelf placement (inspired by prompt2aws p2a-layout)
+        ext_in: dict[str, int] = defaultdict(int)
+        ext_out: dict[str, int] = defaultdict(int)
+        if cid != _COMPOUND_ROOT:
+            for u, v in edge_pairs:
+                iu = desc_to_item.get(u)
+                iv = desc_to_item.get(v)
+                if iu is None and iv is not None:
+                    ext_in[iv] += 1
+                elif iu is not None and iv is None:
+                    ext_out[iu] += 1
 
-        if local_edges:
-            comps = _connected_components(items, local_edges, {})
-            comp_plans_loc: list[tuple[list[list[str]], dict[str, int]]] = []
-            for comp in comps:
+        def _flow_bucket(it: str) -> int:
+            ein, eout = ext_in.get(it, 0), ext_out.get(it, 0)
+            if ein > 0 and eout == 0:
+                return 0
+            if eout > 0 and ein == 0:
+                return 2
+            return 1
+
+        raw_order = {it: item_order.get(it, i) for i, it in enumerate(items)}
+        flow_sorted_items = sorted(items, key=lambda it: (_flow_bucket(it), raw_order[it]))
+        local_order = {it: idx for idx, it in enumerate(flow_sorted_items)}
+        local_dag, _ = _break_cycles_dfs(flow_sorted_items, local_edges)
+
+        def _pack_items_shelf(shelf_items: list[str], y_start: float) -> dict[str, tuple[float, float]]:
+            """Pack unlinked items onto compact ~1.2:1 horizontal shelves (pure bounding-box math)."""
+            gx_s = max(node_gap, 44.0)
+            gy_s = max(node_gap * 0.85, 38.0)
+            max_iw = max((item_size[it][0] for it in shelf_items), default=0.0)
+            eff_gxs = {it: (max(gx_s, 56.0) if it in active_set else gx_s) for it in shelf_items}
+            tot_area = sum((item_size[it][0] + eff_gxs[it]) * (item_size[it][1] + gy_s) for it in shelf_items)
+            ratio = 1.2 if len(shelf_items) >= 4 else 1.5
+            target_w = max(max_iw, math.sqrt(max(1.0, tot_area * ratio)))
+            pos_out: dict[str, tuple[float, float]] = {}
+            cur_x = 0.0
+            cur_y = y_start
+            row_h = 0.0
+            for it in shelf_items:
+                iw, ih = item_size[it]
+                eff_gx = eff_gxs[it]
+                if cur_x > 0.0 and cur_x + iw > target_w:
+                    cur_x = 0.0
+                    cur_y += row_h + gy_s
+                    row_h = 0.0
+                pos_out[it] = (cur_x, cur_y)
+                row_h = max(row_h, ih)
+                cur_x += iw + eff_gx
+            return pos_out
+
+        local_pos: dict[str, tuple[float, float]] = {}
+        comp_cross_offset = 0.0
+        comp_gap = max(node_gap + 36.0, 64.0)
+
+        if not local_edges and cid != _COMPOUND_ROOT and len(flow_sorted_items) >= 4:
+            # Compact ~1.2:1 shelf grid for multi-service AWS zones with no internal edges
+            local_pos.update(_pack_items_shelf(flow_sorted_items, 0.0))
+            comp_plans_loc = []
+            shelf_singletons: list[str] = []
+        elif local_edges:
+            comps = _connected_components(flow_sorted_items, local_edges, {})
+            # Separate multi-node DAG components from >= 3 isolated singletons inside a container
+            connected_comps = [c for c in comps if len(c) > 1]
+            singleton_comps = [c[0] for c in comps if len(c) == 1]
+            if cid != _COMPOUND_ROOT and connected_comps and len(singleton_comps) >= 3:
+                active_comps = connected_comps
+                shelf_singletons = singleton_comps
+            else:
+                active_comps = comps
+                shelf_singletons = []
+            comp_plans_loc = []
+            for comp in active_comps:
                 cset = set(comp)
                 cdag = [(u, v) for u, v in local_dag if u in cset and v in cset]
                 crk = _assign_ranks(comp, cdag, local_order)
                 clays = _minimize_crossings(comp, crk, cdag, local_order, {}, passes=6)
                 comp_plans_loc.append((clays, crk))
         else:
-            # No internal edges between items: place as a single clean rank (stacked along cross axis
-            # inside a parent cluster, or along primary axis only if uncontained root with no zones)
-            comp_plans_loc = [([list(items)], {it: 0 for it in items})]
+            # Small edgeless container (<= 3 items) or root: single clean rank ordered by boundary flow
+            comp_plans_loc = [([list(flow_sorted_items)], {it: 0 for it in flow_sorted_items})]
+            shelf_singletons = []
 
         # 4. Compute exact non-overlapping local item top-left coordinates `(lx, ly)`
-        local_pos: dict[str, tuple[float, float]] = {}
-        comp_cross_offset = 0.0
-        comp_gap = max(node_gap + 36.0, 64.0)
-
         for clays, crk in comp_plans_loc:
             n_ranks = len(clays)
             rank_primary: list[float] = []
@@ -1393,6 +1453,11 @@ def _place_compound_clusters(
                     c_cur += (ih if is_lr else iw) + (rank_inner_gaps[r][idx_i] if idx_i < len(lay) - 1 else 0.0)
 
             comp_cross_offset += max_cross + comp_gap
+
+        if shelf_singletons:
+            y_base = max((pos[1] + item_size[k][1] for k, pos in local_pos.items()), default=0.0)
+            y_shelf = (y_base + max(node_gap, 48.0)) if local_pos else 0.0
+            local_pos.update(_pack_items_shelf(shelf_singletons, y_shelf))
 
         # 5. Shift child leaf boxes into `cid`'s coordinate frame and wrap with `cid`'s auto-fit padding
         raw_leaves: dict[str, tuple[float, float, float, float]] = {}
@@ -2294,6 +2359,23 @@ def _default_bung_and_shapes(bung_fn=None, shapes=None, chet=None):
     return _safe_probe_bung, eff_shapes, eff_chet
 
 
+def _should_force_compound(hierarchy: dict | None, edge_pairs: list, pinned_ids: set[str]) -> bool:
+    """Return True when compound cluster placement should run upfront (disjoint zones or edgeless shelf zone)."""
+    if not hierarchy:
+        return False
+    has_pinned_in_zone = any(
+        nid in pinned_ids
+        for leaves in hierarchy['zone_leaves'].values()
+        for nid in leaves
+    )
+    if has_pinned_in_zone:
+        return False
+    has_edgeless_shelf_zone = not edge_pairs and any(
+        len(hierarchy['children_of'].get(zid, ())) >= 4 for zid in hierarchy['active_zones']
+    )
+    return bool(hierarchy['disjoint_pairs'] or has_edgeless_shelf_zone)
+
+
 def choose_dag_orientation(
     spec,
     *,
@@ -2343,7 +2425,7 @@ def choose_dag_orientation(
             for nid in leaves
         )
     )
-    force_compound = bool(hierarchy and hierarchy['disjoint_pairs'] and not has_pinned_in_zone)
+    force_compound = _should_force_compound(hierarchy, prep['edge_pairs'], prep['pinned_ids'])
 
     if force_compound:
         _, pf_lr = _place_compound_clusters(
@@ -2581,7 +2663,7 @@ def apply_dag_layout(
             for nid in leaves
         )
     )
-    force_compound = bool(hierarchy and hierarchy['disjoint_pairs'] and not has_pinned_in_zone)
+    force_compound = _should_force_compound(hierarchy, edge_pairs, pinned_ids)
 
     def _place_dag_orientation(orient_lr: bool, orient_rank_gap: float):
         """Place DAG in one orientation, using compound cluster packing whenever disjoint zones exist or overlap."""

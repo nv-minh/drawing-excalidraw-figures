@@ -7,8 +7,9 @@ zero hcl2, zero third-party parsers):
   - `import_k8s`       — Multi-doc Kubernetes / Helm-rendered YAML (`---`)
   - `import_gha`       — GitHub Actions workflow YAML (`.github/workflows/*.yml`)
   - `import_prisma`    — Prisma schema (`schema.prisma`) -> crow's-foot ERD
-  - `import_openapi`   — OpenAPI 3.x / Swagger 2.0 (JSON or YAML) -> API overview
-  - `import_terraform` — `terraform show -json` AND direct `.tf` HCL -> Cloud architecture
+  - `import_openapi`        — OpenAPI 3.x / Swagger 2.0 (JSON or YAML) -> API overview
+  - `import_terraform`      — `terraform show -json` AND direct `.tf` HCL -> Cloud architecture
+  - `import_cloudformation` — AWS CloudFormation / SAM / CDK-synth (YAML or JSON) -> AWS architecture
 
 Every emitted spec passes `ve_schema.validate_spec(spec, ve, strict_keys=True)`
 with zero errors and compiles cleanly via `ve_core.dung()` + `ve_lint.soat()`.
@@ -21,6 +22,7 @@ import re
 from collections import OrderedDict
 from typing import Any
 
+import ve_aws_rules as _VAR
 import ve_components as VC
 import ve_yaml as _VY
 from ve_yaml import (
@@ -1862,11 +1864,14 @@ _TF_SUBNET_TYPES: dict[str, str] = {
 _TF_GLUE_TYPES = frozenset({
     'aws_security_group', 'aws_security_group_rule', 'aws_vpc_security_group_ingress_rule',
     'aws_vpc_security_group_egress_rule', 'aws_db_subnet_group', 'aws_elasticache_subnet_group',
+    'aws_docdb_subnet_group', 'aws_neptune_subnet_group', 'aws_redshift_subnet_group',
     'aws_route_table', 'aws_route', 'aws_route_table_association', 'aws_main_route_table_association',
+    'aws_vpc_endpoint_route_table_association', 'aws_vpc_endpoint_subnet_association',
     'aws_iam_role', 'aws_iam_policy', 'aws_iam_role_policy', 'aws_iam_role_policy_attachment',
     'aws_iam_instance_profile', 'aws_lb_listener', 'aws_lb_listener_rule', 'aws_lb_target_group',
     'aws_lb_target_group_attachment', 'aws_alb_listener', 'aws_alb_target_group',
     'aws_alb_target_group_attachment', 'aws_lambda_permission', 'aws_lambda_event_source_mapping',
+    'aws_cloudwatch_event_target', 'aws_events_target', 'aws_cloudwatch_log_metric_filter',
     'aws_apigatewayv2_integration', 'aws_apigatewayv2_route', 'aws_apigatewayv2_stage',
     'aws_api_gateway_resource', 'aws_api_gateway_method', 'aws_api_gateway_integration',
     'aws_api_gateway_deployment', 'aws_api_gateway_stage', 'aws_sns_topic_subscription',
@@ -1894,10 +1899,13 @@ def _tf_map_preset(rtype: str, attrs: dict) -> str:
     """Map a Terraform resource type + attributes to a canonical `ve_components.PRESETS` key."""
     rt = rtype.lower()
 
-    # Exact & prefix AWS mappings
+    # Pre-check `aws_lb`/`aws_alb` with `gateway` load_balancer_type fallback
     if rt in ('aws_lb', 'aws_alb', 'aws_elb'):
-        if str(attrs.get('load_balancer_type') or '').lower() == 'network':
+        lbt = str(attrs.get('load_balancer_type') or '').lower()
+        if lbt == 'network':
             return 'nlb'
+        if lbt == 'gateway':
+            return 'aws-network-firewall'
         return 'alb'
     if rt == 'aws_nlb':
         return 'nlb'
@@ -1912,7 +1920,7 @@ def _tf_map_preset(rtype: str, attrs: dict) -> str:
     if rt in ('aws_instance', 'aws_launch_template'):
         return 'ec2'
     if rt == 'aws_autoscaling_group':
-        return 'nodegroup'
+        return 'aws-auto-scaling-group'
     if rt in ('aws_rds_cluster', 'aws_rds_cluster_instance'):
         return 'aurora'
     if rt in ('aws_db_instance',) or rt.startswith('aws_rds_'):
@@ -1937,13 +1945,19 @@ def _tf_map_preset(rtype: str, attrs: dict) -> str:
     if rt.startswith('aws_waf'):
         return 'waf'
     if rt == 'aws_nat_gateway':
-        return 'nat'
+        return 'aws-nat-gateway'
     if rt == 'aws_internet_gateway':
-        return 'router'
+        return 'aws-internet-gateway'
+    if rt.startswith('aws_kinesis_firehose_'):
+        return 'aws-firehose'
     if rt.startswith('aws_kinesis_'):
         return 'kinesis'
     if rt.startswith(('aws_cloudwatch_event_', 'aws_events_', 'aws_scheduler_')):
         return 'eventbridge'
+    if rt.startswith('aws_cloudwatch_log_'):
+        return 'aws-cloudwatch-logs'
+    if rt in ('aws_cloudwatch_metric_alarm', 'aws_cloudwatch_composite_alarm'):
+        return 'aws-cloudwatch-alarm'
     if rt.startswith('aws_cloudwatch_'):
         return 'cloudwatch'
     if rt.startswith('aws_secretsmanager_'):
@@ -1954,62 +1968,20 @@ def _tf_map_preset(rtype: str, attrs: dict) -> str:
         return 'cognito'
     if rt.startswith('aws_iam_'):
         return 'iam'
-    if rt.startswith(('aws_opensearch_', 'aws_elasticsearch_')):
+    if rt.startswith(('aws_opensearch', 'aws_elasticsearch_')):
         return 'opensearch'
-    if rt.startswith('aws_redshift_'):
+    if rt.startswith('aws_redshift'):
         return 'redshift'
-    if rt.startswith('aws_ecr_'):
-        return 'registry'
-    if rt.startswith('aws_sfn_'):
-        return 'aws-stepfunctions'
-    if rt.startswith('aws_bedrock'):
-        return 'aws-bedrock'
-    if rt.startswith('aws_sagemaker_'):
-        return 'aws-sagemaker'
-    if rt.startswith('aws_athena_'):
-        return 'aws-athena'
-    if rt.startswith('aws_glue_'):
-        return 'aws-glue'
-    if rt.startswith('aws_msk_'):
-        return 'aws-msk'
-    if rt.startswith('aws_ebs_'):
-        return 'aws-ebs'
-    if rt.startswith('aws_efs_'):
-        return 'aws-efs'
-    if rt.startswith('aws_fsx_'):
-        return 'aws-fsx'
-    if rt.startswith('aws_glacier_'):
-        return 'aws-glacier'
-    if rt.startswith('aws_docdb_'):
-        return 'aws-documentdb'
-    if rt.startswith('aws_neptune_'):
-        return 'aws-neptune'
-    if rt.startswith('aws_timestreamwrite_'):
-        return 'aws-timestream'
-    if rt.startswith('aws_appsync_'):
-        return 'aws-appsync'
-    if rt.startswith('aws_mq_'):
-        return 'aws-mq'
-    if rt.startswith('aws_ec2_transit_gateway'):
-        return 'aws-transitgateway'
-    if rt.startswith('aws_guardduty_'):
-        return 'aws-guardduty'
-    if rt.startswith('aws_shield_'):
-        return 'aws-shield'
-    if rt.startswith('aws_cloudtrail'):
-        return 'aws-cloudtrail'
-    if rt.startswith('aws_xray_'):
-        return 'aws-xray'
-    if rt.startswith('aws_codepipeline'):
-        return 'aws-codepipeline'
-    if rt.startswith('aws_amplify_'):
-        return 'aws-amplify'
-    if rt.startswith('aws_batch_'):
-        return 'aws-batch'
+    if rt.startswith('aws_ecr'):
+        return 'aws-ecr'
     if rt == 'aws_vpc':
-        return 'router'
+        return 'aws-vpc'
     if rt == 'aws_subnet':
         return 'switch'
+    if rt.startswith('aws_'):
+        ssot_hit = _VAR.lookup_tf_preset(rt, attrs)
+        if ssot_hit:
+            return ssot_hit
 
     # GCP mappings
     if rt.startswith('google_cloud_run_'):
@@ -2384,10 +2356,21 @@ def _parse_terraform_hcl(text: str) -> tuple[OrderedDict[str, dict], list[tuple[
             attrs: dict[str, Any] = {}
             for ak in ('name', 'bucket', 'cidr_block', 'ip_cidr_range', 'engine', 'runtime',
                        'instance_type', 'machine_type', 'load_balancer_type', 'database_version',
-                       'availability_zone', 'function_name'):
+                       'availability_zone', 'function_name', 'metric_name', 'namespace'):
                 v = _hcl_extract_attr_str(body, ak)
                 if v:
                     attrs[ak] = v
+            if rtype == 'aws_cloudwatch_log_metric_filter':
+                mt_list: list[dict[str, str]] = []
+                for mtm in re.finditer(r'(?m)^\s*metric_transformation\s*\{', body):
+                    mt_bal = _extract_balanced(body, mtm.end() - 1, '{', '}', allow_heredoc=True)
+                    if mt_bal is not None:
+                        mt_n = _hcl_extract_attr_str(mt_bal[0], 'name')
+                        mt_ns = _hcl_extract_attr_str(mt_bal[0], 'namespace')
+                        if mt_n:
+                            mt_list.append({'name': mt_n, 'namespace': mt_ns or ''})
+                if mt_list:
+                    attrs['metric_transformation'] = mt_list
             pub_b = _hcl_extract_attr_bool(body, 'map_public_ip_on_launch')
             if pub_b is not None:
                 attrs['map_public_ip_on_launch'] = pub_b
@@ -2686,6 +2669,47 @@ def _tf_friendly_label(rinfo: dict) -> str:
     return _trunc(f'{rname}\n({kind_lbl})', 28)
 
 
+def _extract_tf_aws_region(text: str, doc: dict | None = None) -> str:
+    """Extract declared AWS `region` from `provider \"aws\" { region = \"...\" }` in HCL or JSON."""
+    if isinstance(doc, dict):
+        prov_cfg = (doc.get('configuration') or {}).get('provider_config')
+        if isinstance(prov_cfg, dict):
+            for pkey, aws_p in prov_cfg.items():
+                if (pkey == 'aws' or str(pkey).startswith('aws:')) and isinstance(aws_p, dict):
+                    reg_expr = (aws_p.get('expressions') or {}).get('region')
+                    if isinstance(reg_expr, dict):
+                        cv = reg_expr.get('constant_value')
+                        if isinstance(cv, str) and re.match(r'^[a-z]{2}-[a-z]+-\d+$', cv.strip()):
+                            return cv.strip()
+        return ''
+    cleaned = _strip_hcl_comments(text)
+    for m in re.finditer(r'(?m)^\s*provider\s+"aws"\s*\{', cleaned):
+        bal = _extract_balanced(cleaned, m.end() - 1, '{', '}', allow_heredoc=True)
+        if bal is not None:
+            reg = _hcl_extract_attr_str(bal[0], 'region')
+            if reg and re.match(r'^[a-z]{2}-[a-z]+-\d+$', reg.strip()):
+                return reg.strip()
+    return ''
+
+
+def _is_non_vpc_aws_resource(rtype: str, pinfo: dict) -> bool:
+    """Return True if an AWS resource is global or regional-only and must not sit inside a VPC/Subnet."""
+    ap = _VAR.lookup_tf_preset(rtype, pinfo.get('attrs'))
+    if not ap:
+        return False
+    rule = _VAR.AWS_SERVICE_RULES.get(ap)
+    if not rule:
+        return False
+    if rule['scope'] == 'global':
+        return True
+    if rule['scope'] == 'regional':
+        # Lambda / Glue / CodeBuild / SageMaker / Batch may explicitly attach to subnets via vpc_config
+        if pinfo.get('subnet_refs') and 'aws-subnet-private' in rule['allowed_parents']:
+            return False
+        return True
+    return False
+
+
 def import_terraform(text: str, *, name: str | None = None, title: str | None = None) -> dict:
     """Convert `terraform show -json` OR `.tf` HCL into a Cloud Architecture spec."""
     if not isinstance(text, str) or not text.strip():
@@ -2693,22 +2717,25 @@ def import_terraform(text: str, *, name: str | None = None, title: str | None = 
     _check_input_size(text, 'Terraform input')
     raw = _strip_code_fence(text).strip()
 
+    tf_doc: dict | None = None
     if raw.startswith('{'):
         try:
-            doc = json.loads(raw)
+            tf_doc = json.loads(raw)
         except json.JSONDecodeError as exc:
             raise ValueError(f'Terraform JSON is malformed: {exc}') from exc
         except RecursionError as exc:
             raise ValueError(f'Terraform JSON nesting depth exceeds maximum of {MAX_YAML_DEPTH}') from exc
-        _check_nesting_depth(doc, MAX_YAML_DEPTH, 'Terraform')
-        if not isinstance(doc, dict):
+        _check_nesting_depth(tf_doc, MAX_YAML_DEPTH, 'Terraform')
+        if not isinstance(tf_doc, dict):
             raise ValueError('Terraform JSON root must be an object')
-        resources, raw_edges = _parse_terraform_json(doc)
+        resources, raw_edges = _parse_terraform_json(tf_doc)
     else:
         resources, raw_edges = _parse_terraform_hcl(raw)
 
     if not resources:
         raise ValueError('Terraform input contains no resource, data, or module definitions')
+
+    aws_provider_region = _extract_tf_aws_region(raw, tf_doc)
 
     # Identify VPCs, Subnets, glue resources, and primary renderable resources
     vpc_addrs = {a for a, r in resources.items() if r['type'] in _TF_VPC_TYPES}
@@ -2717,6 +2744,24 @@ def import_terraform(text: str, *, name: str | None = None, title: str | None = 
         a for a, r in resources.items()
         if a not in vpc_addrs and a not in subnet_addrs and r['type'] not in _TF_GLUE_TYPES
     }
+
+    # Promote referenced `aws_iam_role` and `aws_cloudwatch_log_group` when referenced by primary workloads
+    # (or metric filters -> alarms) and total node count remains readable (<= 18)
+    if len(primary_addrs) <= 18:
+        metric_filter_addrs = {
+            a for a, r in resources.items() if r['type'] == 'aws_cloudwatch_log_metric_filter'
+        }
+        for cand_a, cand_r in resources.items():
+            if cand_r['type'] not in ('aws_iam_role', 'aws_cloudwatch_log_group'):
+                continue
+            referenced_by_primary = any(cand_a in resources[pa]['refs'] for pa in primary_addrs)
+            references_primary = bool(cand_r['refs'] & primary_addrs)
+            via_metric_filter = cand_r['type'] == 'aws_cloudwatch_log_group' and any(
+                cand_a in resources[mfa]['refs'] for mfa in metric_filter_addrs
+            )
+            if referenced_by_primary or references_primary or via_metric_filter:
+                primary_addrs.add(cand_a)
+
     # If input only contains glue/VPC/subnet resources, render them as nodes so diagram isn't empty
     if not primary_addrs:
         primary_addrs = set(resources.keys())
@@ -2733,24 +2778,28 @@ def import_terraform(text: str, *, name: str | None = None, title: str | None = 
         if v_hits:
             subnet_to_vpc[sa] = v_hits[0]
         elif len(vpc_addrs) == 1:
-            # Single VPC in file: associate orphan subnet if same provider
             only_vpc = next(iter(vpc_addrs))
             if _tf_provider_for_type(sinfo['type']) == _tf_provider_for_type(resources[only_vpc]['type']):
                 subnet_to_vpc[sa] = only_vpc
 
-    # Expand glue `aws_db_subnet_group` / `aws_elasticache_subnet_group` -> referenced subnets
+    # Expand glue subnet groups -> referenced subnets
     sg_subnets: dict[str, set[str]] = {}
     for a, r in resources.items():
-        if r['type'] in ('aws_db_subnet_group', 'aws_elasticache_subnet_group'):
+        if r['type'] in (
+            'aws_db_subnet_group', 'aws_elasticache_subnet_group',
+            'aws_docdb_subnet_group', 'aws_neptune_subnet_group', 'aws_redshift_subnet_group',
+        ):
             s_hits = (r['subnet_refs'] | r['refs']) & subnet_addrs
             if s_hits:
                 sg_subnets[a] = s_hits
 
-    # Resolve primary resource -> subnet(s) and VPC(s)
+    # Resolve primary resource -> subnet(s) and VPC(s), keeping global/regional-only AWS services outside VPC!
     res_to_subnet: dict[str, str] = {}
     res_to_vpc: dict[str, str] = {}
     for pa in primary_addrs:
         pinfo = resources[pa]
+        if _is_non_vpc_aws_resource(pinfo['type'], pinfo):
+            continue
         sub_hits = (pinfo['subnet_refs'] | (pinfo['refs'] & subnet_addrs)) & subnet_addrs
         for g_ref in (pinfo['subnet_refs'] | pinfo['refs']):
             if g_ref in sg_subnets:
@@ -2763,8 +2812,6 @@ def import_terraform(text: str, *, name: str | None = None, title: str | None = 
         if len(sub_hits) == 1:
             res_to_subnet[pa] = next(iter(sub_hits))
         elif len(sub_hits) > 1:
-            # Spans multiple subnets (e.g. Multi-AZ ALB/RDS/Lambda): place inside parent VPC to avoid overlapping frames,
-            # or first subnet if no VPC exists
             if vpc_hits:
                 res_to_vpc[pa] = sorted(vpc_hits)[0]
             else:
@@ -2780,11 +2827,9 @@ def import_terraform(text: str, *, name: str | None = None, title: str | None = 
         ginfo = resources[ga]
         gt = ginfo['type']
         g_prim_refs = [ref for ref in sorted(ginfo['refs']) if ref in primary_addrs]
-        # Also find primary resources that reference this glue resource
         referencing_prim = [pa for pa in primary_addrs if ga in resources[pa]['refs']]
 
         if gt == 'aws_lambda_event_source_mapping':
-            # Event source (SQS/Kinesis/DynamoDB) -> Lambda
             lambdas = [x for x in g_prim_refs if resources[x]['type'].startswith('aws_lambda_')]
             sources = [x for x in g_prim_refs if x not in lambdas]
             for s in sources:
@@ -2796,6 +2841,48 @@ def import_terraform(text: str, *, name: str | None = None, title: str | None = 
             for t in topics:
                 for dst in targets:
                     folded_edges.append((t, dst, 'notify'))
+        elif gt in ('aws_cloudwatch_event_target', 'aws_events_target'):
+            rules = [x for x in g_prim_refs if resources[x]['type'] in ('aws_cloudwatch_event_rule', 'aws_cloudwatch_event_bus')]
+            targets = [x for x in g_prim_refs if x not in rules]
+            for r_a in rules:
+                for dst in targets:
+                    folded_edges.append((r_a, dst, 'event'))
+        elif gt == 'aws_cloudwatch_log_metric_filter':
+            logs_list = [x for x in g_prim_refs if resources[x]['type'] == 'aws_cloudwatch_log_group']
+            mf_keys: set[tuple[str, str]] = set()
+            mt = ginfo['attrs'].get('metric_transformation')
+            mt_items = mt if isinstance(mt, list) else ([mt] if isinstance(mt, dict) else [])
+            for mti in mt_items:
+                if isinstance(mti, dict):
+                    mn = str(mti.get('name') or '').strip().lower()
+                    ns = str(mti.get('namespace') or '').strip().lower()
+                    if mn:
+                        mf_keys.add((mn, ns))
+            alarms = [
+                pa for pa in primary_addrs
+                if resources[pa]['type'] in ('aws_cloudwatch_metric_alarm', 'aws_cloudwatch_composite_alarm')
+                and (
+                    ga in resources[pa]['refs']
+                    or bool(set(logs_list) & resources[pa]['refs'])
+                    or any(
+                        str(resources[pa]['attrs'].get('metric_name') or '').strip().lower() == mn
+                        and (not ns or not resources[pa]['attrs'].get('namespace')
+                             or str(resources[pa]['attrs'].get('namespace') or '').strip().lower() == ns)
+                        for mn, ns in mf_keys
+                    )
+                )
+            ]
+            # Fallback only when unambiguously 1 log group and 1 alarm exist
+            if not alarms and len(logs_list) == 1:
+                all_alarms = [
+                    pa for pa in primary_addrs
+                    if resources[pa]['type'] in ('aws_cloudwatch_metric_alarm', 'aws_cloudwatch_composite_alarm')
+                ]
+                if len(all_alarms) == 1:
+                    alarms = all_alarms
+            for lg in logs_list:
+                for al in alarms:
+                    folded_edges.append((lg, al, 'metric filter'))
         elif gt in ('aws_apigatewayv2_integration', 'aws_api_gateway_integration'):
             gws = [x for x in g_prim_refs if resources[x]['type'].startswith(('aws_api_gateway_', 'aws_apigatewayv2_'))]
             targets = [x for x in g_prim_refs if x not in gws]
@@ -2803,8 +2890,7 @@ def import_terraform(text: str, *, name: str | None = None, title: str | None = 
                 for dst in targets:
                     folded_edges.append((gw, dst, 'invoke'))
         elif gt in ('aws_lb_listener', 'aws_alb_listener'):
-            # Listener links LB to target groups -> attach LB to anything referencing those target groups
-            lbs = [x for x in g_prim_refs if resources[x]['type'] in ('aws_lb', 'aws_alb', 'aws_nlb')]
+            lbs = [x for x in g_prim_refs if resources[x]['type'] in ('aws_lb', 'aws_alb', 'aws_nlb', 'aws_elb')]
             tgs = [ref for ref in ginfo['refs'] if ref in glue_addrs and 'target_group' in resources[ref]['type']]
             tg_targets: list[str] = []
             for tg in tgs:
@@ -2819,11 +2905,7 @@ def import_terraform(text: str, *, name: str | None = None, title: str | None = 
             for lb in lbs:
                 for dst in tg_targets:
                     folded_edges.append((lb, dst, 'route'))
-        elif gt in ('aws_lb_target_group_attachment', 'aws_alb_target_group_attachment'):
-            # Handled via listener above; fallback if no listener
-            pass
         elif gt == 'aws_ecs_task_definition':
-            # ECS service -> task_definition -> DB/SQS/S3/Secrets
             for src in referencing_prim:
                 for dst in g_prim_refs:
                     if src != dst:
@@ -2853,7 +2935,6 @@ def import_terraform(text: str, *, name: str | None = None, title: str | None = 
         }
         if rinfo['mode'] == 'data':
             node_el['dashed'] = True
-        # Add concise metadata tag (runtime / instance_type / engine) where helpful
         attrs = rinfo['attrs']
         tag_txt = (
             attrs.get('runtime')
@@ -2861,31 +2942,39 @@ def import_terraform(text: str, *, name: str | None = None, title: str | None = 
             or attrs.get('machine_type')
             or attrs.get('engine')
         )
-        if isinstance(tag_txt, str) and tag_txt.strip():
+        if isinstance(tag_txt, str) and tag_txt.strip() and preset in VC.PRESETS:
             fam = VC.PRESETS[preset][0]
             pos = 'tl' if fam in _BELOW_LABEL_FAMILIES else 'br'
             node_el['tags'] = [{'text': _trunc(tag_txt.strip(), 16), 'pos': pos}]
         node_elements.append(node_el)
 
-    # Build Subnet & VPC zones (only non-empty zones!)
+    # Build Subnet -> optional AZ -> VPC -> optional AWS Region zones (only non-empty zones!)
     subnet_members: OrderedDict[str, list[str]] = OrderedDict()
     for pa, sa in res_to_subnet.items():
         subnet_members.setdefault(sa, []).append(addr_to_id[pa])
 
     zone_elements: list[dict] = []
     subnet_frame_ids: dict[str, str] = {}
+    subnet_az: dict[str, str] = {}
     vpc_contains: OrderedDict[str, list[str]] = OrderedDict()
 
-    # Create subnet frames
     for sa, mems in subnet_members.items():
         if not mems:
             continue
         sinfo = resources[sa]
+        s_prov = _tf_provider_for_type(sinfo['type'])
         fid = _sanitize_id(f'zone_{sa}', used_ids, prefix='sub')
         subnet_frame_ids[sa] = fid
         is_pub = bool(sinfo['attrs'].get('map_public_ip_on_launch')) or ('public' in sinfo['name'].lower())
-        zstyle = 'subnet-public' if is_pub else 'subnet-private'
+        is_iso = (not is_pub) and ('isolated' in sinfo['name'].lower())
+        if s_prov == 'aws':
+            zstyle = 'aws-subnet-public' if is_pub else ('aws-subnet-isolated' if is_iso else 'aws-subnet-private')
+        else:
+            zstyle = 'subnet-public' if is_pub else 'subnet-private'
         cidr = str(sinfo['attrs'].get('cidr_block') or sinfo['attrs'].get('ip_cidr_range') or '').strip()
+        az_val = str(sinfo['attrs'].get('availability_zone') or '').strip()
+        if s_prov == 'aws' and az_val and re.match(r'^[a-z]{2}-[a-z]+-\d+[a-z]$', az_val):
+            subnet_az[sa] = az_val
         f_el: dict = {
             't': 'frame',
             'id': fid,
@@ -2896,9 +2985,35 @@ def import_terraform(text: str, *, name: str | None = None, title: str | None = 
         if cidr:
             f_el['sub'] = cidr
         zone_elements.append(f_el)
-        parent_vpc = subnet_to_vpc.get(sa)
-        if parent_vpc:
-            vpc_contains.setdefault(parent_vpc, []).append(fid)
+
+    # Group AWS subnets into `aws-az` frames when >= 2 distinct AZs exist in the same VPC
+    distinct_azs = sorted(set(subnet_az.values()))
+    az_frame_els: list[dict] = []
+    if len(distinct_azs) >= 2:
+        az_groups: OrderedDict[tuple[str | None, str], list[str]] = OrderedDict()
+        for sa, fid in subnet_frame_ids.items():
+            parent_vpc = subnet_to_vpc.get(sa)
+            az_v = subnet_az.get(sa)
+            if az_v:
+                az_groups.setdefault((parent_vpc, az_v), []).append(fid)
+            elif parent_vpc:
+                vpc_contains.setdefault(parent_vpc, []).append(fid)
+        for (parent_vpc, az_v), fids in az_groups.items():
+            az_id = _sanitize_id(f'az_{az_v}', used_ids, prefix='az')
+            az_frame_els.append({
+                't': 'cloudzone',
+                'id': az_id,
+                'zone': 'aws-az',
+                'title': f'AZ: {az_v}',
+                'contains': fids,
+            })
+            if parent_vpc:
+                vpc_contains.setdefault(parent_vpc, []).append(az_id)
+    else:
+        for sa, fid in subnet_frame_ids.items():
+            parent_vpc = subnet_to_vpc.get(sa)
+            if parent_vpc:
+                vpc_contains.setdefault(parent_vpc, []).append(fid)
 
     # Add direct VPC members (not already inside a subnet frame of that VPC)
     for pa, va in res_to_vpc.items():
@@ -2909,6 +3024,7 @@ def import_terraform(text: str, *, name: str | None = None, title: str | None = 
 
     # Prepend VPC `cloudzone` frames (outer before inner)
     vpc_zone_els: list[dict] = []
+    aws_vpc_ids: list[str] = []
     for va, kids in vpc_contains.items():
         if not kids:
             continue
@@ -2926,9 +3042,44 @@ def import_terraform(text: str, *, name: str | None = None, title: str | None = 
         if cidr:
             z_el['sub'] = cidr
         vpc_zone_els.append(z_el)
+        if prov == 'aws':
+            aws_vpc_ids.append(vid)
 
-    # If no VPC zones were created, wrap single-cloud multi-resource stacks in a clean provider cloudzone
-    if not vpc_zone_els and not zone_elements and len(node_elements) >= 2:
+    # Wrap in `aws-region` when `provider "aws" { region = "..." }` is declared, keeping global services outside!
+    region_zone_els: list[dict] = []
+    if aws_provider_region:
+        contained_in_vpc: set[str] = set()
+        for vz in vpc_zone_els:
+            contained_in_vpc.update(vz['contains'])
+        for az_el in az_frame_els:
+            contained_in_vpc.update(az_el['contains'])
+        for sf in zone_elements:
+            contained_in_vpc.update(sf['contains'])
+
+        reg_kids: list[str] = list(aws_vpc_ids)
+        for pa in primary_addrs:
+            pinfo = resources[pa]
+            if _tf_provider_for_type(pinfo['type']) != 'aws':
+                continue
+            nid = addr_to_id[pa]
+            if nid in contained_in_vpc:
+                continue
+            ap = _VAR.lookup_tf_preset(pinfo['type'], pinfo['attrs'])
+            sc = _VAR.AWS_SERVICE_RULES.get(ap or '', {}).get('scope', 'regional')
+            if sc != 'global':
+                reg_kids.append(nid)
+        if reg_kids:
+            reg_id = _sanitize_id(f'region_{aws_provider_region}', used_ids, prefix='reg')
+            region_zone_els.append({
+                't': 'cloudzone',
+                'id': reg_id,
+                'zone': 'aws-region',
+                'title': f'Region: {aws_provider_region}',
+                'contains': reg_kids,
+            })
+
+    # If no VPC/Region zones were created, wrap single-cloud multi-resource stacks in a clean provider cloudzone
+    if not region_zone_els and not vpc_zone_els and not zone_elements and len(node_elements) >= 2:
         provs = {_tf_provider_for_type(resources[a]['type']) for a in primary_addrs} - {'generic'}
         if len(provs) == 1:
             only_p = next(iter(provs))
@@ -2946,6 +3097,13 @@ def import_terraform(text: str, *, name: str | None = None, title: str | None = 
     # Emit dependency / dataflow edges between primary nodes
     edge_elements: list[dict] = []
     seen_edges: set[tuple[str, str]] = set()
+
+    def _is_iam_to_target_tf(src_a: str, dst_a: str) -> bool:
+        if resources[src_a]['type'] != 'aws_iam_role':
+            return False
+        dst_ap = _VAR.lookup_tf_preset(resources[dst_a]['type'], resources[dst_a]['attrs'])
+        dst_tags = _VAR.AWS_SERVICE_RULES.get(dst_ap or '', {}).get('tags', frozenset())
+        return 'downstream_iam_target' in dst_tags and 'compute_caller' not in dst_tags
 
     def _add_tf_edge(src_a: str, dst_a: str, label: str = '') -> None:
         if src_a not in addr_to_id or dst_a not in addr_to_id or src_a == dst_a:
@@ -2965,6 +3123,12 @@ def import_terraform(text: str, *, name: str | None = None, title: str | None = 
 
     for src_a, dst_a in raw_edges:
         if src_a in primary_addrs and dst_a in primary_addrs:
+            # Skip redundant reverse IAM role arrow if compute -> role already exists (using sanitized IDs!)
+            if (addr_to_id[dst_a], addr_to_id[src_a]) in seen_edges:
+                continue
+            # Suppress direct IAM Role -> downstream data/service target edge (matches AWS_IAM_DIRECT_TO_TARGET)
+            if _is_iam_to_target_tf(src_a, dst_a):
+                continue
             _add_tf_edge(src_a, dst_a)
 
     spec_out: dict = {
@@ -2973,7 +3137,657 @@ def import_terraform(text: str, *, name: str | None = None, title: str | None = 
         'layout': 'dag-lr',
         'layoutRankGap': 112,
         'layoutGap': 56,
-        'elements': vpc_zone_els + zone_elements + node_elements + edge_elements,
+        'elements': region_zone_els + vpc_zone_els + az_frame_els + zone_elements + node_elements + edge_elements,
     }
     spec_out['title'] = title or name or 'Terraform Infrastructure'
     return spec_out
+
+
+# ═══════════════════════════ 6. CLOUDFORMATION / SAM / CDK IMPORTER ═══════════════════════════
+
+_CFN_GLUE_TYPES = frozenset({
+    'aws::ec2::securitygroup',
+    'aws::ec2::securitygroupingress',
+    'aws::ec2::securitygroupegress',
+    'aws::ec2::routetable',
+    'aws::ec2::route',
+    'aws::ec2::subnetroutetableassociation',
+    'aws::ec2::vpcgatewayattachment',
+    'aws::ec2::vpcendpointroutetableassociation',
+    'aws::ec2::vpcendpointsubnetassociation',
+    'aws::rds::dbsubnetgroup',
+    'aws::elasticache::subnetgroup',
+    'aws::docdb::dbsubnetgroup',
+    'aws::neptune::dbsubnetgroup',
+    'aws::redshift::clustersubnetgroup',
+    'aws::iam::role',
+    'aws::iam::policy',
+    'aws::iam::managedpolicy',
+    'aws::iam::instanceprofile',
+    'aws::lambda::permission',
+    'aws::lambda::eventsourcemapping',
+    'aws::sns::subscription',
+    'aws::logs::loggroup',
+    'aws::logs::metricfilter',
+    'aws::logs::subscriptionfilter',
+    'aws::elasticloadbalancingv2::listener',
+    'aws::elasticloadbalancingv2::listenerrule',
+    'aws::elasticloadbalancingv2::targetgroup',
+    'aws::apigateway::resource',
+    'aws::apigateway::method',
+    'aws::apigateway::deployment',
+    'aws::apigateway::stage',
+    'aws::apigateway::account',
+    'aws::apigatewayv2::integration',
+    'aws::apigatewayv2::route',
+    'aws::apigatewayv2::stage',
+    'aws::s3::bucketpolicy',
+    'aws::sqs::queuepolicy',
+    'aws::sns::topicpolicy',
+    'aws::ecs::taskdefinition',
+})
+
+_CFN_TAG_NAMES = (
+    'Ref|GetAtt|Sub|Join|Select|Split|If|Equals|And|Or|Not|FindInMap|Base64|Cidr|ImportValue|GetAZs|Condition|Transform'
+)
+_CFN_SUB_REF_RE = re.compile(r'\$\{([A-Za-z][A-Za-z0-9]*)(?:\.[A-Za-z0-9.]+)?\}')
+_CFN_INLINE_TAG_RE = re.compile(
+    rf'^(?P<prefix>\s*(?:-\s+|[^#"\'\n][^:\n]*:\s+))!(?P<tag>{_CFN_TAG_NAMES})(?P<rest>\s+.*|\s*)$'
+)
+_CFN_BARE_LINE_TAG_RE = re.compile(
+    rf'^(?P<prefix>\s*)!(?P<tag>{_CFN_TAG_NAMES})(?P<rest>\s+.*|\s*)$'
+)
+_CFN_FLOW_TAG_RE = re.compile(
+    r'!(?P<tag>Ref|GetAtt|Sub)\s+(?P<arg>"(?:\\.|[^"\\])*"|\'(?:\'\'|[^\'])*\'|[^\s,\[\]{}#]+)'
+)
+
+
+def _strip_cfn_inline_comment(val: str) -> str:
+    in_sq = False
+    in_dq = False
+    for idx, ch in enumerate(val):
+        if ch == "'" and not in_dq:
+            in_sq = not in_sq
+        elif ch == '"' and not in_sq and (idx == 0 or val[idx - 1] != '\\'):
+            in_dq = not in_dq
+        elif ch == '#' and not in_sq and not in_dq and (idx == 0 or val[idx - 1].isspace()):
+            return val[:idx].rstrip()
+    return val.rstrip()
+
+
+def _unquote_cfn_scalar(val: str) -> str:
+    s = _strip_cfn_inline_comment(val.strip())
+    if len(s) >= 2 and s[0] == '"' and s[-1] == '"':
+        try:
+            return json.loads(s)
+        except json.JSONDecodeError:
+            return s[1:-1]
+    if len(s) >= 2 and s[0] == "'" and s[-1] == "'":
+        return s[1:-1].replace("''", "'")
+    return s
+
+
+def _rewrite_cfn_flow_tags(s: str) -> str:
+    """Rewrite `!Ref X`, `!GetAtt X.Y`, `!Sub '...'` embedded inside YAML flow `[...]` / `{...}`."""
+    out: list[str] = []
+    i = 0
+    n = len(s)
+    in_sq = False
+    in_dq = False
+    while i < n:
+        ch = s[i]
+        if ch == "'" and not in_dq:
+            in_sq = not in_sq
+            out.append(ch)
+            i += 1
+            continue
+        if ch == '"' and not in_sq and (i == 0 or s[i - 1] != '\\'):
+            in_dq = not in_dq
+            out.append(ch)
+            i += 1
+            continue
+        if not in_sq and not in_dq and ch == '!':
+            m = _CFN_FLOW_TAG_RE.match(s, i)
+            if m:
+                tag = m.group('tag')
+                scalar = _unquote_cfn_scalar(m.group('arg'))
+                key = 'Ref' if tag == 'Ref' else f'Fn::{tag}'
+                out.append(f'{{{json.dumps(key)}: {json.dumps(scalar)}}}')
+                i = m.end()
+                continue
+        out.append(ch)
+        i += 1
+    return ''.join(out)
+
+
+def _normalize_cfn_yaml_tags(text: str) -> str:
+    """Convert CloudFormation YAML short tags (`!Ref`, `!GetAtt`, `!Sub`, `!Join`, ...) into plain YAML."""
+    out_lines: list[str] = []
+    for line in text.splitlines():
+        m = _CFN_INLINE_TAG_RE.match(line) or _CFN_BARE_LINE_TAG_RE.match(line)
+        if not m:
+            out_lines.append(_rewrite_cfn_flow_tags(line) if ('!Ref ' in line or '!GetAtt ' in line or '!Sub ' in line) else line)
+            continue
+        pref = m.group('prefix')
+        tag = m.group('tag')
+        rest = _strip_cfn_inline_comment(m.group('rest')).strip()
+        if not rest or rest[0] in ('|', '>', '[', '{'):
+            rewritten = _rewrite_cfn_flow_tags(rest) if rest and rest[0] in ('[', '{') else rest
+            if tag == 'GetAtt' and rewritten.startswith('['):
+                out_lines.append(f'{pref}{{"Fn::GetAtt": {rewritten}}}')
+            elif tag == 'Sub' and rewritten.startswith('['):
+                out_lines.append(f'{pref}{{"Fn::Sub": {rewritten}}}')
+            else:
+                out_lines.append(f'{pref}{rewritten}'.rstrip())
+            continue
+        scalar = _unquote_cfn_scalar(rest)
+        if tag == 'Ref':
+            out_lines.append(f'{pref}{{"Ref": {json.dumps(scalar)}}}')
+        elif tag == 'GetAtt':
+            out_lines.append(f'{pref}{{"Fn::GetAtt": {json.dumps(scalar)}}}')
+        elif tag == 'Sub':
+            out_lines.append(f'{pref}{{"Fn::Sub": {json.dumps(scalar)}}}')
+        else:
+            out_lines.append(f'{pref}{json.dumps(scalar)}')
+    return '\n'.join(out_lines)
+
+
+def _cfn_collect_refs(
+    obj: Any,
+    known_ids: set[str],
+    out_refs: set[str],
+    *,
+    vpc_ids: set[str] | None = None,
+    subnet_ids: set[str] | None = None,
+    out_vpcs: set[str] | None = None,
+    out_subnets: set[str] | None = None,
+    parent_key: str = '',
+    _depth: int = 0,
+) -> None:
+    if _depth > MAX_YAML_DEPTH:
+        raise ValueError(f'CloudFormation property nesting depth exceeds maximum of {MAX_YAML_DEPTH}')
+
+    def _record(hit_id: str) -> None:
+        if hit_id not in known_ids:
+            return
+        out_refs.add(hit_id)
+        pk_low = parent_key.lower()
+        if vpc_ids and out_vpcs is not None and hit_id in vpc_ids and ('vpc' in pk_low or pk_low == ''):
+            out_vpcs.add(hit_id)
+        if subnet_ids and out_subnets is not None and hit_id in subnet_ids:
+            out_subnets.add(hit_id)
+
+    if isinstance(obj, dict):
+        if 'Ref' in obj and isinstance(obj['Ref'], str):
+            _record(obj['Ref'].strip())
+        if 'Fn::GetAtt' in obj:
+            ga = obj['Fn::GetAtt']
+            if isinstance(ga, str) and '.' in ga:
+                _record(ga.split('.', 1)[0].strip())
+            elif isinstance(ga, list) and ga and isinstance(ga[0], str):
+                _record(ga[0].strip())
+        for k, v in obj.items():
+            next_pk = parent_key if str(k).startswith('Fn::') or k == 'Ref' else str(k)
+            _cfn_collect_refs(
+                v, known_ids, out_refs,
+                vpc_ids=vpc_ids, subnet_ids=subnet_ids,
+                out_vpcs=out_vpcs, out_subnets=out_subnets,
+                parent_key=next_pk, _depth=_depth + 1,
+            )
+    elif isinstance(obj, list):
+        for item in obj:
+            _cfn_collect_refs(
+                item, known_ids, out_refs,
+                vpc_ids=vpc_ids, subnet_ids=subnet_ids,
+                out_vpcs=out_vpcs, out_subnets=out_subnets,
+                parent_key=parent_key, _depth=_depth + 1,
+            )
+    elif isinstance(obj, str):
+        # Only extract `${LogicalId}` substitution references — never match bare strings like `STAGE: Prod`
+        for m in _CFN_SUB_REF_RE.finditer(obj):
+            _record(m.group(1))
+
+
+def _cfn_friendly_label(logical_id: str, rtype: str, entry: dict) -> str:
+    # Prefer CDK construct leaf name when present (`MyStack/OrdersApi/Resource` -> `OrdersApi`)
+    meta = entry.get('Metadata')
+    base = logical_id
+    if isinstance(meta, dict) and isinstance(meta.get('aws:cdk:path'), str):
+        parts = [p for p in meta['aws:cdk:path'].split('/') if p and p not in ('Resource', 'Default')]
+        if parts:
+            base = parts[-1]
+    # Humanize CamelCase logical ID (`OrdersTable` -> `Orders Table`)
+    spaced = re.sub(r'([a-z0-9])([A-Z])', r'\1 \2', base)
+    short_svc = rtype.split('::')[-1] if '::' in rtype else rtype
+    short_map = {
+        'Function': 'Lambda', 'RestApi': 'API GW', 'Api': 'API GW', 'HttpApi': 'API GW',
+        'DBInstance': 'RDS', 'DBCluster': 'Aurora', 'Table': 'DynamoDB', 'SimpleTable': 'DynamoDB',
+        'Bucket': 'S3', 'Queue': 'SQS', 'Topic': 'SNS', 'Distribution': 'CloudFront',
+        'StateMachine': 'Step Fn', 'LoadBalancer': 'ALB', 'NatGateway': 'NAT GW',
+        'InternetGateway': 'IGW', 'VPCEndpoint': 'VPC Endpoint', 'LogGroup': 'CW Logs',
+        'Alarm': 'CW Alarm', 'Role': 'IAM Role',
+    }
+    svc_lbl = short_map.get(short_svc, short_svc)
+    if svc_lbl.lower() in spaced.lower() or short_svc.lower() in spaced.lower():
+        return _trunc(spaced, 26)
+    return _trunc(f'{spaced}\n({svc_lbl})', 28)
+
+
+def import_cloudformation(text: str, *, name: str | None = None, title: str | None = None) -> dict:
+    """Convert AWS CloudFormation / SAM / CDK-synthesized YAML or JSON into an AWS Architecture spec."""
+    if not isinstance(text, str) or not text.strip():
+        raise ValueError('CloudFormation input is empty')
+    _check_input_size(text, 'CloudFormation input')
+    raw = _strip_code_fence(text).strip()
+
+    if raw.startswith('{'):
+        try:
+            doc = json.loads(raw)
+        except json.JSONDecodeError as exc:
+            raise ValueError(f'CloudFormation JSON is malformed: {exc}') from exc
+        except RecursionError as exc:
+            raise ValueError(f'CloudFormation JSON nesting depth exceeds maximum of {MAX_YAML_DEPTH}') from exc
+    else:
+        norm_yaml = _normalize_cfn_yaml_tags(raw)
+        try:
+            docs = _VY.parse_yaml_docs(norm_yaml)
+        except YAMLParseError as exc:
+            raise ValueError(f'CloudFormation YAML is malformed: {exc}') from exc
+        doc = next((d for d in docs if isinstance(d, dict) and 'Resources' in d), docs[0] if docs else None)
+
+    _check_nesting_depth(doc, MAX_YAML_DEPTH, 'CloudFormation')
+    if not isinstance(doc, dict):
+        raise ValueError('CloudFormation template root must be a mapping/object')
+    raw_res = doc.get('Resources')
+    if not isinstance(raw_res, dict) or not raw_res:
+        raise ValueError('CloudFormation template contains no Resources section')
+
+    resources: OrderedDict[str, dict[str, Any]] = OrderedDict()
+    for lid, entry in raw_res.items():
+        if not isinstance(lid, str) or not isinstance(entry, dict):
+            continue
+        rtype = str(entry.get('Type') or '').strip()
+        if not rtype:
+            continue
+        props = entry.get('Properties') if isinstance(entry.get('Properties'), dict) else {}
+        resources[lid] = {
+            'id': lid,
+            'type': rtype,
+            'props': props,
+            'entry': entry,
+            'refs': set(),
+            'vpc_refs': set(),
+            'subnet_refs': set(),
+        }
+
+    if not resources:
+        raise ValueError('CloudFormation Resources contains no typed resource entries')
+
+    known_ids = set(resources.keys())
+    vpc_lids = {lid for lid, r in resources.items() if r['type'].lower() == 'aws::ec2::vpc'}
+    subnet_lids = {lid for lid, r in resources.items() if r['type'].lower() == 'aws::ec2::subnet'}
+
+    for lid, r in resources.items():
+        _cfn_collect_refs(
+            r['props'], known_ids, r['refs'],
+            vpc_ids=vpc_lids, subnet_ids=subnet_lids,
+            out_vpcs=r['vpc_refs'], out_subnets=r['subnet_refs'],
+        )
+        dep_on = r['entry'].get('DependsOn')
+        if isinstance(dep_on, str) and dep_on in known_ids:
+            r['refs'].add(dep_on)
+        elif isinstance(dep_on, list):
+            for d in dep_on:
+                if isinstance(d, str) and d in known_ids:
+                    r['refs'].add(d)
+        r['refs'].discard(lid)
+        r['vpc_refs'].discard(lid)
+        r['subnet_refs'].discard(lid)
+
+    primary_lids = {
+        lid for lid, r in resources.items()
+        if lid not in vpc_lids
+        and lid not in subnet_lids
+        and r['type'].lower() not in _CFN_GLUE_TYPES
+        and (_VAR.lookup_cfn_preset(r['type'], r['props']) is not None or r['type'].lower().startswith('custom::'))
+    }
+
+    # Promote referenced IAM Roles & CW LogGroups when stack is concise (<= 18 nodes)
+    if len(primary_lids) <= 18:
+        mf_lids = {lid for lid, r in resources.items() if r['type'].lower() == 'aws::logs::metricfilter'}
+        for lid, r in resources.items():
+            rt_low = r['type'].lower()
+            if rt_low not in ('aws::iam::role', 'aws::logs::loggroup'):
+                continue
+            refd = any(lid in resources[p]['refs'] for p in primary_lids) or bool(r['refs'] & primary_lids)
+            via_mf = rt_low == 'aws::logs::loggroup' and any(lid in resources[m]['refs'] for m in mf_lids)
+            if refd or via_mf:
+                primary_lids.add(lid)
+
+    if not primary_lids:
+        primary_lids = {
+            lid for lid, r in resources.items()
+            if _VAR.lookup_cfn_preset(r['type'], r['props']) is not None
+        } or set(resources.keys())
+        vpc_lids = set()
+        subnet_lids = set()
+
+    # Subnet -> VPC
+    subnet_to_vpc: dict[str, str] = {}
+    for sl in subnet_lids:
+        v_hits = list(resources[sl]['vpc_refs'] or (resources[sl]['refs'] & vpc_lids))
+        if v_hits:
+            subnet_to_vpc[sl] = sorted(v_hits)[0]
+        elif len(vpc_lids) == 1:
+            subnet_to_vpc[sl] = next(iter(vpc_lids))
+
+    # Expand DB/Cache subnet groups
+    sg_subnets: dict[str, set[str]] = {}
+    for lid, r in resources.items():
+        if r['type'].lower() in (
+            'aws::rds::dbsubnetgroup', 'aws::elasticache::subnetgroup',
+            'aws::docdb::dbsubnetgroup', 'aws::neptune::dbsubnetgroup', 'aws::redshift::clustersubnetgroup',
+        ):
+            sh = (r['subnet_refs'] | r['refs']) & subnet_lids
+            if sh:
+                sg_subnets[lid] = sh
+
+    res_to_subnet: dict[str, str] = {}
+    res_to_vpc: dict[str, str] = {}
+    for pl in primary_lids:
+        r = resources[pl]
+        preset = _VAR.lookup_cfn_preset(r['type'], r['props']) or 'service'
+        rule = _VAR.AWS_SERVICE_RULES.get(preset)
+        if rule and (
+            rule['scope'] == 'global'
+            or (rule['scope'] == 'regional' and not (r['subnet_refs'] and 'aws-subnet-private' in rule['allowed_parents']))
+        ):
+            continue
+        sub_hits = set(r['subnet_refs'])
+        for ref_id in r['refs']:
+            if ref_id in sg_subnets:
+                sub_hits |= sg_subnets[ref_id]
+        vpc_hits = set(r['vpc_refs']) | (r['refs'] & vpc_lids)
+        for sh in sub_hits:
+            if sh in subnet_to_vpc:
+                vpc_hits.add(subnet_to_vpc[sh])
+        if len(sub_hits) == 1:
+            res_to_subnet[pl] = next(iter(sub_hits))
+        elif len(sub_hits) > 1 and vpc_hits:
+            res_to_vpc[pl] = sorted(vpc_hits)[0]
+        if vpc_hits and pl not in res_to_vpc:
+            res_to_vpc[pl] = sorted(vpc_hits)[0]
+
+    # Fold glue edges
+    glue_lids = {lid for lid in resources if lid not in primary_lids and lid not in vpc_lids and lid not in subnet_lids}
+    folded_edges: list[tuple[str, str, str]] = []
+    for gl in glue_lids:
+        gr = resources[gl]
+        gt = gr['type'].lower()
+        p_refs = [x for x in sorted(gr['refs']) if x in primary_lids]
+        referencing_p = [p for p in primary_lids if gl in resources[p]['refs']]
+
+        if gt == 'aws::lambda::eventsourcemapping':
+            fns = [x for x in p_refs if 'lambda' in resources[x]['type'].lower() or 'function' in resources[x]['type'].lower()]
+            srcs = [x for x in p_refs if x not in fns]
+            for s in srcs:
+                for f in fns:
+                    folded_edges.append((s, f, 'trigger'))
+        elif gt == 'aws::sns::subscription':
+            topics = [x for x in p_refs if resources[x]['type'].lower() == 'aws::sns::topic']
+            tgts = [x for x in p_refs if x not in topics]
+            for t in topics:
+                for dst in tgts:
+                    folded_edges.append((t, dst, 'notify'))
+        elif gt == 'aws::logs::metricfilter':
+            lgs = [x for x in p_refs if resources[x]['type'].lower() == 'aws::logs::loggroup']
+            mf_keys: set[tuple[str, str]] = set()
+            mts = gr['props'].get('MetricTransformations')
+            if isinstance(mts, list):
+                for mt in mts:
+                    if isinstance(mt, dict):
+                        mn = str(mt.get('MetricName') or '').strip().lower()
+                        ns = str(mt.get('MetricNamespace') or '').strip().lower()
+                        if mn:
+                            mf_keys.add((mn, ns))
+            alarms = [
+                p for p in primary_lids
+                if resources[p]['type'].lower() in ('aws::cloudwatch::alarm', 'aws::cloudwatch::compositealarm')
+                and (
+                    gl in resources[p]['refs']
+                    or bool(set(lgs) & resources[p]['refs'])
+                    or any(
+                        str(resources[p]['props'].get('MetricName') or '').strip().lower() == mn
+                        and (not ns or not resources[p]['props'].get('Namespace')
+                             or str(resources[p]['props'].get('Namespace') or '').strip().lower() == ns)
+                        for mn, ns in mf_keys
+                    )
+                )
+            ]
+            # Fallback only when unambiguously 1 log group and 1 alarm exist
+            if not alarms and len(lgs) == 1:
+                all_alarms = [
+                    p for p in primary_lids
+                    if resources[p]['type'].lower() in ('aws::cloudwatch::alarm', 'aws::cloudwatch::compositealarm')
+                ]
+                if len(all_alarms) == 1:
+                    alarms = all_alarms
+            for lg in lgs:
+                for al in alarms:
+                    folded_edges.append((lg, al, 'metric filter'))
+        elif gt in ('aws::apigatewayv2::integration', 'aws::apigateway::method'):
+            apis = [x for x in p_refs if 'apigateway' in resources[x]['type'].lower() or 'serverless::api' in resources[x]['type'].lower()]
+            tgts = [x for x in p_refs if x not in apis]
+            for api in apis:
+                for dst in tgts:
+                    folded_edges.append((api, dst, 'invoke'))
+        elif gt in ('aws::elasticloadbalancingv2::listener', 'aws::elasticloadbalancingv2::listenerrule'):
+            lbs = [x for x in p_refs if 'loadbalancer' in resources[x]['type'].lower()]
+            tgs = [x for x in gr['refs'] if x in glue_lids and resources[x]['type'].lower() == 'aws::elasticloadbalancingv2::targetgroup']
+            tg_targets: list[str] = list(t for t in p_refs if t not in lbs)
+            for tg in tgs:
+                tg_targets.extend(x for x in resources[tg]['refs'] if x in primary_lids and x not in lbs)
+                tg_targets.extend(p for p in primary_lids if tg in resources[p]['refs'] and p not in lbs)
+            for lb in lbs:
+                for dst in tg_targets:
+                    folded_edges.append((lb, dst, 'route'))
+        elif gt == 'aws::ecs::taskdefinition':
+            for src in referencing_p:
+                for dst in p_refs:
+                    if src != dst:
+                        folded_edges.append((src, dst, ''))
+
+    # SAM implicit event wiring (`AWS::Serverless::Function` Properties.Events -> Api / SQS / SNS / S3 / EventBridge)
+    for pl in primary_lids:
+        r = resources[pl]
+        if r['type'].lower() == 'aws::serverless::function':
+            evts = r['props'].get('Events')
+            if isinstance(evts, dict):
+                ev_refs: set[str] = set()
+                _cfn_collect_refs(evts, primary_lids, ev_refs)
+                for ev_src in sorted(ev_refs):
+                    if ev_src != pl:
+                        folded_edges.append((ev_src, pl, 'trigger'))
+
+    used_ids: set[str] = set()
+    lid_to_id: dict[str, str] = {}
+    for lid in resources:
+        if lid in primary_lids:
+            lid_to_id[lid] = _sanitize_id(lid, used_ids, prefix='cfn')
+
+    node_elements: list[dict] = []
+    for lid in resources:
+        if lid not in primary_lids:
+            continue
+        r = resources[lid]
+        nid = lid_to_id[lid]
+        preset = _VAR.lookup_cfn_preset(r['type'], r['props']) or 'service'
+        node_el: dict = {
+            't': 'node',
+            'preset': preset,
+            'id': nid,
+            'text': _cfn_friendly_label(lid, r['type'], r['entry']),
+        }
+        props = r['props']
+        tag_val = props.get('Runtime') or props.get('Engine') or props.get('InstanceType') or props.get('DBInstanceClass')
+        if isinstance(tag_val, str) and tag_val.strip() and preset in VC.PRESETS:
+            fam = VC.PRESETS[preset][0]
+            pos = 'tl' if fam in _BELOW_LABEL_FAMILIES else 'br'
+            node_el['tags'] = [{'text': _trunc(tag_val.strip(), 16), 'pos': pos}]
+        node_elements.append(node_el)
+
+    subnet_members: OrderedDict[str, list[str]] = OrderedDict()
+    for pl, sl in res_to_subnet.items():
+        subnet_members.setdefault(sl, []).append(lid_to_id[pl])
+
+    zone_elements: list[dict] = []
+    subnet_frame_ids: dict[str, str] = {}
+    subnet_az: dict[str, str] = {}
+    vpc_contains: OrderedDict[str, list[str]] = OrderedDict()
+
+    for sl, mems in subnet_members.items():
+        if not mems:
+            continue
+        sr = resources[sl]
+        fid = _sanitize_id(f'zone_{sl}', used_ids, prefix='sub')
+        subnet_frame_ids[sl] = fid
+        is_pub = (
+            sr['props'].get('MapPublicIpOnLaunch') is True
+            or str(sr['props'].get('MapPublicIpOnLaunch') or '').lower() == 'true'
+            or 'public' in sl.lower()
+        )
+        is_iso = (not is_pub) and ('isolated' in sl.lower())
+        zstyle = 'aws-subnet-public' if is_pub else ('aws-subnet-isolated' if is_iso else 'aws-subnet-private')
+        cidr = sr['props'].get('CidrBlock')
+        az_prop = sr['props'].get('AvailabilityZone')
+        if isinstance(az_prop, str) and az_prop.strip():
+            subnet_az[sl] = az_prop.strip()
+        elif isinstance(az_prop, dict) and 'Fn::Select' in az_prop and isinstance(az_prop['Fn::Select'], list) and az_prop['Fn::Select']:
+            subnet_az[sl] = f"AZ-{az_prop['Fn::Select'][0]}"
+        f_el: dict = {
+            't': 'frame',
+            'id': fid,
+            'zone': zstyle,
+            'title': _trunc(f'Subnet: {sl}', 28),
+            'contains': list(mems),
+        }
+        if isinstance(cidr, str) and cidr.strip():
+            f_el['sub'] = cidr.strip()
+        zone_elements.append(f_el)
+
+    az_frame_els: list[dict] = []
+    if len(set(subnet_az.values())) >= 2:
+        az_groups: OrderedDict[tuple[str | None, str], list[str]] = OrderedDict()
+        for sl, fid in subnet_frame_ids.items():
+            pv = subnet_to_vpc.get(sl)
+            az_v = subnet_az.get(sl)
+            if az_v:
+                az_groups.setdefault((pv, az_v), []).append(fid)
+            elif pv:
+                vpc_contains.setdefault(pv, []).append(fid)
+        for (pv, az_v), fids in az_groups.items():
+            az_id = _sanitize_id(f'az_{az_v}', used_ids, prefix='az')
+            az_frame_els.append({
+                't': 'cloudzone',
+                'id': az_id,
+                'zone': 'aws-az',
+                'title': f'AZ: {az_v}',
+                'contains': fids,
+            })
+            if pv:
+                vpc_contains.setdefault(pv, []).append(az_id)
+    else:
+        for sl, fid in subnet_frame_ids.items():
+            pv = subnet_to_vpc.get(sl)
+            if pv:
+                vpc_contains.setdefault(pv, []).append(fid)
+
+    for pl, vl in res_to_vpc.items():
+        sl = res_to_subnet.get(pl)
+        if sl and subnet_to_vpc.get(sl) == vl and sl in subnet_frame_ids:
+            continue
+        vpc_contains.setdefault(vl, []).append(lid_to_id[pl])
+
+    vpc_zone_els: list[dict] = []
+    for vl, kids in vpc_contains.items():
+        if not kids:
+            continue
+        vr = resources[vl]
+        vid = _sanitize_id(f'zone_{vl}', used_ids, prefix='vpc')
+        cidr = vr['props'].get('CidrBlock')
+        vz: dict = {
+            't': 'cloudzone',
+            'id': vid,
+            'zone': 'aws-vpc',
+            'title': _trunc(f'VPC: {vl}', 28),
+            'contains': list(kids),
+        }
+        if isinstance(cidr, str) and cidr.strip():
+            vz['sub'] = cidr.strip()
+        vpc_zone_els.append(vz)
+
+    if not vpc_zone_els and not zone_elements and len(node_elements) >= 2:
+        vpc_zone_els.append({
+            't': 'cloudzone',
+            'id': _sanitize_id('aws_stack', used_ids, prefix='cloud'),
+            'zone': 'aws-cloud',
+            'title': 'AWS CloudFormation Stack',
+            'contains': [n['id'] for n in node_elements],
+        })
+
+    edge_elements: list[dict] = []
+    seen_edges: set[tuple[str, str]] = set()
+
+    def _add_cfn_edge(src_l: str, dst_l: str, label: str = '') -> None:
+        if src_l not in lid_to_id or dst_l not in lid_to_id or src_l == dst_l:
+            return
+        sid, did = lid_to_id[src_l], lid_to_id[dst_l]
+        if (sid, did) in seen_edges:
+            return
+        seen_edges.add((sid, did))
+        arr: dict = {'t': 'arrow', 'from': sid, 'to': did}
+        if label:
+            arr['text'] = _trunc(label, 20)
+            arr['size'] = 14
+        edge_elements.append(arr)
+
+    for s_l, d_l, lbl in folded_edges:
+        _add_cfn_edge(s_l, d_l, lbl)
+
+    # Reverse orientation when downstream resource holds `SourceArn`/`TopicArn`/`QueueArn` pointing to upstream
+    def _is_iam_to_target_cfn(src_l: str, dst_l: str) -> bool:
+        if resources[src_l]['type'].lower() != 'aws::iam::role':
+            return False
+        dst_ap = _VAR.lookup_cfn_preset(resources[dst_l]['type'], resources[dst_l]['props'])
+        dst_tags = _VAR.AWS_SERVICE_RULES.get(dst_ap or '', {}).get('tags', frozenset())
+        return 'downstream_iam_target' in dst_tags and 'compute_caller' not in dst_tags
+
+    for lid in primary_lids:
+        r = resources[lid]
+        rt_low = r['type'].lower()
+        for ref_l in sorted(r['refs']):
+            if ref_l not in primary_lids:
+                continue
+            ref_t = resources[ref_l]['type'].lower()
+            if (lid_to_id[ref_l], lid_to_id[lid]) in seen_edges:
+                continue
+            if _is_iam_to_target_cfn(lid, ref_l):
+                continue
+            if rt_low == 'aws::events::rule' and ref_t != 'aws::events::eventbus':
+                _add_cfn_edge(lid, ref_l, 'event')
+            elif ref_t == 'aws::cloudfront::originaccesscontrol' and rt_low == 'aws::cloudfront::distribution':
+                _add_cfn_edge(lid, ref_l, 'OAC')
+            else:
+                _add_cfn_edge(lid, ref_l)
+
+    desc = doc.get('Description')
+    eff_title = title or name or (str(desc).strip()[:72] if isinstance(desc, str) and desc.strip() else 'AWS CloudFormation Stack')
+    return {
+        'strategy': 'architecture',
+        'colorMode': 'cloud',
+        'layout': 'dag-lr',
+        'layoutRankGap': 112,
+        'layoutGap': 56,
+        'title': eff_title,
+        'elements': vpc_zone_els + az_frame_els + zone_elements + node_elements + edge_elements,
+    }

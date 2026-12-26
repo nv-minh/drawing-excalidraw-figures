@@ -36,6 +36,7 @@ if str(_ROOT / 'engine') not in sys.path:
     sys.path.insert(0, str(_ROOT / 'engine'))
 
 import theme as T  # noqa: E402
+import ve_aws_rules as _VAR  # noqa: E402
 import ve_components as VC  # noqa: E402
 from ve_yaml import MAX_INPUT_BYTES, MAX_YAML_DEPTH  # noqa: E402
 
@@ -1466,20 +1467,64 @@ def import_drawio(text: str, *, title: str | None = None) -> dict[str, Any]:
 
     container_ids: set[str] = set()
     node_ids_raw: list[str] = []
+    aws_zone_by_cid: dict[str, str] = {}
+    aws_node_by_cid: dict[str, str] = {}
+    flat_aws_group_cids: list[str] = []
+
     for cid, c in cells.items():
         if cid in skip_cell_ids or not c['vertex']:
             continue
         st = c['style']
+        aws_hit = _VAR.lookup_drawio_aws(st, c['value'])
+        if aws_hit and aws_hit[0] == 'zone':
+            aws_zone_by_cid[cid] = aws_hit[1]
+        elif aws_hit and aws_hit[0] == 'node':
+            aws_node_by_cid[cid] = aws_hit[1]
         is_container = (
             'swimlane' in st
             or st.get('container') == '1'
             or 'group' in st
+            or cid in aws_zone_by_cid
             or cid in child_vertices
         )
         if is_container and child_vertices.get(cid):
             container_ids.add(cid)
+        elif cid in aws_zone_by_cid:
+            # Flat Draw.io AWS group rectangle (`parent="1"`): resolve geometric containment below
+            flat_aws_group_cids.append(cid)
         elif not ('group' in st and not c['value']):
             node_ids_raw.append(cid)
+
+    # Geometric containment fallback for flat Draw.io AWS group frames (`mxgraph.aws4.group*` with parent="1")
+    if flat_aws_group_cids:
+        cand_pool = list(container_ids) + list(flat_aws_group_cids) + list(node_ids_raw)
+        flat_boxes: dict[str, tuple[float, float, float, float]] = {}
+        for cid in cand_pool:
+            gx, gy, gw, gh = cells[cid]['geom']
+            par_id = cells[cid]['parent']
+            if (par_id not in cells or not cells[par_id]['vertex']) and gx is not None and gy is not None and gw and gh:
+                flat_boxes[cid] = (gx, gy, gw, gh)
+        # Sort smallest-area group first so inner subnets claim nodes before outer VPCs/Regions
+        flat_sorted = sorted(
+            (cid for cid in flat_aws_group_cids if cid in flat_boxes),
+            key=lambda k: flat_boxes[k][2] * flat_boxes[k][3],
+        )
+        claimed_parent: dict[str, str] = {}
+        for gcid in flat_sorted:
+            gx, gy, gw, gh = flat_boxes[gcid]
+            gkids: list[str] = []
+            for ocid, (ox, oy, ow, oh) in flat_boxes.items():
+                if ocid == gcid or ocid in claimed_parent:
+                    continue
+                if ow * oh >= gw * gh:
+                    continue
+                ocx, ocy = ox + ow * 0.5, oy + oh * 0.5
+                if gx <= ocx <= gx + gw and gy <= ocy <= gy + gh:
+                    claimed_parent[ocid] = gcid
+                    gkids.append(ocid)
+            if gkids:
+                child_vertices[gcid] = gkids
+                container_ids.add(gcid)
 
     if not node_ids_raw and not container_ids:
         raise ValueError('Draw.io diagram contains no parseable vertices')
@@ -1564,15 +1609,28 @@ def import_drawio(text: str, *, title: str | None = None) -> dict[str, Any]:
 
     elements: list[dict[str, Any]] = []
 
-    # Emit container frames (outer-to-inner)
+    # Emit container frames strictly outer-to-inner using precomputed `depth_cache`
+    has_aws_semantic = bool(aws_zone_by_cid or aws_node_by_cid)
     zone_cols = ('l4', 'l3', 'l6')
-    ordered_containers = [cid for cid in cells if cid in container_ids]
+    ordered_containers = sorted(container_ids, key=lambda cid: depth_cache.get(cid, 0))
     for c_idx, cid in enumerate(ordered_containers):
         c = cells[cid]
         kids = [id_map[k] for k in child_vertices.get(cid, []) if k in id_map]
         if not kids:
             continue
         st = c['style']
+        aws_z = aws_zone_by_cid.get(cid)
+        if aws_z:
+            default_title = _VAR.AWS_ZONE_PILLS.get(aws_z, aws_z)
+            cz_el: dict[str, Any] = {
+                't': 'cloudzone',
+                'id': id_map[cid],
+                'zone': aws_z,
+                'title': c['value'] or default_title,
+                'contains': kids,
+            }
+            elements.append(cz_el)
+            continue
         col = _snap_hex_to_token(st.get('strokecolor'), is_fill=False) or zone_cols[c_idx % len(zone_cols)]
         fill = _snap_hex_to_token(st.get('fillcolor'), is_fill=True) or 'soft'
         fr: dict[str, Any] = {
@@ -1597,7 +1655,10 @@ def import_drawio(text: str, *, title: str | None = None) -> dict[str, Any]:
         fill_tok = _snap_hex_to_token(st.get('fillcolor'), is_fill=True)
 
         el: dict[str, Any]
-        if 'rhombus' in st or 'rhombus' in shape_name:
+        aws_pre = aws_node_by_cid.get(cid)
+        if aws_pre:
+            el = {'t': 'node', 'preset': aws_pre, 'id': sid, 'text': label}
+        elif 'rhombus' in st or 'rhombus' in shape_name:
             el = {'t': 'diamond', 'id': sid, 'text': label, 'color': stroke_tok or 'l4', 'fill': fill_tok or 'soft'}
         elif 'cylinder' in shape_name or 'cylinder' in st or 'datastore' in shape_name:
             pre = _infer_preset(text=label, node_id=cid, db_only=True)
@@ -1674,6 +1735,8 @@ def import_drawio(text: str, *, title: str | None = None) -> dict[str, Any]:
         'strategy': 'architecture',
         'elements': elements,
     }
+    if has_aws_semantic:
+        spec['colorMode'] = 'cloud'
     if not all_have_geom:
         spec['layout'] = 'dag-auto'
         spec['layoutRankGap'] = 112

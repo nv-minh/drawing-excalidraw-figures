@@ -27,6 +27,7 @@ from ve_importers_diagrams import (
     import_otel,
 )
 from ve_importers_infra import (
+    import_cloudformation,
     import_gha,
     import_k8s,
     import_openapi,
@@ -44,7 +45,7 @@ def _check_input_size(text: str, label: str = 'Input') -> None:
 
 VALID_IMPORT_FORMATS = (
     'mermaid', 'compose', 'sql',
-    'k8s', 'gha', 'prisma', 'openapi', 'terraform',
+    'k8s', 'gha', 'prisma', 'openapi', 'terraform', 'cloudformation',
     'otel', 'excalidraw', 'drawio', 'dot', 'dbml',
     'auto',
 )
@@ -75,6 +76,10 @@ _FORMAT_ALIASES = {
     'terraform': 'terraform',
     'tf': 'terraform',
     'hcl': 'terraform',
+    'cloudformation': 'cloudformation',
+    'cfn': 'cloudformation',
+    'sam': 'cloudformation',
+    'aws-sam': 'cloudformation',
     'otel': 'otel',
     'opentelemetry': 'otel',
     'otlp': 'otel',
@@ -252,6 +257,81 @@ _PHRASE_HINTS: list[tuple[str, str]] = [
     ('aws sns', 'sns'),
     ('aws rds', 'rds'),
     ('aws lambda', 'lambda'),
+    ('step functions', 'aws-stepfunctions'),
+    ('cloudfront', 'aws-cloudfront'),
+    ('origin access control', 'aws-origin-access-control'),
+    ('route 53', 'aws-route53'),
+    ('global accelerator', 'aws-global-accelerator'),
+    ('aws waf', 'aws-waf'),
+    ('network firewall', 'aws-network-firewall'),
+    ('cognito', 'aws-cognito'),
+    ('kinesis firehose', 'aws-firehose'),
+    ('data firehose', 'aws-firehose'),
+    ('kinesis', 'aws-kinesis'),
+    ('bedrock guardrail', 'aws-bedrock-guardrail'),
+    ('bedrock', 'aws-bedrock'),
+    ('sagemaker', 'aws-sagemaker'),
+    ('internet gateway', 'aws-internet-gateway'),
+    ('vpc endpoint', 'aws-vpc-endpoint'),
+    ('vpc lattice', 'aws-vpc-lattice'),
+    ('privatelink', 'aws-privatelink'),
+    ('transit gateway', 'aws-transitgateway'),
+    ('direct connect', 'aws-directconnect'),
+    ('cloudwatch logs', 'aws-cloudwatch-logs'),
+    ('cloudwatch alarm', 'aws-cloudwatch-alarm'),
+    ('cloudwatch', 'aws-cloudwatch'),
+    ('managed grafana', 'aws-managed-grafana'),
+    ('cloudtrail', 'aws-cloudtrail'),
+    ('aws x-ray', 'aws-xray'),
+    ('aws xray', 'aws-xray'),
+    ('identity center', 'aws-identity-center'),
+    ('aws organizations', 'aws-organizations'),
+    ('aws iam', 'aws-iam'),
+    ('aws kms', 'aws-kms'),
+    ('certificate manager', 'aws-acm'),
+    ('aws acm', 'aws-acm'),
+    ('secrets manager', 'aws-secretsmanager'),
+    ('ssm parameter', 'aws-ssm-parameter'),
+    ('parameter store', 'aws-ssm-parameter'),
+    ('systems manager', 'aws-ssm'),
+    ('security hub', 'aws-security-hub'),
+    ('guardduty', 'aws-guardduty'),
+    ('aws inspector', 'aws-inspector'),
+    ('amazon macie', 'aws-macie'),
+    ('aws config', 'aws-config'),
+    ('athena', 'aws-athena'),
+    ('aws glue', 'aws-glue'),
+    ('lake formation', 'aws-lake-formation'),
+    ('quicksight', 'aws-quicksight'),
+    ('amazon emr', 'aws-emr'),
+    ('redshift', 'aws-redshift'),
+    ('aurora', 'aws-aurora'),
+    ('dynamodb', 'aws-dynamodb'),
+    ('elasticache', 'aws-elasticache'),
+    ('memorydb', 'aws-memorydb'),
+    ('opensearch', 'aws-opensearch'),
+    ('documentdb', 'aws-documentdb'),
+    ('neptune', 'aws-neptune'),
+    ('timestream', 'aws-timestream'),
+    ('database migration', 'aws-dms'),
+    ('aws dms', 'aws-dms'),
+    ('amazon efs', 'aws-efs'),
+    ('amazon ebs', 'aws-ebs'),
+    ('amazon fsx', 'aws-fsx'),
+    ('aws backup', 'aws-backup'),
+    ('transfer family', 'aws-transfer-family'),
+    ('iot core', 'aws-iot-core'),
+    ('amazon ses', 'aws-ses'),
+    ('aws ses', 'aws-ses'),
+    ('fargate', 'aws-fargate'),
+    ('app runner', 'aws-app-runner'),
+    ('appsync', 'aws-appsync'),
+    ('auto scaling', 'aws-auto-scaling-group'),
+    ('codepipeline', 'aws-codepipeline'),
+    ('codebuild', 'aws-codebuild'),
+    ('codedeploy', 'aws-codedeploy'),
+    ('codecommit', 'aws-codecommit'),
+    ('cloudformation', 'aws-cloudformation'),
     ('pub/sub', 'pubsub'),
     ('pub sub', 'pubsub'),
     ('bare metal', 'baremetal'),
@@ -277,6 +357,42 @@ _PHRASE_HINTS: list[tuple[str, str]] = [
 ]
 
 _DB_STORAGE_FAMILIES = frozenset({'db', 'bucket', 'cache', 'lake'})
+
+# Compound cloud sub-service phrases that refine a broader single-token brand (e.g. "Bedrock Guardrail"
+# vs "Bedrock", "CloudWatch Logs" vs "CloudWatch", "Kinesis Firehose" vs "Kinesis").
+_COMPOUND_BRAND_PHRASES: tuple[tuple[str, str], ...] = (
+    ('bedrock guardrail', 'aws-bedrock-guardrail'),
+    ('cloudwatch logs', 'aws-cloudwatch-logs'),
+    ('cloudwatch alarm', 'aws-cloudwatch-alarm'),
+    ('kinesis firehose', 'aws-firehose'),
+    ('data firehose', 'aws-firehose'),
+    ('managed grafana', 'aws-managed-grafana'),
+    ('aws api gateway', 'aws-apigateway'),
+    ('amazon api gateway', 'aws-apigateway'),
+    ('aws eventbridge', 'aws-eventbridge'),
+    ('amazon eventbridge', 'aws-eventbridge'),
+    ('origin access control', 'aws-origin-access-control'),
+    ('vpc endpoint', 'aws-vpc-endpoint'),
+    ('vpc lattice', 'aws-vpc-lattice'),
+    ('ssm parameter', 'aws-ssm-parameter'),
+    ('parameter store', 'aws-ssm-parameter'),
+    ('systems manager', 'aws-ssm'),
+    ('secrets manager', 'aws-secretsmanager'),
+    ('certificate manager', 'aws-acm'),
+    ('identity center', 'aws-identity-center'),
+    ('security hub', 'aws-security-hub'),
+    ('lake formation', 'aws-lake-formation'),
+    ('transfer family', 'aws-transfer-family'),
+    ('network firewall', 'aws-network-firewall'),
+    ('global accelerator', 'aws-global-accelerator'),
+    ('internet gateway', 'aws-internet-gateway'),
+    ('transit gateway', 'aws-transitgateway'),
+    ('direct connect', 'aws-directconnect'),
+    ('step functions', 'aws-stepfunctions'),
+    ('iot core', 'aws-iot-core'),
+    ('app runner', 'aws-app-runner'),
+    ('auto scaling', 'aws-auto-scaling-group'),
+)
 
 
 def _canon_preset(key: str | None) -> str | None:
@@ -374,6 +490,13 @@ def infer_preset(
     # Also check hyphen-joined and concatenated adjacent pairs (e.g., "api-gateway", "postgresql")
     bigrams = [f'{tokens[i]}-{tokens[i + 1]}' for i in range(len(tokens) - 1)]
     concat_pairs = [f'{tokens[i]}{tokens[i + 1]}' for i in range(len(tokens) - 1)]
+
+    # 1b. Compound sub-service phrases before single-token matching so parent tokens don't shadow them
+    for phrase, target in _COMPOUND_BRAND_PHRASES:
+        if phrase in raw_lower or phrase in norm_space:
+            hit = _ok(target)
+            if hit:
+                return hit
 
     # 2. Specific branded/technical presets (non-generic) first — preserving unsplit tokens like "PostgreSQL"
     for pool in (raw_tokens, bigrams, concat_pairs, tokens):
@@ -3202,6 +3325,15 @@ def detect_format(text: str, filename: str | None = None) -> str:
                 isinstance(obj.get('planned_values'), dict) and 'root_module' in obj['planned_values']
             ):
                 return 'terraform'
+            if 'AWSTemplateFormatVersion' in obj or (
+                isinstance(obj.get('Resources'), dict)
+                and obj['Resources']
+                and any(
+                    isinstance(rv, dict) and str(rv.get('Type') or '').startswith(('AWS::', 'Custom::'))
+                    for rv in obj['Resources'].values()
+                )
+            ):
+                return 'cloudformation'
             if 'apiVersion' in obj and 'kind' in obj:
                 return 'k8s'
             if obj.get('type') == 'excalidraw':
@@ -3292,6 +3424,13 @@ def detect_format(text: str, filename: str | None = None) -> str:
     ):
         return 'terraform'
 
+    # 7b. AWS CloudFormation / SAM YAML (`AWSTemplateFormatVersion:` or `Resources:` + `Type: AWS::...`)
+    if re.search(r'(?m)^\s*AWSTemplateFormatVersion\s*:', stripped) or (
+        re.search(r'(?m)^Resources\s*:', stripped)
+        and re.search(r'(?m)^\s+Type\s*:\s*[\'"]?(?:AWS|Custom)::[A-Za-z0-9]+::[A-Za-z0-9]+', stripped)
+    ):
+        return 'cloudformation'
+
     # 8. Kubernetes YAML (`apiVersion:` + `kind:`) -- checked BEFORE Compose/GHA/OpenAPI
     if re.search(r'(?m)^\s*apiVersion\s*:', stripped) and re.search(r'(?m)^\s*kind\s*:', stripped):
         return 'k8s'
@@ -3345,7 +3484,7 @@ def detect_format(text: str, filename: str | None = None) -> str:
 
     _vc.chet(
         'could not auto-detect input format; specify --from '
-        'mermaid|compose|sql|k8s|gha|prisma|openapi|terraform|otel|excalidraw|drawio|dot|dbml explicitly'
+        'mermaid|compose|sql|k8s|gha|prisma|openapi|terraform|cloudformation|otel|excalidraw|drawio|dot|dbml explicitly'
     )
 
 
@@ -3393,6 +3532,8 @@ def import_source(
         return import_openapi(text, name=name, title=title)
     if eff_kind == 'terraform':
         return import_terraform(text, name=name, title=title)
+    if eff_kind == 'cloudformation':
+        return import_cloudformation(text, name=name, title=title)
     if eff_kind == 'otel':
         return import_otel(text, title=title or name)
     if eff_kind == 'excalidraw':
